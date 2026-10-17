@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-00000000000f",
+  "name": "Podcast · MP3 192k, −16 LUFS",
+  "description": "Loudness-normalised to −16 LUFS integrated / −1.5 dBTP (the common podcast target) with the EBU R128 loudnorm filter, then MP3 at 192 kb/s. Every podcast app and browser plays it.",
+  "tags": [
+    "audio",
+    "podcast",
+    "mp3",
+    "loudness"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "audio-master",
+    "quality": 70,
+    "speedVsSize": 50,
+    "hdr": "off",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "af220",
+      "type": "filter",
+      "label": "loudnorm",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "filter": "loudnorm",
+        "media": "audio",
+        "options": {
+          "I": "-16",
+          "TP": "-1.5",
+          "LRA": "11"
+        }
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "libmp3lame",
+      "position": {
+        "x": 440,
+        "y": 180
+      },
+      "data": {
+        "encoder": "libmp3lame",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "192k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp3",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp3"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "af220",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "af220",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt Studio scene editor and the Reflekt Transcode batch tool. Licence: GPL-3 (see [docs/M0-plan.md §9](docs/M0-plan.md)).
 
-**Status: M2 (Premiere/AME plug-in) done: tested in real Premiere Pro 26.5 and Media Encoder; HDR export not yet tested in Premiere** — see [docs/M2-report.md](docs/M2-report.md) and [docs/M2-test-checklist.md](docs/M2-test-checklist.md). Core: [docs/M1-report.md](docs/M1-report.md).
+**Status: M3 (Reflekt Studio) built and tested with unit tests and rendered screens; interactive use and live sync with Premiere not yet tested by hand** — see [docs/M3-report.md](docs/M3-report.md). Plug-in: [docs/M2-report.md](docs/M2-report.md) (tested in real Premiere Pro 26.5 and Media Encoder). Core: [docs/M1-report.md](docs/M1-report.md).
 
 ## Layout
 | Path | What |
@@ -10,6 +10,7 @@ FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt S
 | [include/reflekt/reflekt.h](include/reflekt/reflekt.h) | Stable C ABI of the core |
 | [core/](core) | `reflekt_core.dll`: scenes, validation, probing, export engine, store, logging |
 | [plugin/](plugin) | `Reflekt.prm` exporter for Premiere Pro / Media Encoder |
+| [studio/](studio) | Reflekt Studio scene editor (Qt 6.8 Quick): Quick/Advanced modes, inspectors, Scene Test, library, Compare, EN/TR |
 | [scripts/install-dev.ps1](scripts/install-dev.ps1) | Install/uninstall a dev build (UAC) |
 | [cli/](cli) | `reflekt-cli` test harness, synthetic sources |
 | [tests/](tests) | doctest unit + end-to-end tests (checked with ffprobe) |
@@ -51,4 +52,21 @@ scripts\install-dev.ps1
 tests\prm_host\run.ps1
 ```
 
-The first installs the built plug-in (close Premiere/AME first). The second runs the real `Reflekt.prm` against a mock Premiere host.
+The first installs the built plug-in and Reflekt Studio (close Premiere/AME/Studio first). The second runs the real `Reflekt.prm` against a mock Premiere host.
+
+## Reflekt Studio
+Studio builds when Qt 6.8 is in `third_party/qt/6.8.3/msvc2022_64` (or pass `-DREFLEKT_QT_DIR=...`); `windeployqt` puts the Qt runtime next to it.
+
+```bash
+build\bin\ReflektStudio.exe
+```
+
+```bash
+build\bin\ReflektStudio.exe --scene 6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11 --page graph
+```
+
+```bash
+build\bin\ReflektStudio.exe --self-test build\shots
+```
+
+The last one renders 13 screens to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.

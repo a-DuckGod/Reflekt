@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-000000000007",
+  "name": "Discord-friendly small file · 720p H.264",
+  "description": "Scales to 720p and caps H.264 at 1.1 Mb/s with AAC 96 kb/s: about 9 MB per minute, so clips up to ~1 minute fit the 10 MB upload limit. H.264 + AAC in MP4 plays inline in Discord on every client.",
+  "tags": [
+    "discord",
+    "small",
+    "720p"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "discord",
+    "quality": 40,
+    "speedVsSize": 80,
+    "hdr": "off",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "vf220",
+      "type": "filter",
+      "label": "scale",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "filter": "scale",
+        "media": "video",
+        "options": {
+          "w": "-2",
+          "h": "720",
+          "flags": "lanczos"
+        }
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "h264_nvenc",
+      "position": {
+        "x": 440,
+        "y": 0
+      },
+      "data": {
+        "encoder": "h264_nvenc",
+        "media": "video",
+        "pixelFormat": "yuv420p",
+        "global": {
+          "g": 120,
+          "bf": 2,
+          "bitrate": "1M",
+          "maxrate": "1100k",
+          "bufsize": "2M"
+        },
+        "options": {
+          "preset": "p7",
+          "rc": "vbr",
+          "multipass": "fullres",
+          "profile": "high"
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "96k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "vf220",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "vf220",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

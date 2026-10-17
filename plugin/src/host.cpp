@@ -169,17 +169,13 @@ void start_watcher(const fs::path& scenes_dir) {
     }).detach();
 }
 
-// First run: copy the built-in library (<install>\library\*.json) into the empty store.
-void seed_library(Core& c) {
+// Built-in scenes (<install>\library\*.json) are offered to the store once each per
+// process start: new ones appear after an update, edited or deleted ones are left alone.
+std::once_flag g_library_once;
+void sync_library(Core& c) {
     fs::path lib = fs::path(core_dir()).parent_path() / L"library";
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(lib, ec)) {
-        if (e.path().extension() != L".json") continue;
-        std::string text = read_file(e.path());
-        int64_t rev = 0;
-        if (c.api.rk_store_save_scene_json(c.ctx, text.c_str(), 0, &rev) == RK_OK)
-            c.log(RK_LOG_INFO, "seeded library scene " + narrow(e.path().filename().wstring()));
-    }
+    int n = c.api.rk_store_sync_library(c.ctx, narrow(lib.wstring()).c_str());
+    if (n > 0) c.log(RK_LOG_INFO, "added " + std::to_string(n) + " built-in scene(s) from " + narrow(lib.wstring()));
 }
 }  // namespace
 
@@ -197,11 +193,8 @@ std::vector<SceneEntry> scenes() {
     bool stale = now - g_last_scan > std::chrono::seconds(2);
     if (!g_dirty.exchange(false) && !stale) return g_scenes;
     g_last_scan = now;
+    std::call_once(g_library_once, [&] { sync_library(c); });
     json list = json::parse(c.api.rk_store_list_json(c.ctx), nullptr, false);
-    if (list.is_array() && list.empty()) {
-        seed_library(c);
-        list = json::parse(c.api.rk_store_list_json(c.ctx), nullptr, false);
-    }
     g_scenes.clear();
     if (list.is_array())
         for (auto& j : list) {

@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-000000000008",
+  "name": "Shorts / TikTok / Reels · 1080x1920",
+  "description": "Center-crops a 16:9 timeline to 9:16 and scales to 1080x1920, H.264 at CQ 20 (25 Mb/s ceiling), AAC 256 kb/s. For a vertical sequence the crop does nothing. H.264 is what these apps transcode fastest.",
+  "tags": [
+    "shorts",
+    "tiktok",
+    "reels",
+    "vertical"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "vertical-shorts",
+    "quality": 75,
+    "speedVsSize": 40,
+    "hdr": "off",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "vf220",
+      "type": "filter",
+      "label": "crop",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "filter": "crop",
+        "media": "video",
+        "options": {
+          "w": "min(iw\\,ih*9/16)",
+          "h": "ih"
+        }
+      }
+    },
+    {
+      "id": "vf440",
+      "type": "filter",
+      "label": "scale",
+      "position": {
+        "x": 440,
+        "y": 0
+      },
+      "data": {
+        "filter": "scale",
+        "media": "video",
+        "options": {
+          "w": "1080",
+          "h": "1920",
+          "flags": "lanczos"
+        }
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "h264_nvenc",
+      "position": {
+        "x": 660,
+        "y": 0
+      },
+      "data": {
+        "encoder": "h264_nvenc",
+        "media": "video",
+        "pixelFormat": "yuv420p",
+        "global": {
+          "g": 60,
+          "bf": 2,
+          "maxrate": "25M",
+          "bufsize": "50M"
+        },
+        "options": {
+          "preset": "p6",
+          "rc": "vbr",
+          "cq": "20",
+          "profile": "high"
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "256k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "vf220",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "vf220",
+        "pin": "out"
+      },
+      "to": {
+        "node": "vf440",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "vf440",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

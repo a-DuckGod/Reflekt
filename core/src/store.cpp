@@ -99,6 +99,48 @@ bool save_scene(const std::filesystem::path& store, const std::string& utf8_json
     return write_file_atomic(path, doc.dump(2), err);
 }
 
+int sync_library(const std::filesystem::path& store, const std::filesystem::path& library_dir, std::string& err) {
+    auto record_path = store / "library-offered.json";
+    json record = json::object();
+    if (auto txt = read_text_file(record_path)) {
+        try { record = json::parse(*txt); } catch (...) { record = json::object(); }
+    }
+    if (!record.contains("offered") || !record["offered"].is_array()) record["offered"] = json::array();
+    auto offered = [&](const std::string& id) {
+        for (auto& x : record["offered"]) if (x == id) return true;
+        return false;
+    };
+    int added = 0;
+    bool changed = false;
+    std::error_code ec;
+    for (auto& e : std::filesystem::directory_iterator(library_dir, ec)) {
+        if (e.path().extension() != L".json") continue;
+        auto txt = read_text_file(e.path());
+        if (!txt) continue;
+        json j;
+        try { j = json::parse(*txt); } catch (...) { continue; }
+        std::string id = j.value("id", "");
+        if (id.empty() || offered(id)) continue;
+        if (!std::filesystem::exists(scene_path(store, id), ec)) {
+            j["origin"] = {{"libraryId", id}, {"libraryRevision", j.value("revision", 1LL)}};
+            long long rev = 0;
+            std::string serr;
+            if (!save_scene(store, j.dump(), 0, rev, serr)) {
+                err += narrow(e.path().filename().wstring()) + ": " + serr + "\n";
+                continue;
+            }
+            ++added;
+        }
+        record["offered"].push_back(id);
+        changed = true;
+    }
+    if (changed) {
+        std::string werr;
+        write_file_atomic(record_path, record.dump(2), werr);
+    }
+    return added;
+}
+
 std::string list_scenes_json(const std::filesystem::path& store) {
     json arr = json::array();
     std::error_code ec;

@@ -2,12 +2,17 @@
   "schemaVersion": 1,
   "id": "6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11",
   "name": "YouTube 1080p60 · NVENC HEVC (SDR)",
-  "description": "HEVC 10-bit via NVENC, constant quality (CQ 19) with a 40 Mb/s ceiling. YouTube re-encodes everything, so uploading at well above its own bitrate preserves detail through its transcode; 10-bit reduces banding in gradients even for SDR. AAC-LC 320 kb/s stereo. MP4 with faststart so the upload can start processing before it finishes.",
-  "tags": ["youtube", "1080p60", "nvenc", "sdr"],
+  "description": "HEVC 10-bit via NVENC, constant quality (CQ 19) with a 40 Mb/s ceiling. YouTube re-encodes everything, so uploading well above its own bitrate keeps detail through its transcode; 10-bit avoids banding in gradients even for SDR. AAC 320 kb/s stereo. MP4 with faststart so YouTube can start processing before the upload ends.",
+  "tags": [
+    "youtube",
+    "1080p60",
+    "nvenc",
+    "sdr"
+  ],
   "revision": 1,
   "createdAt": "2026-10-17T00:00:00Z",
   "modifiedAt": "2026-10-17T00:00:00Z",
-  "createdWith": "Reflekt M0 example",
+  "createdWith": "Reflekt library",
   "quick": {
     "platform": "youtube",
     "quality": 80,
@@ -19,47 +24,161 @@
   },
   "nodes": [
     {
-      "id": "vin", "type": "input.video", "label": "Video",
-      "position": { "x": 0, "y": 0 },
-      "data": { "track": 0, "colorRange": "tv", "colorSpace": "bt709", "colorPrimaries": "bt709", "colorTransfer": "bt709", "alpha": "drop" }
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
     },
     {
-      "id": "ain", "type": "input.audio", "label": "Audio mix",
-      "position": { "x": 0, "y": 160 },
-      "data": { "tracks": "mix", "language": "eng" }
-    },
-    {
-      "id": "venc", "type": "encoder", "label": "HEVC (NVENC)",
-      "position": { "x": 280, "y": 0 },
+      "id": "venc",
+      "type": "encoder",
+      "label": "hevc_nvenc",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
       "data": {
         "encoder": "hevc_nvenc",
         "media": "video",
         "pixelFormat": "p010le",
-        "global": { "g": 120, "bf": 3, "maxrate": "40M", "bufsize": "80M" },
-        "options": { "preset": "p6", "tune": "hq", "rc": "vbr", "cq": "19", "spatial-aq": "1", "temporal-aq": "1", "rc-lookahead": "32", "profile": "main10" }
+        "global": {
+          "g": 120,
+          "bf": 3,
+          "maxrate": "40M",
+          "bufsize": "80M"
+        },
+        "options": {
+          "preset": "p6",
+          "tune": "hq",
+          "rc": "vbr",
+          "cq": "19",
+          "spatial-aq": "1",
+          "temporal-aq": "1",
+          "rc-lookahead": "32",
+          "profile": "main10"
+        }
       }
     },
     {
-      "id": "aenc", "type": "encoder", "label": "AAC",
-      "position": { "x": 280, "y": 160 },
-      "data": { "encoder": "aac", "media": "audio", "sampleRate": 48000, "channelLayout": "stereo", "global": { "bitrate": "320k" } }
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
     },
     {
-      "id": "mux", "type": "muxer", "label": "MP4",
-      "position": { "x": 560, "y": 80 },
-      "data": { "format": "mp4", "options": { "movflags": "+faststart" }, "chapters": "markers" }
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "320k"
+        }
+      }
     },
     {
-      "id": "out", "type": "output.file", "label": "File",
-      "position": { "x": 800, "y": 80 },
-      "data": { "filename": "{host_path}" }
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
     }
   ],
   "links": [
-    { "from": { "node": "vin", "pin": "out" }, "to": { "node": "venc", "pin": "in" } },
-    { "from": { "node": "ain", "pin": "out" }, "to": { "node": "aenc", "pin": "in" } },
-    { "from": { "node": "venc", "pin": "out" }, "to": { "node": "mux", "pin": "in0" } },
-    { "from": { "node": "aenc", "pin": "out" }, "to": { "node": "mux", "pin": "in1" } },
-    { "from": { "node": "mux", "pin": "out" }, "to": { "node": "out", "pin": "in" } }
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
   ]
 }

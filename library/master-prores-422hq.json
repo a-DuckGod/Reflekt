@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-00000000000a",
+  "name": "Master · ProRes 422 HQ",
+  "description": "Apple ProRes 422 HQ (prores_ks profile 3, 4:2:2 10-bit) with 24-bit PCM in MOV: the usual delivery/intermediate for finishing, colour and broadcast. Roughly 1.1 GB per minute at 1080p60.",
+  "tags": [
+    "master",
+    "prores",
+    "intermediate"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "master-intermediate",
+    "quality": 100,
+    "speedVsSize": 0,
+    "hdr": "off",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "prores_ks",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "encoder": "prores_ks",
+        "media": "video",
+        "pixelFormat": "yuv422p10le",
+        "options": {
+          "profile": "3",
+          "vendor": "apl0"
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "pcm_s24le",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "pcm_s24le",
+        "media": "audio",
+        "sampleRate": 48000
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mov",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mov",
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

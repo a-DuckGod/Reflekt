@@ -1,0 +1,444 @@
+#include "Studio.h"
+
+#include "JsonDiff.h"
+#include "QuickGen.h"
+
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QQmlEngine>
+#include <QSettings>
+#include <QUrl>
+#include <QUuid>
+
+namespace studio {
+
+namespace {
+QVariantList optionsOf(const QJsonArray& list, const QString& name) {
+    for (const auto& v : list)
+        if (v.toObject()["name"].toString() == name) return v.toObject()["options"].toArray().toVariantList();
+    return {};
+}
+QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower(); }
+}  // namespace
+
+Studio::Studio(QQmlEngine* engine, QObject* parent) : QObject(parent), engine_(engine) {
+    Core& core = Core::instance();
+    if (core.ok()) {
+        core.syncLibrary();
+        QJsonObject caps = core.capabilities();
+        // Keep the lists light for QML (options are fetched per item on demand).
+        for (const auto& v : caps["encoders"].toArray()) {
+            QJsonObject o = v.toObject();
+            o.remove("options");
+            encoders_ << o.toVariantMap();
+        }
+        for (const auto& v : caps["filters"].toArray()) {
+            QJsonObject o = v.toObject();
+            o.remove("options");
+            filters_ << o.toVariantMap();
+        }
+        for (const auto& v : caps["muxers"].toArray()) {
+            QJsonObject o = v.toObject();
+            o.remove("options");
+            muxers_ << o.toVariantMap();
+        }
+        QDir().mkpath(core.storeDir() + "/scenes");
+        watcher_.addPath(core.storeDir() + "/scenes");
+    }
+    rescanTimer_.setSingleShot(true);
+    rescanTimer_.setInterval(150);
+    connect(&rescanTimer_, &QTimer::timeout, this, &Studio::rescan);
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this] { rescanTimer_.start(); });
+    toastTimer_.setSingleShot(true);
+    toastTimer_.setInterval(3500);
+    connect(&toastTimer_, &QTimer::timeout, this, [this] { toast_.clear(); emit toastChanged(); });
+    rescan();
+    loadLibrary();
+}
+
+bool Studio::coreOk() const { return Core::instance().ok(); }
+QString Studio::coreError() const { return Core::instance().error(); }
+QString Studio::storeDir() const { return QDir::toNativeSeparators(Core::instance().storeDir()); }
+
+QVariantList Studio::docs() const {
+    QVariantList l;
+    for (auto* d : docs_) l << QVariant::fromValue(d);
+    return l;
+}
+
+void Studio::setCurrentIndex(int i) {
+    if (i == current_ || i < -1 || i >= docs_.size()) return;
+    current_ = i;
+    emit currentChanged();
+    saveTabs();
+}
+
+void Studio::setPage(const QString& p) {
+    if (p == page_) return;
+    page_ = p;
+    emit pageChanged();
+}
+
+void Studio::rescan() {
+    scenes_.clear();
+    QJsonArray list = Core::instance().listScenes();
+    QVariantList rows;
+    for (const auto& v : list) rows << v.toObject().toVariantMap();
+    std::sort(rows.begin(), rows.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap()["name"].toString().localeAwareCompare(b.toMap()["name"].toString()) < 0;
+    });
+    scenes_ = rows;
+    emit scenesChanged();
+    for (auto* d : docs_) d->onStoreChanged();
+}
+
+void Studio::refresh() { rescan(); }
+
+void Studio::loadLibrary() {
+    library_.clear();
+    QDir dir(Core::instance().libraryDir());
+    QSet<QString> usable;
+    for (const auto& e : encoders_) if (e.toMap()["usable"].toBool()) usable.insert(e.toMap()["name"].toString());
+    for (const auto& fi : dir.entryInfoList({"*.json"}, QDir::Files, QDir::Name)) {
+        QFile f(fi.filePath());
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        QJsonObject s = QJsonDocument::fromJson(f.readAll()).object();
+        QStringList needs, missing;
+        for (const auto& n : s["nodes"].toArray()) {
+            QString enc = n.toObject()["data"].toObject()["encoder"].toString();
+            if (enc.isEmpty()) continue;
+            needs << enc;
+            if (!usable.contains(enc)) missing << enc;
+        }
+        Validation v = Core::instance().validate(s);
+        library_ << QVariantMap{{"id", s["id"].toString()}, {"name", s["name"].toString()}, {"description", s["description"].toString()},
+                                {"tags", s["tags"].toArray().toVariantList()}, {"encoders", needs}, {"missing", missing},
+                                {"summary", v.summary}, {"category", s["quick"].toObject()["platform"].toString()}};
+    }
+    emit libraryChanged();
+}
+
+int Studio::docIndex(const QString& id) const {
+    for (int i = 0; i < docs_.size(); ++i) if (docs_[i]->sceneId() == id) return i;
+    return -1;
+}
+
+void Studio::openScene(const QString& id) {
+    int i = docIndex(id);
+    if (i < 0) {
+        QJsonObject s = Core::instance().readScene(id);
+        if (s.isEmpty()) {
+            showToast(tr("Scene not found."));
+            return;
+        }
+        auto* d = new SceneDoc(s, this);
+        QQmlEngine::setObjectOwnership(d, QQmlEngine::CppOwnership);
+        // Our own saves: rescan right away. The directory watcher also fires, but its
+        // notifications can arrive late (Windows coalesces timers for background apps).
+        connect(d, &SceneDoc::saved, this, &Studio::rescan);
+        docs_ << d;
+        i = docs_.size() - 1;
+        emit docsChanged();
+    }
+    setCurrentIndex(i);
+    if (page_ != "quick" && page_ != "graph") setPage(docs_[i]->document().contains("quick") && !docs_[i]->quickDetached() ? "quick" : "graph");
+}
+
+void Studio::closeDoc(int index) {
+    if (index < 0 || index >= docs_.size()) return;
+    docs_.takeAt(index)->deleteLater();
+    if (current_ >= docs_.size()) current_ = docs_.size() - 1;
+    emit docsChanged();
+    emit currentChanged();
+    saveTabs();
+}
+
+QString Studio::newScene(const QString& templ) {
+    QJsonObject s{{"schemaVersion", 1}, {"id", newId()}, {"revision", 1}, {"nodes", QJsonArray()}, {"links", QJsonArray()}};
+    QJsonArray nodes, links;
+    auto node = [](const QString& id, const QString& type, double x, double y, const QJsonObject& data) {
+        return QJsonObject{{"id", id}, {"type", type}, {"label", id}, {"position", QJsonObject{{"x", x}, {"y", y}}}, {"data", data}};
+    };
+    auto link = [](const QString& a, const QString& b, const QString& pin) {
+        return QJsonObject{{"from", QJsonObject{{"node", a}, {"pin", "out"}}}, {"to", QJsonObject{{"node", b}, {"pin", pin}}}};
+    };
+    if (templ == "quick") {
+        QSet<QString> have;
+        for (const auto& e : encoders_) if (e.toMap()["usable"].toBool()) have.insert(e.toMap()["name"].toString());
+        QuickResult r = generateQuick(QuickSettings{}, have);
+        s["nodes"] = r.scene["nodes"];
+        s["links"] = r.scene["links"];
+        s["quick"] = r.scene["quick"];
+        s["name"] = tr("New scene (Quick)");
+    } else if (templ == "simple" || templ == "filters") {
+        bool hw = false;
+        for (const auto& e : encoders_) if (e.toMap()["name"] == "hevc_nvenc" && e.toMap()["usable"].toBool()) hw = true;
+        nodes << node("vin", "input.video", 0, 0, {{"colorSpace", "bt709"}, {"colorPrimaries", "bt709"}, {"colorTransfer", "bt709"}, {"colorRange", "tv"}});
+        double x = 240;
+        QString prev = "vin";
+        if (templ == "filters") {
+            nodes << node("scale", "filter", x, 0, {{"filter", "scale"}, {"media", "video"}, {"options", QJsonObject{{"w", "-2"}, {"h", "1080"}, {"flags", "lanczos"}}}});
+            links << link(prev, "scale", "in");
+            prev = "scale";
+            x += 240;
+            nodes << node("denoise", "filter", x, 0, {{"filter", "hqdn3d"}, {"media", "video"}});
+            links << link(prev, "denoise", "in");
+            prev = "denoise";
+            x += 240;
+        }
+        nodes << node("venc", "encoder", x, 0, hw ? QJsonObject{{"encoder", "hevc_nvenc"}, {"media", "video"}, {"pixelFormat", "p010le"}, {"options", QJsonObject{{"preset", "p6"}, {"rc", "vbr"}, {"cq", "20"}}}}
+                                                  : QJsonObject{{"encoder", "libx264"}, {"media", "video"}, {"options", QJsonObject{{"preset", "medium"}, {"crf", "20"}}}});
+        links << link(prev, "venc", "in");
+        nodes << node("ain", "input.audio", 0, 180, {{"tracks", "mix"}});
+        QJsonObject af{{"encoder", "aac"}, {"media", "audio"}, {"global", QJsonObject{{"bitrate", "256k"}}}};
+        if (templ == "filters") {
+            nodes << node("loud", "filter", 240, 180, {{"filter", "loudnorm"}, {"media", "audio"}, {"options", QJsonObject{{"I", "-14"}, {"TP", "-1"}}}});
+            links << link("ain", "loud", "in");
+            nodes << node("aenc", "encoder", 480, 180, af);
+            links << link("loud", "aenc", "in");
+        } else {
+            nodes << node("aenc", "encoder", 240, 180, af);
+            links << link("ain", "aenc", "in");
+        }
+        double mx = x + 260;
+        nodes << node("mux", "muxer", mx, 90, {{"format", "mp4"}, {"options", QJsonObject{{"movflags", "+faststart"}}}, {"chapters", "markers"}});
+        nodes << node("out", "output.file", mx + 240, 90, {{"filename", "{host_path}"}});
+        links << link("venc", "mux", "in0") << link("aenc", "mux", "in1") << link("mux", "out", "in");
+        s["nodes"] = nodes;
+        s["links"] = links;
+        s["name"] = templ == "filters" ? tr("New scene (with filters)") : tr("New scene");
+    } else {
+        s["name"] = tr("New blank scene");
+    }
+    QString err;
+    if (!Core::instance().saveScene(s, 0, nullptr, &err)) {
+        showToast(tr("Could not create the scene: %1").arg(err));
+        return {};
+    }
+    rescan();
+    openScene(s["id"].toString());
+    setPage(templ == "quick" ? "quick" : "graph");
+    return s["id"].toString();
+}
+
+QString Studio::duplicateScene(const QString& id) {
+    QJsonObject s = Core::instance().readScene(id);
+    if (s.isEmpty()) return {};
+    s["id"] = newId();
+    s["name"] = tr("%1 (copy)").arg(s["name"].toString());
+    s["revision"] = 1;
+    s.remove("origin");
+    QString err;
+    if (!Core::instance().saveScene(s, 0, nullptr, &err)) {
+        showToast(err);
+        return {};
+    }
+    rescan();
+    openScene(s["id"].toString());
+    return s["id"].toString();
+}
+
+bool Studio::renameScene(const QString& id, const QString& name) {
+    if (name.trimmed().isEmpty()) return false;
+    int i = docIndex(id);
+    if (i >= 0) {
+        docs_[i]->setName(name);
+        return docs_[i]->save();
+    }
+    QJsonObject s = Core::instance().readScene(id);
+    if (s.isEmpty()) return false;
+    s["name"] = name.trimmed();
+    QString err;
+    bool ok = Core::instance().saveScene(s, s["revision"].toInteger(), nullptr, &err);
+    if (!ok) showToast(err);
+    rescan();
+    return ok;
+}
+
+bool Studio::deleteScene(const QString& id) {
+    int i = docIndex(id);
+    if (i >= 0) closeDoc(i);
+    QString path = Core::instance().storeDir() + "/scenes/" + id + ".json";
+    bool ok = QFile::moveToTrash(path);
+    if (!ok) ok = QFile::remove(path);
+    showToast(ok ? tr("Scene moved to the Recycle Bin.") : tr("Could not delete the scene."));
+    rescan();
+    return ok;
+}
+
+QString Studio::importScene(const QUrl& file) {
+    QFile f(file.toLocalFile());
+    if (!f.open(QIODevice::ReadOnly)) {
+        showToast(tr("Could not read %1").arg(file.toLocalFile()));
+        return {};
+    }
+    QJsonObject s = QJsonDocument::fromJson(f.readAll()).object();
+    if (s.isEmpty()) {
+        showToast(tr("That file is not a Reflekt scene."));
+        return {};
+    }
+    // Never overwrite an existing scene by importing: imported copies get a new id.
+    if (!Core::instance().readScene(s["id"].toString()).isEmpty() || s["id"].toString().isEmpty()) s["id"] = newId();
+    s["revision"] = 1;
+    QString err;
+    if (!Core::instance().saveScene(s, 0, nullptr, &err)) {
+        showToast(tr("Import failed: %1").arg(err));
+        return {};
+    }
+    rescan();
+    openScene(s["id"].toString());
+    showToast(tr("Imported \"%1\".").arg(s["name"].toString()));
+    return s["id"].toString();
+}
+
+bool Studio::exportScene(const QString& id, const QUrl& file) {
+    int i = docIndex(id);
+    QJsonObject s = i >= 0 ? docs_[i]->document() : Core::instance().readScene(id);
+    QFile f(file.toLocalFile());
+    bool ok = !s.isEmpty() && f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(s).toJson()) > 0;
+    showToast(ok ? tr("Exported to %1").arg(QDir::toNativeSeparators(file.toLocalFile())) : tr("Export failed."));
+    return ok;
+}
+
+QJsonObject Studio::findLibraryScene(const QString& id) const {
+    QDir dir(Core::instance().libraryDir());
+    for (const auto& fi : dir.entryInfoList({"*.json"}, QDir::Files)) {
+        QFile f(fi.filePath());
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        QJsonObject s = QJsonDocument::fromJson(f.readAll()).object();
+        if (s["id"].toString() == id) return s;
+    }
+    return {};
+}
+
+QString Studio::useLibraryScene(const QString& id) {
+    QJsonObject s = findLibraryScene(id);
+    if (s.isEmpty()) return {};
+    s["origin"] = QJsonObject{{"libraryId", id}, {"libraryRevision", s["revision"].toInteger()}};
+    s["id"] = newId();
+    s["revision"] = 1;
+    QString err;
+    if (!Core::instance().saveScene(s, 0, nullptr, &err)) {
+        showToast(err);
+        return {};
+    }
+    rescan();
+    openScene(s["id"].toString());
+    showToast(tr("Added \"%1\" to your scenes.").arg(s["name"].toString()));
+    return s["id"].toString();
+}
+
+QVariantList Studio::revisions(const QString& id) const {
+    QVariantList out;
+    QJsonObject cur = Core::instance().readScene(id);
+    if (!cur.isEmpty())
+        out << QVariantMap{{"revision", cur["revision"].toInteger()}, {"label", tr("rev %1 (current)").arg(cur["revision"].toInteger())}};
+    QDir hist(Core::instance().storeDir() + "/history/" + id);
+    QList<int> revs;
+    for (const auto& fi : hist.entryInfoList({"*.json"}, QDir::Files)) revs << fi.baseName().toInt();
+    std::sort(revs.begin(), revs.end(), std::greater<int>());
+    for (int r : revs) out << QVariantMap{{"revision", r}, {"label", tr("rev %1").arg(r)}};
+    return out;
+}
+
+static QJsonObject loadRevision(const QString& id, int rev) {
+    QJsonObject cur = Core::instance().readScene(id);
+    if (rev <= 0 || cur["revision"].toInteger() == rev) return cur;
+    QFile f(Core::instance().storeDir() + "/history/" + id + "/" + QString::number(rev) + ".json");
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+QVariantList Studio::diff(const QString& aId, int aRev, const QString& bId, int bRev) const {
+    QVariantList out;
+    for (const auto& r : diffScenes(loadRevision(aId, aRev), loadRevision(bId, bRev)))
+        out << QVariantMap{{"kind", r.kind == DiffRow::Added ? "added" : r.kind == DiffRow::Removed ? "removed" : "changed"},
+                           {"path", r.path}, {"before", r.before}, {"after", r.after}};
+    return out;
+}
+
+QVariantMap Studio::encoderInfo(const QString& name) const {
+    for (const auto& e : encoders_) if (e.toMap()["name"] == name) return e.toMap();
+    return {};
+}
+QVariantList Studio::encoderOptions(const QString& name) const { return optionsOf(Core::instance().capabilities()["encoders"].toArray(), name); }
+QVariantList Studio::filterOptions(const QString& name) const { return optionsOf(Core::instance().capabilities()["filters"].toArray(), name); }
+QVariantList Studio::muxerOptions(const QString& name) const { return optionsOf(Core::instance().capabilities()["muxers"].toArray(), name); }
+
+QVariantMap Studio::ffmpeg() const { return Core::instance().capabilities()["ffmpeg"].toObject().toVariantMap(); }
+QVariantMap Studio::system() const { return Core::instance().systemInfo().toVariantMap(); }
+
+QStringList Studio::hardwareSummary() const {
+    QStringList out;
+    for (const char* fam : {"nvenc", "amf", "qsv"}) {
+        QStringList ok;
+        for (const auto& e : encoders_) {
+            QVariantMap m = e.toMap();
+            QString n = m["name"].toString();
+            if (n.endsWith(QString("_") + fam) && m["usable"].toBool()) ok << n.section('_', 0, 0).toUpper();
+        }
+        out << QString("%1 %2").arg(QString(fam).toUpper(), ok.isEmpty() ? QString::fromUtf8("–") : ok.join(" "));
+    }
+    return out;
+}
+
+// ---- settings ----
+QString Studio::theme() const { return QSettings().value("theme", "system").toString(); }
+void Studio::setTheme(const QString& t) { QSettings().setValue("theme", t); emit settingsChanged(); }
+QString Studio::language() const { return QSettings().value("language", "en").toString(); }
+void Studio::setLanguage(const QString& l) {
+    if (l == language()) return;
+    QSettings().setValue("language", l);
+    emit settingsChanged();
+    emit languageChangeRequested(l);
+}
+int Studio::logLevel() const { return QSettings().value("logLevel", int(RK_LOG_INFO)).toInt(); }
+void Studio::setLogLevel(int l) { QSettings().setValue("logLevel", l); emit settingsChanged(); }
+bool Studio::logToFile() const { return QSettings().value("logToFile", true).toBool(); }
+void Studio::setLogToFile(bool b) { QSettings().setValue("logToFile", b); emit settingsChanged(); }
+int Studio::logRetentionDays() const { return QSettings().value("logRetentionDays", 14).toInt(); }
+void Studio::setLogRetentionDays(int d) { QSettings().setValue("logRetentionDays", d); emit settingsChanged(); }
+QString Studio::ffmpegDir() const { return QSettings().value("ffmpegDir").toString(); }
+void Studio::setFfmpegDir(const QString& d) { QSettings().setValue("ffmpegDir", d); emit settingsChanged(); }
+void Studio::setMicaActive(bool m) { mica_ = m; emit settingsChanged(); }
+
+// ---- misc ----
+void Studio::copyText(const QString& text) {
+    QGuiApplication::clipboard()->setText(text);
+    showToast(tr("Copied to the clipboard."));
+}
+void Studio::openLogFolder() { openFolder(Core::instance().logDir()); }
+void Studio::openFolder(const QString& path) {
+    QDir().mkpath(path);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+void Studio::showToast(const QString& text) {
+    toast_ = text;
+    emit toastChanged();
+    toastTimer_.start();
+}
+QString Studio::quickPlatformName(const QString& id) const { return studio::quickPlatformName(id); }
+QStringList Studio::quickPlatforms() const { return studio::quickPlatforms(); }
+
+void Studio::saveTabs() const {
+    QStringList ids;
+    for (auto* d : docs_) ids << d->sceneId();
+    QSettings s;
+    s.setValue("openTabs", ids);
+    s.setValue("currentTab", current_);
+}
+
+void Studio::restoreTabs() {
+    QSettings s;
+    const QStringList ids = s.value("openTabs").toStringList();
+    int cur = s.value("currentTab", 0).toInt();
+    for (const auto& id : ids) if (!Core::instance().readScene(id).isEmpty()) openScene(id);
+    if (!docs_.isEmpty()) setCurrentIndex(std::clamp(cur, 0, int(docs_.size()) - 1));
+}
+
+}  // namespace studio

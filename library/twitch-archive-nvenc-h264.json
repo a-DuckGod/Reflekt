@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-000000000006",
+  "name": "Twitch / stream archive · NVENC H.264 CBR",
+  "description": "Matches what streaming platforms ingest: H.264 High, CBR 6 Mb/s, 2-second keyframes, AAC 160 kb/s. Good for re-uploading to Twitch or archiving a stream in a widely compatible form.",
+  "tags": [
+    "twitch",
+    "streaming",
+    "nvenc"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "twitch-archive",
+    "quality": 60,
+    "speedVsSize": 50,
+    "hdr": "off",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "h264_nvenc",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "encoder": "h264_nvenc",
+        "media": "video",
+        "pixelFormat": "yuv420p",
+        "global": {
+          "g": 120,
+          "bf": 2,
+          "bitrate": "6M",
+          "maxrate": "6M",
+          "bufsize": "12M"
+        },
+        "options": {
+          "preset": "p5",
+          "rc": "cbr",
+          "profile": "high"
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "160k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

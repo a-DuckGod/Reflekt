@@ -1,0 +1,164 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+
+// Left column: scene list (open / rename / duplicate / export / delete) and tools.
+Rectangle {
+    id: side
+    color: Theme.surface
+    property string filter: ""
+    property string renaming: ""
+
+    FileDialog {
+        id: importDialog
+        title: qsTr("Import a scene")
+        nameFilters: [qsTr("Reflekt scenes (*.json *.reflekt-scene)"), qsTr("All files (*)")]
+        onAccepted: studio.importScene(selectedFile)
+    }
+    FileDialog {
+        id: exportDialog
+        property string sceneId
+        title: qsTr("Export scene")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Reflekt scene (*.json)")]
+        onAccepted: studio.exportScene(sceneId, selectedFile)
+    }
+    Dialog {
+        id: confirmDelete
+        property string sceneId
+        property string sceneName
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        width: 420  // fixed: a wrapping label with an implicit width loops when the text changes language
+        title: qsTr("Delete scene")
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        Label { text: qsTr("Move \"%1\" to the Recycle Bin? Exports already queued in Media Encoder keep their own copy.").arg(confirmDelete.sceneName); wrapMode: Text.Wrap; width: confirmDelete.availableWidth }
+        onAccepted: studio.deleteScene(sceneId)
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Theme.s3
+        spacing: Theme.s2
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: Theme.s2
+            Rectangle { width: 22; height: 22; radius: 6; color: Theme.accent
+                Text { anchors.centerIn: parent; text: "R"; color: Theme.textOnAccent; font.weight: Font.Bold } }
+            Text { text: "Reflekt Studio"; color: Theme.text; font.pixelSize: 16; font.family: Theme.fontDisplay; font.weight: Font.DemiBold; Layout.fillWidth: true }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.s2
+            PillButton {
+                kind: "primary"
+                text: qsTr("New scene")
+                Layout.fillWidth: true
+                onClicked: newMenu.open()
+                Menu {
+                    id: newMenu
+                    y: parent.height + 4
+                    MenuItem { text: qsTr("Quick (plain-language settings)"); onTriggered: studio.newScene("quick") }
+                    MenuItem { text: qsTr("Simple: one video + one audio path"); onTriggered: studio.newScene("simple") }
+                    MenuItem { text: qsTr("With filters"); onTriggered: studio.newScene("filters") }
+                    MenuItem { text: qsTr("Blank"); onTriggered: studio.newScene("blank") }
+                    MenuSeparator { }
+                    MenuItem { text: qsTr("Import from file…"); onTriggered: importDialog.open() }
+                }
+            }
+        }
+
+        TextField {
+            Layout.fillWidth: true
+            placeholderText: qsTr("Search scenes")
+            onTextChanged: side.filter = text.toLowerCase()
+            Accessible.name: qsTr("Search scenes")
+        }
+
+        SectionHeader { text: qsTr("Scenes") + "  " + studio.scenes.length }
+
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 2
+            model: studio.scenes.filter(s => side.filter === "" || s.name.toLowerCase().indexOf(side.filter) >= 0)
+            ScrollBar.vertical: ScrollBar { }
+            delegate: ItemDelegate {
+                id: row
+                required property var modelData
+                width: ListView.view.width
+                height: 34
+                readonly property bool isOpen: !!studio.current && studio.current.sceneId === modelData.id
+                background: Rectangle {
+                    radius: Theme.radiusControl
+                    color: row.isOpen ? Theme.accentSoft : row.hovered ? Theme.hover : "transparent"
+                }
+                contentItem: RowLayout {
+                    spacing: Theme.s2
+                    Text {
+                        visible: side.renaming !== row.modelData.id
+                        Layout.fillWidth: true
+                        text: row.modelData.name
+                        elide: Text.ElideRight
+                        color: row.isOpen ? Theme.accent : Theme.text
+                        font.weight: row.isOpen ? Font.DemiBold : Font.Normal
+                    }
+                    TextField {
+                        visible: side.renaming === row.modelData.id
+                        Layout.fillWidth: true
+                        text: row.modelData.name
+                        onVisibleChanged: if (visible) { forceActiveFocus(); selectAll() }
+                        onAccepted: { studio.renameScene(row.modelData.id, text); side.renaming = "" }
+                        Keys.onEscapePressed: side.renaming = ""
+                    }
+                    Text { text: "r" + row.modelData.revision; color: Theme.text3; font.pixelSize: 11 }
+                }
+                onClicked: studio.openScene(modelData.id)
+                onDoubleClicked: side.renaming = modelData.id
+                TapHandler { acceptedButtons: Qt.RightButton; onTapped: ctx.popup() }
+                Menu {
+                    id: ctx
+                    MenuItem { text: qsTr("Open"); onTriggered: studio.openScene(row.modelData.id) }
+                    MenuItem { text: qsTr("Rename"); onTriggered: side.renaming = row.modelData.id }
+                    MenuItem { text: qsTr("Duplicate"); onTriggered: studio.duplicateScene(row.modelData.id) }
+                    MenuItem { text: qsTr("Export…"); onTriggered: { exportDialog.sceneId = row.modelData.id; exportDialog.open() } }
+                    MenuItem { text: qsTr("Compare with…"); onTriggered: { studio.page = "diff" } }
+                    MenuSeparator { }
+                    MenuItem { text: qsTr("Delete…"); onTriggered: { confirmDelete.sceneId = row.modelData.id; confirmDelete.sceneName = row.modelData.name; confirmDelete.open() } }
+                }
+                Accessible.name: modelData.name
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: list.count === 0
+                text: studio.scenes.length === 0 ? qsTr("No scenes yet") : qsTr("No match")
+                color: Theme.text3
+            }
+        }
+
+        SectionHeader { text: qsTr("Tools") }
+        Repeater {
+            model: [
+                { page: "library", label: qsTr("Preset library") },
+                { page: "test", label: qsTr("Scene Test") },
+                { page: "diff", label: qsTr("Compare scenes") },
+                { page: "settings", label: qsTr("Settings") }
+            ]
+            delegate: ItemDelegate {
+                required property var modelData
+                Layout.fillWidth: true
+                height: 32
+                text: modelData.label
+                readonly property bool active: studio.page === modelData.page
+                onClicked: studio.page = modelData.page
+                background: Rectangle { radius: Theme.radiusControl; color: parent.active ? Theme.accentSoft : parent.hovered ? Theme.hover : "transparent" }
+                contentItem: Text { text: parent.text; color: parent.active ? Theme.accent : Theme.text; font.weight: parent.active ? Font.DemiBold : Font.Normal; verticalAlignment: Text.AlignVCenter }
+            }
+        }
+    }
+}

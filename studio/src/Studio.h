@@ -1,0 +1,139 @@
+// Application controller exposed to QML as `studio`.
+#pragma once
+
+#include "SceneDoc.h"
+#include "SceneTest.h"
+
+#include <QFileSystemWatcher>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+
+class QQmlEngine;
+
+namespace studio {
+
+class Studio : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool coreOk READ coreOk CONSTANT)
+    Q_PROPERTY(QString coreError READ coreError CONSTANT)
+    Q_PROPERTY(QVariantList scenes READ scenes NOTIFY scenesChanged)
+    Q_PROPERTY(QVariantList library READ library NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList docs READ docs NOTIFY docsChanged)
+    Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentChanged)
+    Q_PROPERTY(studio::SceneDoc* current READ current NOTIFY currentChanged)
+    Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)  // quick graph test library diff settings
+    Q_PROPERTY(studio::SceneTest* sceneTest READ sceneTest CONSTANT)
+    Q_PROPERTY(QVariantList encoders READ encoders CONSTANT)
+    Q_PROPERTY(QVariantList filters READ filters CONSTANT)
+    Q_PROPERTY(QVariantList muxers READ muxers CONSTANT)
+    Q_PROPERTY(QVariantMap ffmpeg READ ffmpeg CONSTANT)
+    Q_PROPERTY(QVariantMap system READ system CONSTANT)
+    Q_PROPERTY(QStringList hardwareSummary READ hardwareSummary CONSTANT)
+    Q_PROPERTY(QString storeDir READ storeDir CONSTANT)
+    Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY settingsChanged)       // system light dark
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY settingsChanged)  // en tr
+    Q_PROPERTY(int logLevel READ logLevel WRITE setLogLevel NOTIFY settingsChanged)
+    Q_PROPERTY(bool logToFile READ logToFile WRITE setLogToFile NOTIFY settingsChanged)
+    Q_PROPERTY(int logRetentionDays READ logRetentionDays WRITE setLogRetentionDays NOTIFY settingsChanged)
+    Q_PROPERTY(QString ffmpegDir READ ffmpegDir WRITE setFfmpegDir NOTIFY settingsChanged)
+    Q_PROPERTY(bool micaActive READ micaActive WRITE setMicaActive NOTIFY settingsChanged)
+    Q_PROPERTY(QString toast READ toast NOTIFY toastChanged)
+
+public:
+    explicit Studio(QQmlEngine* engine, QObject* parent = nullptr);
+
+    bool coreOk() const;
+    QString coreError() const;
+    QVariantList scenes() const { return scenes_; }
+    QVariantList library() const { return library_; }
+    QVariantList docs() const;
+    int currentIndex() const { return current_; }
+    void setCurrentIndex(int i);
+    SceneDoc* current() const { return current_ >= 0 && current_ < docs_.size() ? docs_[current_] : nullptr; }
+    QString page() const { return page_; }
+    void setPage(const QString& p);
+    SceneTest* sceneTest() { return &test_; }
+    QVariantList encoders() const { return encoders_; }
+    QVariantList filters() const { return filters_; }
+    QVariantList muxers() const { return muxers_; }
+    QVariantMap ffmpeg() const;
+    QVariantMap system() const;
+    QStringList hardwareSummary() const;
+    QString storeDir() const;
+    QString theme() const;
+    void setTheme(const QString& t);
+    QString language() const;
+    void setLanguage(const QString& l);
+    int logLevel() const;
+    void setLogLevel(int l);
+    bool logToFile() const;
+    void setLogToFile(bool b);
+    int logRetentionDays() const;
+    void setLogRetentionDays(int d);
+    QString ffmpegDir() const;
+    void setFfmpegDir(const QString& d);
+    bool micaActive() const { return mica_; }
+    void setMicaActive(bool m);
+    QString toast() const { return toast_; }
+
+    // ---- scenes ----
+    Q_INVOKABLE void openScene(const QString& id);
+    Q_INVOKABLE void closeDoc(int index);
+    Q_INVOKABLE QString newScene(const QString& templ);  // quick | simple | filters | blank
+    Q_INVOKABLE QString duplicateScene(const QString& id);
+    Q_INVOKABLE bool renameScene(const QString& id, const QString& name);
+    Q_INVOKABLE bool deleteScene(const QString& id);  // to the Recycle Bin
+    Q_INVOKABLE QString importScene(const QUrl& file);
+    Q_INVOKABLE bool exportScene(const QString& id, const QUrl& file);
+    Q_INVOKABLE QString useLibraryScene(const QString& id);
+    Q_INVOKABLE QVariantList revisions(const QString& id) const;  // [{revision, label, path}]
+    Q_INVOKABLE QVariantList diff(const QString& aId, int aRev, const QString& bId, int bRev) const;
+    Q_INVOKABLE void refresh();
+
+    // ---- capabilities ----
+    Q_INVOKABLE QVariantMap encoderInfo(const QString& name) const;
+    Q_INVOKABLE QVariantList encoderOptions(const QString& name) const;
+    Q_INVOKABLE QVariantList filterOptions(const QString& name) const;
+    Q_INVOKABLE QVariantList muxerOptions(const QString& name) const;
+
+    // ---- misc ----
+    Q_INVOKABLE void copyText(const QString& text);
+    Q_INVOKABLE void openLogFolder();
+    Q_INVOKABLE void openFolder(const QString& path);
+    Q_INVOKABLE void showToast(const QString& text);
+    Q_INVOKABLE QString quickPlatformName(const QString& id) const;
+    Q_INVOKABLE QStringList quickPlatforms() const;
+
+    void restoreTabs();
+    void saveTabs() const;
+
+signals:
+    void scenesChanged();
+    void libraryChanged();
+    void docsChanged();
+    void currentChanged();
+    void pageChanged();
+    void settingsChanged();
+    void toastChanged();
+    void languageChangeRequested(const QString& lang);
+
+private:
+    void rescan();
+    void loadLibrary();
+    int docIndex(const QString& id) const;
+    QJsonObject findLibraryScene(const QString& id) const;
+
+    QQmlEngine* engine_;
+    QVariantList scenes_, library_, encoders_, filters_, muxers_;
+    QList<SceneDoc*> docs_;
+    int current_ = -1;
+    QString page_ = "quick";
+    SceneTest test_;
+    QFileSystemWatcher watcher_;
+    QTimer rescanTimer_, toastTimer_;
+    bool mica_ = false;
+    QString toast_;
+};
+
+}  // namespace studio

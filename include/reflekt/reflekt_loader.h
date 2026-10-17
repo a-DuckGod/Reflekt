@@ -29,6 +29,7 @@ namespace rkload {
     X(rk_store_list_json)                  \
     X(rk_store_save_scene_json)            \
     X(rk_store_dir)                        \
+    X(rk_store_sync_library)               \
     X(rk_scene_load_json)                  \
     X(rk_scene_load_from_store)            \
     X(rk_scene_destroy)                    \

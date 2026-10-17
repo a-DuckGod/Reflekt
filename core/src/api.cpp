@@ -108,6 +108,20 @@ RK_API rk_result RK_CALL rk_store_save_scene_json(rk_context* ctx, const char* j
     RK_GUARD(return RK_E_INTERNAL)
 }
 
+RK_API int32_t RK_CALL rk_store_sync_library(rk_context* ctx, const char* library_dir) {
+    if (!ctx || !library_dir) return -1;
+    try {
+        std::string err;
+        int n = rk::sync_library(ctx->store_dir, rk::widen(library_dir), err);
+        if (!err.empty()) {
+            std::lock_guard lk(ctx->mu);
+            ctx->last_error = err;
+        }
+        return n;
+    }
+    RK_GUARD(return -1)
+}
+
 RK_API const char* RK_CALL rk_store_dir(rk_context* ctx) {
     if (!ctx) return "";
     std::lock_guard lk(ctx->mu);

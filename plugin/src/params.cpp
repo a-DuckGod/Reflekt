@@ -258,7 +258,7 @@ prMALError param_button(Instance& in, exParamButtonRec* rec) {
             std::wstring args = L"--scene " + std::filesystem::path(to_u16(si.id)).wstring();
             ShellExecuteW(parent, L"open", studio.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
         } else {
-            // Reflekt Studio arrives in M3; until then open the scene file itself.
+            // Reflekt Studio not installed (e.g. a build without Qt): open the scene file itself.
             for (auto& s : scenes())
                 if (s.id == si.id) {
                     std::filesystem::path p(to_u16(s.path));

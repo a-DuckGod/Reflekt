@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-00000000000d",
+  "name": "Audio master · FLAC 24-bit",
+  "description": "Lossless FLAC from the sequence mix (24-bit samples in a 32-bit container, 48 kHz). About half the size of WAV with identical audio.",
+  "tags": [
+    "audio",
+    "master",
+    "flac",
+    "lossless"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "audio-master",
+    "quality": 100,
+    "speedVsSize": 0,
+    "hdr": "off",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "flac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "flac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "sampleFormat": "s32",
+        "options": {
+          "compression_level": "8"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "flac",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "flac"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

@@ -95,6 +95,9 @@ RK_API const char* RK_CALL rk_store_list_json(rk_context* ctx);
 RK_API rk_result   RK_CALL rk_store_save_scene_json(rk_context* ctx, const char* utf8_json,
                                                     int64_t expected_revision, int64_t* out_revision);
 RK_API const char* RK_CALL rk_store_dir(rk_context* ctx);
+/* Offers the built-in scenes in library_dir (UTF-8 path) to the store once each; returns how many were added
+   (negative on error, see rk_context_last_error). Never overwrites, never re-adds a scene the user deleted. */
+RK_API int32_t     RK_CALL rk_store_sync_library(rk_context* ctx, const char* library_dir);
 RK_API const char* RK_CALL rk_context_last_error(rk_context* ctx);
 /* Lets host plug-ins write into the same log (file + callback) as the core. */
 RK_API void        RK_CALL rk_context_log(rk_context* ctx, rk_log_level level, const char* utf8_message);

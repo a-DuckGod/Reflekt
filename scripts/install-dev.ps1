@@ -5,7 +5,8 @@
 #
 # Layout (same pattern as other FFmpeg-based Adobe exporters):
 #   <MediaCore>\Reflekt\Reflekt.prm          thin plug-in, scanned by Premiere, AME, PProHeadless
-#   C:\Program Files\Reflekt\bin\            reflekt_core.dll + private FFmpeg (bin\ffmpeg\*.dll)
+#   C:\Program Files\Reflekt\bin\            reflekt_core.dll + private FFmpeg (bin\ffmpeg\*.dll),
+#                                            ReflektStudio.exe + its Qt runtime (Qt6*.dll, qml\, platforms\, ...)
 #   C:\Program Files\Reflekt\library\        built-in scenes, copied into the user's store on first use
 #   HKLM\SOFTWARE\Reflekt  InstallDir         where the plug-in finds the core
 # <MediaCore> comes from HKLM\SOFTWARE\Adobe\Premiere Pro\<ver>\CommonPluginInstallPath.
@@ -54,14 +55,25 @@ foreach ($f in 'Reflekt.prm', 'reflekt_core.dll', 'ffmpeg\rkcodec-62.dll') {
     if (-not (Test-Path "$bin\$f")) { throw "Missing $bin\$f — run build.cmd first." }
 }
 
-# Old FFmpeg DLLs (e.g. standard names from an earlier build) must not linger next to the new ones.
-Remove-Item "$installDir\bin\ffmpeg" -Recurse -Force -ErrorAction SilentlyContinue
+$studio = Test-Path "$bin\ReflektStudio.exe"
+if ($studio -and (Get-Process ReflektStudio -ErrorAction SilentlyContinue)) { throw "Close Reflekt Studio first." }
+
+# Old FFmpeg DLLs (e.g. standard names from an earlier build) and old Qt files must not linger next to the new ones.
+Remove-Item "$installDir\bin\ffmpeg", "$installDir\bin\qml", "$installDir\bin\platforms", "$installDir\bin\imageformats" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$installDir\bin\Qt6*.dll" -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $prmDir, "$installDir\bin\ffmpeg", "$installDir\library" | Out-Null
 Copy-Item "$bin\Reflekt.prm" $prmDir -Force
 Copy-Item "$bin\reflekt_core.dll" "$installDir\bin" -Force
 Copy-Item "$bin\reflekt-cli.exe" "$installDir\bin" -Force -ErrorAction SilentlyContinue
 Copy-Item "$bin\ffmpeg\*.dll" "$installDir\bin\ffmpeg" -Force
 Copy-Item "$PSScriptRoot\..\library\*.json" "$installDir\library" -Force
+if ($studio) {
+    # Studio and the Qt runtime that windeployqt put next to it at build time. The plug-in's
+    # "Open in Reflekt Studio" button starts bin\ReflektStudio.exe --scene <id>. Premiere never
+    # loads these DLLs: the core is loaded by full path with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR.
+    Copy-Item "$bin\ReflektStudio.exe", "$bin\Qt6*.dll", "$bin\dxcompiler.dll", "$bin\dxil.dll" "$installDir\bin" -Force
+    foreach ($d in 'qml', 'platforms', 'imageformats') { Copy-Item "$bin\$d" "$installDir\bin" -Recurse -Force }
+}
 # Optional: the plug-in falls back to %ProgramFiles%\Reflekt\bin when this key is missing.
 # Some security products block HKLM\SOFTWARE writes even from elevated processes.
 try {
@@ -74,8 +86,10 @@ try {
 
 # Verify what we installed.
 $ok = (Test-Path "$prmDir\Reflekt.prm") -and (Test-Path "$installDir\bin\reflekt_core.dll") -and ((Get-ChildItem "$installDir\bin\ffmpeg\*.dll").Count -ge 6)
+if ($studio) { $ok = $ok -and (Test-Path "$installDir\bin\ReflektStudio.exe") -and (Test-Path "$installDir\bin\platforms\qwindows.dll") }
 Write-Output "Plug-in : $prmDir\Reflekt.prm"
 Write-Output "Core    : $installDir\bin"
 Write-Output "Library : $installDir\library ($((Get-ChildItem "$installDir\library").Count) scenes)"
+Write-Output "Studio  : $(if ($studio) { "$installDir\bin\ReflektStudio.exe" } else { 'not built (Qt 6.8 missing)' })"
 Write-Output ($(if ($ok) { 'INSTALL OK' } else { 'INSTALL INCOMPLETE' }))
 exit ($(if ($ok) { 0 } else { 1 }))

@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <thread>
 
 extern "C" {
 #include <libavutil/channel_layout.h>
@@ -143,11 +144,9 @@ bool is_hw_encoder_name(const std::string& n) {
     return false;
 }
 
-rk_context::HwProbe probe_hw_encoder(rk_context* ctx, const std::string& name) {
-    {
-        std::lock_guard lk(ctx->mu);
-        if (auto it = ctx->hw_probe.find(name); it != ctx->hw_probe.end()) return it->second;
-    }
+namespace {
+
+rk_context::HwProbe probe_hw_encoder_here(rk_context* ctx, const std::string& name) {
     rk_context::HwProbe res;
     const AVCodec* c = avcodec_find_encoder_by_name(name.c_str());
     auto t0 = std::chrono::steady_clock::now();
@@ -209,6 +208,23 @@ rk_context::HwProbe probe_hw_encoder(rk_context* ctx, const std::string& name) {
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     ctx->log.log(RK_LOG_DEBUG, "HW probe {}: {} ({} ms){}", name, res.usable ? "usable" : "unavailable", ms,
                  res.reason.empty() ? "" : " - " + res.reason);
+    return res;
+}
+
+}  // namespace
+
+rk_context::HwProbe probe_hw_encoder(rk_context* ctx, const std::string& name) {
+    {
+        std::lock_guard lk(ctx->mu);
+        if (auto it = ctx->hw_probe.find(name); it != ctx->hw_probe.end()) return it->second;
+    }
+    // Test-open on a throwaway thread. Hardware wrappers change per-thread state
+    // on the thread that opens/closes them: FFmpeg's Media Foundation encoders
+    // call CoUninitialize/MFShutdown on close, which tore down the host's COM
+    // apartment (Reflekt Studio crashed in Qt's teardown). A fresh thread keeps
+    // that away from the host's threads.
+    rk_context::HwProbe res;
+    std::thread([&] { res = probe_hw_encoder_here(ctx, name); }).join();
     std::lock_guard lk(ctx->mu);
     ctx->hw_probe[name] = res;
     return res;

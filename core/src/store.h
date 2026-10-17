@@ -22,4 +22,10 @@ bool save_scene(const std::filesystem::path& store, const std::string& utf8_json
 
 std::string list_scenes_json(const std::filesystem::path& store);
 
+// Offers each built-in scene in library_dir to the store exactly once (by id):
+// added if the store doesn't have it, never overwritten, and not re-added after
+// the user deleted it (offered ids are recorded in <store>/library-offered.json).
+// Returns the number of scenes added.
+int sync_library(const std::filesystem::path& store, const std::filesystem::path& library_dir, std::string& err);
+
 }  // namespace rk

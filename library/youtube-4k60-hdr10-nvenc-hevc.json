@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-000000000004",
+  "name": "YouTube 4K60 HDR10 (PQ) · NVENC HEVC",
+  "description": "HDR10 for YouTube: Rec.2100 PQ, BT.2020, HEVC Main 10 with mastering-display metadata (P3-D65, 1000 nits) and MaxCLL 1000 / MaxFALL 400. Use with a sequence set to Rec. 2100 PQ; Reflekt asks Premiere to render in BT.2100 PQ. Adjust MaxCLL/MaxFALL to your grade.",
+  "tags": [
+    "youtube",
+    "4k60",
+    "hdr",
+    "pq",
+    "nvenc"
+  ],
+  "revision": 1,
+  "createdAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-10-17T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "youtube",
+    "quality": 85,
+    "speedVsSize": 30,
+    "hdr": "pq",
+    "preferHardware": true,
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt2020nc",
+        "colorPrimaries": "bt2020",
+        "colorTransfer": "smpte2084",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "vf220",
+      "type": "filter",
+      "label": "scale",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "filter": "scale",
+        "media": "video",
+        "options": {
+          "w": "-2",
+          "h": "2160",
+          "flags": "lanczos"
+        }
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "hevc_nvenc",
+      "position": {
+        "x": 440,
+        "y": 0
+      },
+      "data": {
+        "encoder": "hevc_nvenc",
+        "media": "video",
+        "pixelFormat": "p010le",
+        "global": {
+          "g": 120,
+          "bf": 3,
+          "maxrate": "100M",
+          "bufsize": "200M"
+        },
+        "options": {
+          "preset": "p5",
+          "tune": "hq",
+          "rc": "vbr",
+          "cq": "18",
+          "spatial-aq": "1",
+          "temporal-aq": "1",
+          "rc-lookahead": "32",
+          "profile": "main10"
+        },
+        "sideData": {
+          "masteringDisplay": {
+            "r": [
+              0.68,
+              0.32
+            ],
+            "g": [
+              0.265,
+              0.69
+            ],
+            "b": [
+              0.15,
+              0.06
+            ],
+            "whitePoint": [
+              0.3127,
+              0.329
+            ],
+            "minLuminance": 0.0001,
+            "maxLuminance": 1000
+          },
+          "contentLight": {
+            "maxCLL": 1000,
+            "maxFALL": 400
+          }
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "320k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "vf220",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "vf220",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}
