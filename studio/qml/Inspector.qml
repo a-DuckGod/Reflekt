@@ -115,7 +115,7 @@ Rectangle {
                     Text { text: qsTr("Description (shown as the tooltip in Premiere's list and the library)"); color: Theme.text2; font.pixelSize: Theme.caption; wrapMode: Text.Wrap; Layout.fillWidth: true }
                     TextArea {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 90
+                        Layout.preferredHeight: Math.max(90, contentHeight + topPadding + bottomPadding)  // grows with the text; the inspector scrolls
                         wrapMode: TextEdit.Wrap
                         text: insp.doc ? insp.doc.description : ""
                         onEditingFinished: if (insp.doc && text !== insp.doc.description) insp.doc.description = text
@@ -391,9 +391,9 @@ Rectangle {
             }
 
             SectionHeader { text: qsTr("Rate and structure") }
-            LText { label: qsTr("Bitrate (b)"); value: insp.g("bitrate"); placeholder: enc.video ? "e.g. 12M" : "e.g. 320k"; onCommit: v => insp.sub("global", "bitrate", v) }
-            LText { visible: enc.video; label: qsTr("Max rate / buffer"); value: insp.g("maxrate"); placeholder: "e.g. 40M"; onCommit: v => insp.sub("global", "maxrate", v) }
-            LText { visible: enc.video; label: qsTr("Buffer size (bufsize)"); value: insp.g("bufsize"); placeholder: "e.g. 80M"; onCommit: v => insp.sub("global", "bufsize", v) }
+            LText { label: qsTr("Bitrate (b)"); value: insp.g("bitrate"); placeholder: qsTr("e.g. %1").arg(enc.video ? "12M" : "320k"); onCommit: v => insp.sub("global", "bitrate", v) }
+            LText { visible: enc.video; label: qsTr("Max rate (maxrate)"); value: insp.g("maxrate"); placeholder: qsTr("e.g. %1").arg("40M"); onCommit: v => insp.sub("global", "maxrate", v) }
+            LText { visible: enc.video; label: qsTr("Buffer size (bufsize)"); value: insp.g("bufsize"); placeholder: qsTr("e.g. %1").arg("80M"); onCommit: v => insp.sub("global", "bufsize", v) }
             RowLayout {
                 visible: enc.video
                 Layout.fillWidth: true

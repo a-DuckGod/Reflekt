@@ -127,6 +127,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&studio, &Studio::languageChangeRequested, &engine, [&](const QString& lang) {
         loadLanguage(translator, lang);
         engine.retranslate();
+        studio.applyLanguage();
     });
 
     engine.loadFromModule("Reflekt.Studio", "Main");

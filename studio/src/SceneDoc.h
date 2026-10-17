@@ -74,6 +74,8 @@ public:
 
     const QJsonObject& document() const { return doc_; }
 
+    void retranslate() { emit changed(); }  // node titles are translated when the list is built
+
     void setName(const QString& n);
     void setDescription(const QString& d);
 

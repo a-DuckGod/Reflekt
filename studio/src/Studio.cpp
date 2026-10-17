@@ -99,6 +99,17 @@ void Studio::rescan() {
 
 void Studio::refresh() { rescan(); }
 
+QVariantMap Studio::platformNames() const {
+    QVariantMap m;
+    for (const QString& id : quickPlatforms()) m[id] = quickPlatformName(id);
+    return m;
+}
+
+void Studio::applyLanguage() {
+    for (auto* d : docs_) d->retranslate();
+    emit languageApplied();
+}
+
 void Studio::loadLibrary() {
     library_.clear();
     QDir dir(Core::instance().libraryDir());

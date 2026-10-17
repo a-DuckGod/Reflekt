@@ -3,49 +3,49 @@
 <context>
     <name>DiffPage</name>
     <message>
-        <location filename="../qml/DiffPage.qml" line="36" />
+        <location filename="../qml/DiffPage.qml" line="43" />
         <source>scene</source>
         <translation>sahne</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="43" />
+        <location filename="../qml/DiffPage.qml" line="50" />
         <source>revision</source>
         <translation>revizyon</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="52" />
+        <location filename="../qml/DiffPage.qml" line="59" />
         <source>Compare</source>
         <translation>Karşılaştır</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="53" />
+        <location filename="../qml/DiffPage.qml" line="60" />
         <source>Every save keeps the previous revision. Pick two scenes or two revisions to see what changed.</source>
         <translation>Her kayıt bir önceki revizyonu saklar. Neyin değiştiğini görmek için iki sahne ya da iki revizyon seçin.</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="57" />
+        <location filename="../qml/DiffPage.qml" line="64" />
         <source>Before (A)</source>
         <translation>Önce (A)</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="60" />
+        <location filename="../qml/DiffPage.qml" line="67" />
         <source>After (B)</source>
         <translation>Sonra (B)</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="64" />
+        <location filename="../qml/DiffPage.qml" line="71" />
         <source>No differences.</source>
         <translation>Fark yok.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/DiffPage.qml" line="64" />
+        <location filename="../qml/DiffPage.qml" line="71" />
         <source>%n difference(s)</source>
         <translation>
             <numerusform>%n fark</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="80" />
+        <location filename="../qml/DiffPage.qml" line="87" />
         <source>Differences</source>
         <translation>Farklar</translation>
     </message>
@@ -513,9 +513,16 @@
         <translation>Bit hızı (b)</translation>
     </message>
     <message>
+        <location filename="../qml/Inspector.qml" line="394" />
         <location filename="../qml/Inspector.qml" line="395" />
-        <source>Max rate / buffer</source>
-        <translation>Azami hız / arabellek</translation>
+        <location filename="../qml/Inspector.qml" line="396" />
+        <source>e.g. %1</source>
+        <translation>ör. %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/Inspector.qml" line="395" />
+        <source>Max rate (maxrate)</source>
+        <translation>Azami hız (maxrate)</translation>
     </message>
     <message>
         <location filename="../qml/Inspector.qml" line="396" />
@@ -716,7 +723,7 @@
     <message>
         <location filename="../qml/LibraryPage.qml" line="85" />
         <source>needs %1</source>
-        <translation>%1 gerekli</translation>
+        <translation>gerekli: %1</translation>
     </message>
     <message>
         <location filename="../qml/LibraryPage.qml" line="90" />
@@ -726,7 +733,7 @@
     <message>
         <location filename="../qml/LibraryPage.qml" line="90" />
         <source>Use %1</source>
-        <translation>%1 kullan</translation>
+        <translation>Kullan: %1</translation>
     </message>
     <message>
         <location filename="../qml/LibraryPage.qml" line="96" />
@@ -919,7 +926,7 @@
     <message>
         <location filename="../qml/OptionField.qml" line="49" />
         <source>Reset %1</source>
-        <translation>%1 sıfırla</translation>
+        <translation>Sıfırla: %1</translation>
     </message>
     <message>
         <location filename="../qml/OptionField.qml" line="83" />
@@ -1171,7 +1178,7 @@
     <message>
         <location filename="../qml/SceneTabs.qml" line="63" />
         <source>Close %1</source>
-        <translation>%1 kapat</translation>
+        <translation>Sekmeyi kapat: %1</translation>
     </message>
     <message>
         <location filename="../qml/SceneTabs.qml" line="77" />
@@ -1663,118 +1670,118 @@
         <translation>Reflekt sahnesi (*.json)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="33" />
+        <location filename="../qml/Sidebar.qml" line="34" />
         <source>Delete scene</source>
         <translation>Sahneyi sil</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="35" />
+        <location filename="../qml/Sidebar.qml" line="36" />
         <source>Move "%1" to the Recycle Bin? Exports already queued in Media Encoder keep their own copy.</source>
         <translation>"%1" Geri Dönüşüm Kutusu'na taşınsın mı? Media Encoder'da sıraya alınmış dışa aktarmalar kendi kopyalarını korur.</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="57" />
+        <location filename="../qml/Sidebar.qml" line="58" />
         <source>New scene</source>
         <translation>Yeni sahne</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="63" />
+        <location filename="../qml/Sidebar.qml" line="64" />
         <source>Quick (plain-language settings)</source>
         <translation>Hızlı (sade ayarlar)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="64" />
+        <location filename="../qml/Sidebar.qml" line="65" />
         <source>Simple: one video + one audio path</source>
         <translation>Basit: bir video + bir ses yolu</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="65" />
+        <location filename="../qml/Sidebar.qml" line="66" />
         <source>With filters</source>
         <translation>Filtreli</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="66" />
+        <location filename="../qml/Sidebar.qml" line="67" />
         <source>Blank</source>
         <translation>Boş</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="68" />
+        <location filename="../qml/Sidebar.qml" line="69" />
         <source>Import from file…</source>
         <translation>Dosyadan içe aktar…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="75" />
-        <location filename="../qml/Sidebar.qml" line="77" />
+        <location filename="../qml/Sidebar.qml" line="76" />
+        <location filename="../qml/Sidebar.qml" line="78" />
         <source>Search scenes</source>
         <translation>Sahnelerde ara</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="80" />
+        <location filename="../qml/Sidebar.qml" line="81" />
         <source>Scenes</source>
         <translation>Sahneler</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="125" />
+        <location filename="../qml/Sidebar.qml" line="126" />
         <source>Open</source>
         <translation>Aç</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="126" />
+        <location filename="../qml/Sidebar.qml" line="127" />
         <source>Rename</source>
         <translation>Yeniden adlandır</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="127" />
+        <location filename="../qml/Sidebar.qml" line="128" />
         <source>Duplicate</source>
         <translation>Çoğalt</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="128" />
+        <location filename="../qml/Sidebar.qml" line="129" />
         <source>Export…</source>
         <translation>Dışa aktar…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="129" />
+        <location filename="../qml/Sidebar.qml" line="130" />
         <source>Compare with…</source>
         <translation>Şununla karşılaştır…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="131" />
+        <location filename="../qml/Sidebar.qml" line="132" />
         <source>Delete…</source>
         <translation>Sil…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="138" />
+        <location filename="../qml/Sidebar.qml" line="139" />
         <source>No scenes yet</source>
         <translation>Henüz sahne yok</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="138" />
+        <location filename="../qml/Sidebar.qml" line="139" />
         <source>No match</source>
         <translation>Eşleşme yok</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="143" />
+        <location filename="../qml/Sidebar.qml" line="144" />
         <source>Tools</source>
         <translation>Araçlar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="146" />
+        <location filename="../qml/Sidebar.qml" line="147" />
         <source>Preset library</source>
         <translation>Hazır ayar kitaplığı</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="147" />
+        <location filename="../qml/Sidebar.qml" line="148" />
         <source>Scene Test</source>
         <translation>Sahne Testi</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="148" />
+        <location filename="../qml/Sidebar.qml" line="149" />
         <source>Compare scenes</source>
         <translation>Sahneleri karşılaştır</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="149" />
+        <location filename="../qml/Sidebar.qml" line="150" />
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
@@ -1915,7 +1922,7 @@
         <location filename="../src/SceneDoc.cpp" line="273" />
         <location filename="../src/SceneDoc.cpp" line="284" />
         <source>Change %1</source>
-        <translation>%1 değiştir</translation>
+        <translation>Değiştir: %1</translation>
     </message>
     <message>
         <location filename="../src/SceneDoc.cpp" line="300" />
@@ -1960,7 +1967,7 @@
     <message>
         <location filename="../src/SceneDoc.cpp" line="350" />
         <source>%1 has no output.</source>
-        <translation>%1 düğümünün çıkışı yok.</translation>
+        <translation>%1: çıkışı yok.</translation>
     </message>
     <message>
         <location filename="../src/SceneDoc.cpp" line="353" />
@@ -1970,7 +1977,7 @@
     <message>
         <location filename="../src/SceneDoc.cpp" line="354" />
         <source>%1 carries %2, %3 expects %4.</source>
-        <translation>%1 %2 taşıyor, %3 ise %4 bekliyor.</translation>
+        <translation>%1: %2 taşıyor; %3: %4 bekliyor.</translation>
     </message>
     <message>
         <location filename="../src/SceneDoc.cpp" line="356" />
@@ -1990,7 +1997,7 @@
     <message>
         <location filename="../src/SceneDoc.cpp" line="365" />
         <source>%1 has no input.</source>
-        <translation>%1 düğümünün girişi yok.</translation>
+        <translation>%1: girişi yok.</translation>
     </message>
     <message>
         <location filename="../src/SceneDoc.cpp" line="372" />
@@ -2010,7 +2017,7 @@
     <message>
         <location filename="../src/SceneDoc.cpp" line="422" />
         <source>Allow %1</source>
-        <translation>%1 için izin ver</translation>
+        <translation>İzin ver: %1</translation>
     </message>
     <message>
         <location filename="../src/SceneDoc.cpp" line="438" />
@@ -2054,92 +2061,92 @@
         <translation>Sahne bulunamadı.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="174" />
+        <location filename="../src/Studio.cpp" line="177" />
         <source>New scene (Quick)</source>
         <translation>Yeni sahne (Hızlı)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="211" />
+        <location filename="../src/Studio.cpp" line="214" />
         <source>New scene (with filters)</source>
         <translation>Yeni sahne (filtreli)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="211" />
+        <location filename="../src/Studio.cpp" line="214" />
         <source>New scene</source>
         <translation>Yeni sahne</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="213" />
+        <location filename="../src/Studio.cpp" line="216" />
         <source>New blank scene</source>
         <translation>Yeni boş sahne</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="217" />
+        <location filename="../src/Studio.cpp" line="220" />
         <source>Could not create the scene: %1</source>
         <translation>Sahne oluşturulamadı: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="230" />
+        <location filename="../src/Studio.cpp" line="233" />
         <source>%1 (copy)</source>
         <translation>%1 (kopya)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="266" />
+        <location filename="../src/Studio.cpp" line="269" />
         <source>Scene moved to the Recycle Bin.</source>
         <translation>Sahne Geri Dönüşüm Kutusu'na taşındı.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="266" />
+        <location filename="../src/Studio.cpp" line="269" />
         <source>Could not delete the scene.</source>
         <translation>Sahne silinemedi.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="274" />
+        <location filename="../src/Studio.cpp" line="277" />
         <source>Could not read %1</source>
-        <translation>%1 okunamadı</translation>
+        <translation>Okunamadı: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="279" />
+        <location filename="../src/Studio.cpp" line="282" />
         <source>That file is not a Reflekt scene.</source>
         <translation>Bu dosya bir Reflekt sahnesi değil.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="287" />
+        <location filename="../src/Studio.cpp" line="290" />
         <source>Import failed: %1</source>
         <translation>İçe aktarma başarısız: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="292" />
+        <location filename="../src/Studio.cpp" line="295" />
         <source>Imported "%1".</source>
         <translation>"%1" içe aktarıldı.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="301" />
+        <location filename="../src/Studio.cpp" line="304" />
         <source>Exported to %1</source>
-        <translation>%1 konumuna dışa aktarıldı</translation>
+        <translation>Dışa aktarıldı: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="301" />
+        <location filename="../src/Studio.cpp" line="304" />
         <source>Export failed.</source>
         <translation>Dışa aktarma başarısız.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="329" />
+        <location filename="../src/Studio.cpp" line="332" />
         <source>Added "%1" to your scenes.</source>
         <translation>"%1" sahnelerinize eklendi.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="337" />
+        <location filename="../src/Studio.cpp" line="340" />
         <source>rev %1 (current)</source>
         <translation>rev %1 (güncel)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="342" />
+        <location filename="../src/Studio.cpp" line="345" />
         <source>rev %1</source>
         <translation>rev %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="410" />
+        <location filename="../src/Studio.cpp" line="413" />
         <source>Copied to the clipboard.</source>
         <translation>Panoya kopyalandı.</translation>
     </message>

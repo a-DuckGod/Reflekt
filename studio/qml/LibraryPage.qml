@@ -37,7 +37,7 @@ Item {
                     required property string modelData
                     compact: true
                     kind: page.category === modelData ? "primary" : "secondary"
-                    text: studio.quickPlatformName(modelData)
+                    text: studio.platformNames[modelData] || modelData
                     onClicked: page.category = modelData
                 }
             }

@@ -39,6 +39,7 @@ class Studio : public QObject {
     Q_PROPERTY(QString ffmpegDir READ ffmpegDir WRITE setFfmpegDir NOTIFY settingsChanged)
     Q_PROPERTY(bool micaActive READ micaActive WRITE setMicaActive NOTIFY settingsChanged)
     Q_PROPERTY(QString toast READ toast NOTIFY toastChanged)
+    Q_PROPERTY(QVariantMap platformNames READ platformNames NOTIFY languageApplied)  // Quick platform id -> name
 
 public:
     explicit Studio(QQmlEngine* engine, QObject* parent = nullptr);
@@ -76,6 +77,9 @@ public:
     bool micaActive() const { return mica_; }
     void setMicaActive(bool m);
     QString toast() const { return toast_; }
+    QVariantMap platformNames() const;
+    // After a new translator is installed: refresh texts built in C++ (node titles, platform names).
+    void applyLanguage();
 
     // ---- scenes ----
     Q_INVOKABLE void openScene(const QString& id);
@@ -117,6 +121,7 @@ signals:
     void settingsChanged();
     void toastChanged();
     void languageChangeRequested(const QString& lang);
+    void languageApplied();
 
 private:
     void rescan();
