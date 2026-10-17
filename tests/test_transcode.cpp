@@ -1,0 +1,134 @@
+// Reflekt Transcode engine: real media files in, the same export path out.
+#include "helpers.h"
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <thread>
+
+using namespace th;
+namespace fs = std::filesystem;
+
+namespace {
+
+// A source file made by the reference ffmpeg.exe (not by Reflekt).
+std::string make_source(const std::string& name, const std::string& args) {
+    auto p = out_path(name);
+    run("\"" REFLEKT_FFMPEG_EXE "\" -v error -y " + args + " \"" + p + "\"");
+    return p;
+}
+
+// Decoded-content hash of one stream (independent of container and codec).
+std::string content_md5(const std::string& file, const std::string& map, const std::string& extra = "") {
+    std::string out = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + file + "\" -map " + map + " " + extra + " -f md5 -");
+    auto pos = out.find("MD5=");
+    return pos == std::string::npos ? out : out.substr(pos, 36);
+}
+
+struct Result {
+    rk_result r = RK_OK;
+    std::string error;
+    rk_transcode_status status{sizeof(rk_transcode_status)};
+};
+
+Result transcode(const json& scene_json, const std::string& in, const std::string& out, bool cancel_early = false) {
+    Result res;
+    rk_scene* sc = nullptr;
+    REQUIRE(rk_scene_load_json(ctx(), scene_json.dump().c_str(), &sc) == RK_OK);
+    rk_transcode_desc d{sizeof d};
+    d.scene = sc;
+    d.input_path = in.c_str();
+    d.output_path = out.c_str();
+    rk_transcode* t = nullptr;
+    REQUIRE(rk_transcode_start(ctx(), &d, &t) == RK_OK);
+    rk_scene_destroy(sc);  // the job keeps its own copy
+    if (cancel_early) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        rk_transcode_cancel(t);
+    }
+    res.r = rk_transcode_wait(t);
+    res.error = rk_transcode_last_error(t);
+    rk_transcode_get_status(t, &res.status);
+    rk_transcode_destroy(t);
+    return res;
+}
+
+}  // namespace
+
+TEST_CASE("transcode: FFV1 10-bit 4:2:2 + 5.1 PCM -> FFV1 + FLAC is bit-exact, keeps format, layout, chapters") {
+    auto meta = out_path("tc-chapters.txt");
+    {
+        std::string ffmeta = ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n";
+        FILE* f = _wfopen(fs::path(std::u8string(meta.begin(), meta.end())).c_str(), L"wb");
+        REQUIRE(f);
+        fwrite(ffmeta.data(), 1, ffmeta.size(), f);
+        fclose(f);
+    }
+    auto src = make_source("tc-src.mkv",
+                           "-f lavfi -i testsrc2=size=320x180:rate=30 -f lavfi -i \"sine=frequency=440:sample_rate=48000\" -i \"" + meta +
+                               "\" -map 0:v -map 1:a -map_metadata 2 -map_chapters 2 -t 2 -c:v ffv1 -pix_fmt yuv422p10le "
+                               "-c:a pcm_s24le -af \"pan=5.1|FL=c0|FR=0.5*c0|FC=0.25*c0|LFE=0.1*c0|BL=0.7*c0|BR=0.3*c0\"");
+
+    std::string probe = rk_media_probe_json(ctx(), src.c_str());
+    json p = json::parse(probe);
+    CHECK(p["video"]["pixelFormat"] == "yuv422p10le");
+    CHECK(p["video"]["bitDepth"] == 10);
+    CHECK(p["audio"].size() == 1);
+    CHECK(p["audio"][0]["channels"] == 6);
+    CHECK(p["chapters"].size() == 2);
+
+    auto j = simple_scene("ffv1", json::object(), "matroska", "flac");
+    auto out = out_path("tc-out.mkv");
+    auto r = transcode(j, src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(r.status.state == RK_TRANSCODE_DONE);
+    CHECK(r.status.fraction == doctest::Approx(1.0));
+    CHECK(r.status.frames_encoded == 60);
+
+    auto o = ffprobe(out);
+    CHECK(o["streams"][0]["pix_fmt"] == "yuv422p10le");  // not squeezed to 4:2:0
+    CHECK(o["streams"][1]["channel_layout"] == "5.1");
+    CHECK(o["chapters"].size() == 2);
+    CHECK(o["chapters"][1]["tags"]["title"] == "Two");
+    // Lossless in, lossless out: decoded content identical.
+    CHECK(content_md5(out, "0:v") == content_md5(src, "0:v"));
+    CHECK(content_md5(out, "0:a", "-c:a pcm_s32le") == content_md5(src, "0:a", "-c:a pcm_s32le"));
+}
+
+TEST_CASE("transcode: H.264 source through a libx264 + AAC scene") {
+    auto src = make_source("tc-h264.mp4", "-f lavfi -i testsrc2=size=640x360:rate=25 -f lavfi -i sine=sample_rate=44100 -t 3 "
+                                          "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac");
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "mp4", "aac");
+    auto out = out_path("tc-h264-out.mp4");
+    auto r = transcode(j, src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    auto o = ffprobe(out);
+    CHECK(o["streams"][0]["codec_name"] == "h264");
+    CHECK(o["streams"][0]["width"] == 640);
+    CHECK(std::stoll(o["streams"][0]["nb_read_frames"].get<std::string>()) == 75);
+    CHECK(o["streams"][1]["codec_name"] == "aac");
+    CHECK(o["streams"][1]["sample_rate"] == "44100");
+}
+
+TEST_CASE("transcode: cancel stops it and removes the partial file") {
+    auto src = make_source("tc-long.mkv", "-f lavfi -i testsrc2=size=1280x720:rate=30 -t 20 -c:v ffv1");
+    auto j = simple_scene("libx264", {{"options", {{"preset", "veryslow"}}}}, "matroska");
+    auto out = out_path("tc-cancelled.mkv");
+    auto r = transcode(j, src, out, true);
+    CHECK(r.r == RK_E_CANCELLED);
+    CHECK(r.status.state == RK_TRANSCODE_CANCELLED);
+    CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
+}
+
+TEST_CASE("transcode: a file that isn't media fails with a readable reason") {
+    auto bogus = out_path("tc-bogus.mkv");
+    FILE* f = _wfopen(fs::path(std::u8string(bogus.begin(), bogus.end())).c_str(), L"wb");
+    REQUIRE(f);
+    fputs("not a video", f);
+    fclose(f);
+    CHECK(rk_media_probe_json(ctx(), bogus.c_str()) == nullptr);
+    auto r = transcode(simple_scene("libx264", json::object(), "matroska"), bogus, out_path("tc-bogus-out.mkv"));
+    CHECK(r.r != RK_OK);
+    CHECK(r.status.state == RK_TRANSCODE_FAILED);
+    CHECK(r.error.find("tc-bogus.mkv") != std::string::npos);
+}

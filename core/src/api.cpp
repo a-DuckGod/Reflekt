@@ -3,6 +3,7 @@
 #include "export.h"
 #include "postprocess.h"
 #include "store.h"
+#include "transcode.h"
 
 #include <reflekt/product_config.h>
 
@@ -273,6 +274,64 @@ RK_API const char* RK_CALL rk_export_filtergraph_description(rk_export* ex) {
 RK_API void RK_CALL rk_export_destroy(rk_export* ex) {
     try { rk::export_destroy(ex); }
     RK_GUARD(return)
+}
+
+// ---- media files / Transcode ----
+RK_API const char* RK_CALL rk_media_probe_json(rk_context* ctx, const char* path) {
+    if (!ready(ctx) || !path) return nullptr;
+    try {
+        std::string err;
+        std::string j = rk::media_probe_json(path, err);
+        std::lock_guard lk(ctx->mu);
+        if (j.empty()) {
+            ctx->last_error = err;
+            return nullptr;
+        }
+        return keep(ctx->scratch, std::move(j));
+    }
+    RK_GUARD(return nullptr)
+}
+
+RK_API rk_result RK_CALL rk_transcode_start(rk_context* ctx, const rk_transcode_desc* d, rk_transcode** out) {
+    if (!ready(ctx)) return RK_E_FFMPEG_MISSING;
+    if (!out) return RK_E_INVALID_ARG;
+    *out = nullptr;
+    try { return rk::transcode_start(ctx, d, out); }
+    RK_GUARD(return RK_E_INTERNAL)
+}
+
+RK_API void RK_CALL rk_transcode_get_status(rk_transcode* t, rk_transcode_status* s) {
+    if (!t || !s) return;
+    s->state = (rk_transcode_state)t->state.load();
+    s->fraction = t->fraction;
+    s->frames_encoded = t->frames;
+    s->encode_fps = t->fps;
+    s->bytes_written = t->bytes;
+}
+
+RK_API void RK_CALL rk_transcode_cancel(rk_transcode* t) {
+    if (t) t->cancel = true;
+}
+
+RK_API rk_result RK_CALL rk_transcode_wait(rk_transcode* t) {
+    if (!t) return RK_E_INVALID_ARG;
+    if (t->worker.joinable()) t->worker.join();
+    std::lock_guard lk(t->mu);
+    return t->result;
+}
+
+RK_API const char* RK_CALL rk_transcode_last_error(rk_transcode* t) {
+    if (!t) return "";
+    std::lock_guard lk(t->mu);
+    t->error_out = t->error;
+    return t->error_out.c_str();
+}
+
+RK_API void RK_CALL rk_transcode_destroy(rk_transcode* t) {
+    if (!t) return;
+    t->cancel = true;
+    if (t->worker.joinable()) t->worker.join();
+    delete t;
 }
 
 }  // extern "C"

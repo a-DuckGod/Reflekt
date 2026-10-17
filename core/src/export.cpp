@@ -294,10 +294,18 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     PhaseScope ps(RK_PHASE_PRE_OPEN);
     if (c.video) {
         const rk_stream_info& v = ex->video;
-        AVPixelFormat src_fmt = host_av_format(v.pixel_format);
+        const bool native = ex->native_fmt != AV_PIX_FMT_NONE;  // decoded file frames (Transcode)
+        AVPixelFormat src_fmt = native ? ex->native_fmt : host_av_format(v.pixel_format);
         std::string alpha = in_node.str("alpha", "auto");
-        bool keep_alpha = alpha == "keep" || (alpha == "auto" && v.has_alpha && host_format_has_alpha(v.pixel_format));
-        AVPixelFormat dst = choose_pix_fmt(codec, enc_node.str("pixelFormat", "auto"), src_fmt, host_format_depth(v.pixel_format), keep_alpha);
+        bool src_alpha = native ? fmt_has_alpha(src_fmt) : host_format_has_alpha(v.pixel_format);
+        bool keep_alpha = alpha == "keep" || (alpha == "auto" && v.has_alpha && src_alpha);
+        AVPixelFormat dst = AV_PIX_FMT_NONE;
+        std::string wanted = enc_node.str("pixelFormat", "auto");
+        if (native && (wanted.empty() || wanted == "auto") && (keep_alpha || !fmt_has_alpha(src_fmt)))
+            for (auto f : supported<AVPixelFormat>(codec, AV_CODEC_CONFIG_PIX_FORMAT))
+                if (f == src_fmt) dst = src_fmt;  // a decoded file keeps its own format when the encoder takes it
+        if (dst == AV_PIX_FMT_NONE)
+            dst = choose_pix_fmt(codec, wanted, src_fmt, native ? depth_of(src_fmt) : host_format_depth(v.pixel_format), keep_alpha);
         if (dst == AV_PIX_FMT_NONE) {
             ex->fail(enc_node.label + ": cannot choose a pixel format.");
             return false;
@@ -680,7 +688,7 @@ void join_workers(rk_export* ex) {
 
 // ---------------------------------------------------------------- public
 
-rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out) {
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt) {
     PhaseScope ps(RK_PHASE_PRE_INIT);
     if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
     // Input problems are reported through rk_context_last_error (no export handle exists yet).
@@ -692,6 +700,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
     };
     auto ex = std::make_unique<rk_export>();
     ex->ctx = ctx;
+    ex->native_fmt = native_fmt;
     ex->scene = d->scene->scene;
     ex->host_path = d->host_output_path ? d->host_output_path : "";
     ex->flags = d->flags;
@@ -706,7 +715,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
             ex->video.timebase_num = ex->video.fps_den;
             ex->video.timebase_den = ex->video.fps_num;
         }
-        if (host_av_format(ex->video.pixel_format) == AV_PIX_FMT_NONE) {
+        if (ex->native_fmt == AV_PIX_FMT_NONE && host_av_format(ex->video.pixel_format) == AV_PIX_FMT_NONE) {
             return bad_input(std::format("The host's pixel format ({}) is not supported.", (int)ex->video.pixel_format));
         }
     }
@@ -994,6 +1003,12 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         f->flags |= AV_FRAME_FLAG_INTERLACED;
         if (ex->video.field_order == RK_FIELD_TFF) f->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
     }
+    return export_push_frame(ex, std::move(f));
+}
+
+rk_result export_push_frame(rk_export* ex, FramePtr f) {
+    if (ex->cancelled) return RK_E_CANCELLED;
+    if (ex->failed || !ex->started) return RK_E_INTERNAL;
     for (auto& c : ex->chains) {
         if (!c->video) continue;
         FramePtr ref(av_frame_clone(f.get()));

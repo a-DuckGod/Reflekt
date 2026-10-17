@@ -47,6 +47,7 @@ typedef enum rk_result {
     RK_E_IO = -5,
     RK_E_CANCELLED = -6,
     RK_E_OUT_OF_MEMORY = -7,
+    RK_E_UNSUPPORTED = -8,       /* e.g. a media file with no decodable stream */
     RK_E_INTERNAL = -100
 } rk_result;
 
@@ -221,6 +222,41 @@ RK_API const char* RK_CALL rk_export_last_error(rk_export* ex);
 RK_API const char* RK_CALL rk_export_filtergraph_description(rk_export* ex);
 /* Deletes partial outputs if the export did not finish successfully. */
 RK_API void        RK_CALL rk_export_destroy(rk_export* ex);
+
+/* ---------- media files (Reflekt Transcode) ---------- */
+/* Describes a media file (UTF-8 path), or NULL (see rk_context_last_error):
+   {"path","format","durationSec","video":{"codec","width","height","fps","pixelFormat","bitDepth","fieldOrder",
+    "colorRange","colorSpace","colorPrimaries","colorTransfer","hasAlpha","frames"}|null,
+    "audio":[{"index","codec","channels","layout","sampleRate","language","title"}],"chapters":[{"startSec","endSec","title"}]} */
+RK_API const char* RK_CALL rk_media_probe_json(rk_context* ctx, const char* utf8_path);
+
+typedef struct rk_transcode rk_transcode;
+typedef enum rk_transcode_state {
+    RK_TRANSCODE_RUNNING = 0, RK_TRANSCODE_DONE, RK_TRANSCODE_FAILED, RK_TRANSCODE_CANCELLED
+} rk_transcode_state;
+typedef struct rk_transcode_desc {
+    uint32_t struct_size;
+    rk_scene* scene;                  /* copied; may be destroyed after start */
+    const char* input_path;           /* UTF-8 */
+    const char* output_path;          /* UTF-8; resolves {host_path} in the scene's file outputs */
+    uint32_t flags;                   /* RK_EXPORT_* */
+} rk_transcode_desc;
+typedef struct rk_transcode_status {
+    uint32_t struct_size;
+    rk_transcode_state state;
+    double fraction;                  /* 0..1 by source time */
+    int64_t frames_encoded;
+    double encode_fps;
+    int64_t bytes_written;
+} rk_transcode_status;
+/* Runs on its own thread; the source is read, decoded and pushed through the same
+   export path as a host plug-in, file-input chapters become chapters. */
+RK_API rk_result   RK_CALL rk_transcode_start(rk_context* ctx, const rk_transcode_desc* desc, rk_transcode** out);
+RK_API void        RK_CALL rk_transcode_get_status(rk_transcode* t, rk_transcode_status* out);
+RK_API void        RK_CALL rk_transcode_cancel(rk_transcode* t);
+RK_API rk_result   RK_CALL rk_transcode_wait(rk_transcode* t);  /* blocks until it ends */
+RK_API const char* RK_CALL rk_transcode_last_error(rk_transcode* t);
+RK_API void        RK_CALL rk_transcode_destroy(rk_transcode* t);  /* cancels and waits if still running */
 
 #ifdef __cplusplus
 }

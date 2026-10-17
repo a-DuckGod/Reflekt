@@ -4,6 +4,7 @@ add_executable(reflekt-tests
   test_tokens_store.cpp
   test_validate.cpp
   test_encode.cpp
+  test_transcode.cpp
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )

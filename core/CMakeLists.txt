@@ -10,6 +10,7 @@ set(REFLEKT_CORE_SOURCES
   src/store.cpp
   src/tokens.cpp
   src/postprocess.cpp
+  src/transcode.cpp
 )
 
 function(reflekt_core_common target)

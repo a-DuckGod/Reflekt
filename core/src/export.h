@@ -135,6 +135,7 @@ struct rk_export {
     std::vector<std::string> chapter_titles;
     uint32_t flags = 0;
     rk::TokenContext tokens;  // filename tokens, reused for post-processing
+    AVPixelFormat native_fmt = AV_PIX_FMT_NONE;  // set for decoded-file input
 
     std::vector<std::unique_ptr<rk::ChainRt>> chains;
     std::vector<std::unique_ptr<rk::MuxTarget>> targets;
@@ -154,8 +155,11 @@ struct rk_export {
 };
 
 namespace rk {
-rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out);
+// native_fmt: frames are pushed with export_push_frame in this FFmpeg format
+// (Transcode's decoded frames) instead of the host formats in d->video.
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt = AV_PIX_FMT_NONE);
 rk_result export_push_video(rk_export* ex, const rk_video_frame* f);
+rk_result export_push_frame(rk_export* ex, FramePtr f);  // one decoded frame, for every video chain
 rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* planes, int32_t n);
 rk_result export_finish(rk_export* ex);
 void export_cancel(rk_export* ex);

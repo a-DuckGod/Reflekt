@@ -1,0 +1,450 @@
+#include "transcode.h"
+
+#include "export.h"
+#include "util.h"
+
+#include <cmath>
+#include <format>
+#include <nlohmann/json.hpp>
+
+extern "C" {
+#include <libavutil/channel_layout.h>
+#include <libavutil/pixdesc.h>
+#include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
+}
+
+namespace rk {
+
+namespace {
+
+struct InputDeleter { void operator()(AVFormatContext* c) const { avformat_close_input(&c); } };
+using InputPtr = std::unique_ptr<AVFormatContext, InputDeleter>;
+struct SwrDeleter { void operator()(SwrContext* s) const { swr_free(&s); } };
+struct SwsDeleter { void operator()(SwsContext* s) const { sws_freeContext(s); } };
+
+InputPtr open_input(const std::string& path, std::string& err) {
+    AVFormatContext* ic = nullptr;
+    int r = avformat_open_input(&ic, path.c_str(), nullptr, nullptr);
+    if (r < 0) {
+        err = "Cannot open " + path + ": " + av_err(r);
+        return nullptr;
+    }
+    InputPtr p(ic);
+    if ((r = avformat_find_stream_info(ic, nullptr)) < 0) {
+        err = "Cannot read the streams of " + path + ": " + av_err(r);
+        return nullptr;
+    }
+    return p;
+}
+
+int best_video(AVFormatContext* ic) {
+    int v = av_find_best_stream(ic, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (v >= 0 && (ic->streams[v]->disposition & AV_DISPOSITION_ATTACHED_PIC)) v = -1;  // cover art isn't video
+    return v;
+}
+
+std::vector<int> audio_streams(AVFormatContext* ic) {
+    std::vector<int> out;
+    for (unsigned i = 0; i < ic->nb_streams; ++i)
+        if (ic->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) out.push_back((int)i);
+    return out;
+}
+
+std::string tag(AVDictionary* d, const char* key) {
+    auto* e = av_dict_get(d, key, nullptr, 0);
+    return e ? e->value : "";
+}
+
+AVRational video_rate(AVFormatContext* ic, AVStream* st) {
+    AVRational r = av_guess_frame_rate(ic, st, nullptr);
+    if (r.num <= 0 || r.den <= 0) r = {25, 1};
+    return r;
+}
+
+std::string layout_name(const AVChannelLayout& l) {
+    char buf[128] = {};
+    av_channel_layout_describe(&l, buf, sizeof buf);
+    return buf;
+}
+
+double stream_time(int64_t ts, AVRational tb, int64_t start) {
+    if (ts == AV_NOPTS_VALUE) return -1;
+    return (ts - (start == AV_NOPTS_VALUE ? 0 : start)) * av_q2d(tb);
+}
+
+struct AudioRt {
+    int stream = -1;
+    CodecCtxPtr dec;
+    std::unique_ptr<SwrContext, SwrDeleter> swr;
+    AVChannelLayout layout{};
+    std::vector<uint32_t> export_inputs;  // indices into the export's audio inputs fed by this stream
+    double seconds = 0;
+    ~AudioRt() { av_channel_layout_uninit(&layout); }
+};
+
+void run(rk_transcode* t) {
+    Logger::set_current_phase(RK_PHASE_PRE_INIT);
+    auto finish_with = [t](rk_result r, rk_transcode_state st, const std::string& err) {
+        {
+            std::lock_guard lk(t->mu);
+            t->result = r;
+            t->error = err;
+        }
+        if (!err.empty()) t->ctx->log.log(st == RK_TRANSCODE_CANCELLED ? RK_LOG_INFO : RK_LOG_ERROR, "transcode: {}", err);
+        t->state = st;
+    };
+
+    std::string err;
+    InputPtr ic = open_input(t->input, err);
+    if (!ic) return finish_with(RK_E_IO, RK_TRANSCODE_FAILED, err);
+    const double duration = ic->duration > 0 ? ic->duration / (double)AV_TIME_BASE : 0;
+    t->ctx->log.log(RK_LOG_INFO, "transcode {} -> scene '{}' ({}, {:.2f} s)", t->input, t->scene.scene.name, ic->iformat->name, duration);
+
+    json hints = json::parse(scene_host_hints(t->scene.scene));
+    const bool want_video = hints["video"].value("used", true);
+    std::vector<int> wanted_tracks;
+    if (hints["audio"].value("used", true))
+        for (auto& v : hints["audio"].value("tracks", json::array({-1}))) wanted_tracks.push_back(v.get<int>());
+
+    // ---- video decoder ----
+    int vs = want_video ? best_video(ic.get()) : -1;
+    CodecCtxPtr vdec;
+    rk_stream_info vinfo{sizeof vinfo};
+    AVRational fps{25, 1};
+    AVPixelFormat native = AV_PIX_FMT_NONE;
+    if (vs >= 0) {
+        AVStream* st = ic->streams[vs];
+        const AVCodec* dc = avcodec_find_decoder(st->codecpar->codec_id);
+        if (!dc) return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, std::string("No decoder for ") + avcodec_get_name(st->codecpar->codec_id));
+        vdec.reset(avcodec_alloc_context3(dc));
+        avcodec_parameters_to_context(vdec.get(), st->codecpar);
+        vdec->pkt_timebase = st->time_base;
+        vdec->thread_count = 0;
+        if (int r = avcodec_open2(vdec.get(), dc, nullptr); r < 0)
+            return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, std::string("Cannot open the ") + dc->name + " decoder: " + av_err(r));
+        fps = video_rate(ic.get(), st);
+        native = vdec->pix_fmt != AV_PIX_FMT_NONE ? vdec->pix_fmt : (AVPixelFormat)st->codecpar->format;
+        if (native == AV_PIX_FMT_NONE) return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, "Unknown pixel format in the video stream.");
+        vinfo.width = st->codecpar->width;
+        vinfo.height = st->codecpar->height;
+        AVRational sar = st->sample_aspect_ratio.num > 0 ? st->sample_aspect_ratio : st->codecpar->sample_aspect_ratio;
+        vinfo.par_num = sar.num > 0 ? sar.num : 1;
+        vinfo.par_den = sar.den > 0 ? sar.den : 1;
+        vinfo.fps_num = fps.num;
+        vinfo.fps_den = fps.den;
+        vinfo.timebase_num = fps.den;  // pts = frame number
+        vinfo.timebase_den = fps.num;
+        switch (st->codecpar->field_order) {
+            case AV_FIELD_TT: case AV_FIELD_TB: vinfo.field_order = RK_FIELD_TFF; break;
+            case AV_FIELD_BB: case AV_FIELD_BT: vinfo.field_order = RK_FIELD_BFF; break;
+            default: vinfo.field_order = RK_FIELD_PROGRESSIVE;
+        }
+        vinfo.pixel_format = RK_PIX_BGRA8;  // unused: native format below
+        vinfo.color_range = st->codecpar->color_range;
+        vinfo.color_space = st->codecpar->color_space;
+        vinfo.color_primaries = st->codecpar->color_primaries;
+        vinfo.color_transfer = st->codecpar->color_trc;
+        auto* d = av_pix_fmt_desc_get(native);
+        vinfo.has_alpha = d && (d->flags & AV_PIX_FMT_FLAG_ALPHA) ? 1 : 0;
+        vinfo.total_frames = duration > 0 ? (int64_t)std::llround(duration * av_q2d(fps)) : -1;
+    }
+
+    // ---- audio decoders: one per source stream a scene track needs ----
+    // Host track -1 (the "sequence mix") is the file's first audio stream; track n is stream n.
+    std::vector<int> astreams = audio_streams(ic.get());
+    std::vector<std::unique_ptr<AudioRt>> audio;
+    std::vector<rk_audio_info> ainfo;
+    std::vector<std::string> alayout;  // keeps channel_layout strings alive
+    alayout.reserve(wanted_tracks.size());
+    for (int track : wanted_tracks) {
+        size_t si = track < 0 ? 0 : (size_t)track;
+        if (si >= astreams.size()) continue;
+        int sidx = astreams[si];
+        AudioRt* rt = nullptr;
+        for (auto& a : audio)
+            if (a->stream == sidx) rt = a.get();
+        if (!rt) {
+            auto a = std::make_unique<AudioRt>();
+            a->stream = sidx;
+            AVStream* st = ic->streams[sidx];
+            const AVCodec* dc = avcodec_find_decoder(st->codecpar->codec_id);
+            if (!dc) {
+                t->ctx->log.log(RK_LOG_WARN, "audio stream {}: no decoder for {}; skipped", sidx, avcodec_get_name(st->codecpar->codec_id));
+                continue;
+            }
+            a->dec.reset(avcodec_alloc_context3(dc));
+            avcodec_parameters_to_context(a->dec.get(), st->codecpar);
+            a->dec->pkt_timebase = st->time_base;
+            if (int r = avcodec_open2(a->dec.get(), dc, nullptr); r < 0) {
+                t->ctx->log.log(RK_LOG_WARN, "audio stream {}: cannot open decoder ({}); skipped", sidx, av_err(r));
+                continue;
+            }
+            if (a->dec->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&a->layout, a->dec->ch_layout.nb_channels);
+            else av_channel_layout_copy(&a->layout, &a->dec->ch_layout);
+            SwrContext* swr = nullptr;
+            swr_alloc_set_opts2(&swr, &a->layout, AV_SAMPLE_FMT_FLTP, a->dec->sample_rate, &a->layout, a->dec->sample_fmt,
+                                a->dec->sample_rate, 0, nullptr);
+            if (!swr || swr_init(swr) < 0) {
+                swr_free(&swr);
+                t->ctx->log.log(RK_LOG_WARN, "audio stream {}: cannot convert its samples; skipped", sidx);
+                continue;
+            }
+            a->swr.reset(swr);
+            rt = a.get();
+            audio.push_back(std::move(a));
+        }
+        rk_audio_info ai{sizeof ai};
+        ai.sample_rate = rt->dec->sample_rate;
+        ai.channels = rt->layout.nb_channels;
+        alayout.push_back(layout_name(rt->layout));
+        ai.channel_layout = alayout.back().c_str();
+        ai.planar_float = 1;
+        ai.track_index = track;
+        rt->export_inputs.push_back((uint32_t)ainfo.size());
+        ainfo.push_back(ai);
+    }
+    if (vs < 0 && ainfo.empty()) return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, "The file has no video or audio this scene can use.");
+
+    // ---- chapters ----
+    std::vector<rk_chapter> chapters;
+    std::vector<std::string> titles;
+    titles.reserve(ic->nb_chapters);
+    for (unsigned i = 0; i < ic->nb_chapters; ++i) {
+        AVChapter* c = ic->chapters[i];
+        titles.push_back(tag(c->metadata, "title"));
+        rk_chapter ch{sizeof ch};
+        ch.start_us = av_rescale_q(c->start, c->time_base, {1, 1000000});
+        ch.end_us = av_rescale_q(c->end, c->time_base, {1, 1000000});
+        ch.title = titles.back().c_str();
+        chapters.push_back(ch);
+    }
+
+    // ---- export ----
+    rk_export_desc d{sizeof d};
+    d.scene = &t->scene;
+    d.host_output_path = t->output.c_str();
+    d.video = vs >= 0 ? &vinfo : nullptr;
+    d.audio = ainfo.data();
+    d.audio_count = (uint32_t)ainfo.size();
+    d.chapters = chapters.data();
+    d.chapter_count = (uint32_t)chapters.size();
+    d.flags = t->flags;
+    rk_export* exr = nullptr;
+    rk_result br = export_begin(t->ctx, &d, &exr, native);
+    std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
+    if (br != RK_OK) {
+        std::string msg = ex ? ex->error : "";
+        if (msg.empty()) {
+            std::lock_guard lk(t->ctx->mu);
+            msg = t->ctx->last_error;
+        }
+        return finish_with(br, RK_TRANSCODE_FAILED, msg.empty() ? "The export could not start." : msg);
+    }
+
+    // ---- decode loop ----
+    PacketPtr pkt = make_packet();
+    FramePtr frame = make_frame();
+    FramePtr conv;
+    std::unique_ptr<SwsContext, SwsDeleter> sws;
+    int64_t next_index = 0;
+    double video_seconds = 0;
+    const int64_t vstart = vs >= 0 ? ic->streams[vs]->start_time : 0;
+    bool ok = true;
+
+    auto push_video = [&](AVFrame* f) -> bool {
+        int64_t ts = f->best_effort_timestamp != AV_NOPTS_VALUE ? f->best_effort_timestamp : f->pts;
+        double secs = stream_time(ts, ic->streams[vs]->time_base, vstart);
+        int64_t idx = secs >= 0 ? (int64_t)std::llround(secs * av_q2d(fps)) : next_index;
+        if (idx < next_index) return true;  // a frame for a slot already filled (VFR source): drop
+        FramePtr out;
+        if (f->format != native || f->width != vinfo.width || f->height != vinfo.height) {
+            // The stream changed format or size mid-way: bring it back to the format the graph was built for.
+            sws.reset(sws_getCachedContext(sws.release(), f->width, f->height, (AVPixelFormat)f->format, vinfo.width, vinfo.height, native,
+                                           SWS_BICUBIC, nullptr, nullptr, nullptr));
+            conv = make_frame();
+            conv->format = native;
+            conv->width = vinfo.width;
+            conv->height = vinfo.height;
+            if (!sws || av_frame_get_buffer(conv.get(), 0) < 0) return false;
+            sws_scale(sws.get(), f->data, f->linesize, 0, f->height, conv->data, conv->linesize);
+            av_frame_copy_props(conv.get(), f);
+            out.reset(av_frame_clone(conv.get()));
+        } else {
+            out.reset(av_frame_clone(f));
+        }
+        out->pts = idx;
+        out->duration = 1;
+        next_index = idx + 1;
+        video_seconds = secs;
+        return export_push_frame(ex.get(), std::move(out)) == RK_OK;
+    };
+    auto drain_video = [&]() -> bool {
+        while (avcodec_receive_frame(vdec.get(), frame.get()) == 0) {
+            bool r = push_video(frame.get());
+            av_frame_unref(frame.get());
+            if (!r) return false;
+        }
+        return true;
+    };
+    auto drain_audio = [&](AudioRt& a) -> bool {
+        while (avcodec_receive_frame(a.dec.get(), frame.get()) == 0) {
+            int out_n = swr_get_out_samples(a.swr.get(), frame->nb_samples);
+            FramePtr fl = make_frame();
+            fl->format = AV_SAMPLE_FMT_FLTP;
+            fl->nb_samples = out_n;
+            av_channel_layout_copy(&fl->ch_layout, &a.layout);
+            fl->sample_rate = a.dec->sample_rate;
+            if (av_frame_get_buffer(fl.get(), 0) < 0) return false;
+            int n = swr_convert(a.swr.get(), fl->data, out_n, (const uint8_t**)frame->extended_data, frame->nb_samples);
+            a.seconds += (double)frame->nb_samples / a.dec->sample_rate;
+            av_frame_unref(frame.get());
+            if (n <= 0) continue;
+            for (uint32_t idx : a.export_inputs)
+                if (export_push_audio(ex.get(), idx, (const float* const*)fl->extended_data, n) != RK_OK) return false;
+        }
+        return true;
+    };
+    auto report = [&] {
+        double pos = video_seconds;
+        for (auto& a : audio) pos = std::max(pos, a->seconds);
+        t->fraction = duration > 0 ? std::min(1.0, pos / duration) : 0;
+        rk_progress p{sizeof p};
+        export_progress(ex.get(), &p);
+        t->frames = p.frames_encoded;
+        t->fps = p.encode_fps;
+        t->bytes = p.bytes_written;
+    };
+
+    Logger::set_current_phase(RK_PHASE_ENCODE);
+    int64_t packets = 0;
+    while (ok && !t->cancel) {
+        int r = av_read_frame(ic.get(), pkt.get());
+        if (r == AVERROR_EOF) break;
+        if (r < 0) {
+            t->ctx->log.log(RK_LOG_WARN, "read error ({}); stopping at what was decoded", av_err(r));
+            break;
+        }
+        // A decoder that is full (EAGAIN) is drained, then given the packet again.
+        if (pkt->stream_index == vs) {
+            int s = avcodec_send_packet(vdec.get(), pkt.get());
+            ok = drain_video();
+            if (ok && s == AVERROR(EAGAIN)) {
+                avcodec_send_packet(vdec.get(), pkt.get());
+                ok = drain_video();
+            }
+        } else {
+            for (auto& a : audio)
+                if (a->stream == pkt->stream_index) {
+                    int s = avcodec_send_packet(a->dec.get(), pkt.get());
+                    ok = drain_audio(*a);
+                    if (ok && s == AVERROR(EAGAIN)) {
+                        avcodec_send_packet(a->dec.get(), pkt.get());
+                        ok = drain_audio(*a);
+                    }
+                }
+        }
+        av_packet_unref(pkt.get());
+        if ((++packets & 31) == 0) report();
+    }
+    // Flush decoders.
+    if (ok && !t->cancel) {
+        if (vdec) {
+            avcodec_send_packet(vdec.get(), nullptr);
+            ok = drain_video();
+        }
+        for (auto& a : audio) {
+            if (!ok) break;
+            avcodec_send_packet(a->dec.get(), nullptr);
+            ok = drain_audio(*a);
+        }
+    }
+    if (t->cancel) export_cancel(ex.get());
+    rk_result fr = export_finish(ex.get());
+    report();
+    if (t->cancel || fr == RK_E_CANCELLED) return finish_with(RK_E_CANCELLED, RK_TRANSCODE_CANCELLED, "cancelled");
+    if (fr != RK_OK || !ok) {
+        std::string msg = ex->error.empty() ? "The export failed." : ex->error;
+        return finish_with(fr != RK_OK ? fr : RK_E_IO, RK_TRANSCODE_FAILED, msg);
+    }
+    t->fraction = 1;
+    finish_with(RK_OK, RK_TRANSCODE_DONE, "");
+}
+
+}  // namespace
+
+std::string media_probe_json(const std::string& path, std::string& err) {
+    InputPtr ic = open_input(path, err);
+    if (!ic) return "";
+    json j;
+    j["path"] = path;
+    j["format"] = ic->iformat->name;
+    j["durationSec"] = ic->duration > 0 ? ic->duration / (double)AV_TIME_BASE : 0.0;
+    int vs = best_video(ic.get());
+    if (vs >= 0) {
+        AVStream* st = ic->streams[vs];
+        auto* cp = st->codecpar;
+        auto* d = av_pix_fmt_desc_get((AVPixelFormat)cp->format);
+        AVRational r = video_rate(ic.get(), st);
+        const char* fo = cp->field_order == AV_FIELD_TT || cp->field_order == AV_FIELD_TB ? "tff"
+                       : cp->field_order == AV_FIELD_BB || cp->field_order == AV_FIELD_BT ? "bff" : "progressive";
+        auto name = [](const char* s) { return s ? std::string(s) : std::string("unknown"); };
+        j["video"] = {{"codec", avcodec_get_name(cp->codec_id)},
+                      {"width", cp->width},
+                      {"height", cp->height},
+                      {"fps", av_q2d(r)},
+                      {"pixelFormat", d ? d->name : "unknown"},
+                      {"bitDepth", d ? d->comp[0].depth : 8},
+                      {"fieldOrder", fo},
+                      {"colorRange", name(av_color_range_name(cp->color_range))},
+                      {"colorSpace", name(av_color_space_name(cp->color_space))},
+                      {"colorPrimaries", name(av_color_primaries_name(cp->color_primaries))},
+                      {"colorTransfer", name(av_color_transfer_name(cp->color_trc))},
+                      {"hasAlpha", d && (d->flags & AV_PIX_FMT_FLAG_ALPHA) != 0},
+                      {"frames", ic->duration > 0 ? std::llround(ic->duration / (double)AV_TIME_BASE * av_q2d(r)) : -1}};
+    } else {
+        j["video"] = nullptr;
+    }
+    j["audio"] = json::array();
+    for (int i : audio_streams(ic.get())) {
+        auto* cp = ic->streams[i]->codecpar;
+        j["audio"].push_back({{"index", i},
+                              {"codec", avcodec_get_name(cp->codec_id)},
+                              {"channels", cp->ch_layout.nb_channels},
+                              {"layout", layout_name(cp->ch_layout)},
+                              {"sampleRate", cp->sample_rate},
+                              {"language", tag(ic->streams[i]->metadata, "language")},
+                              {"title", tag(ic->streams[i]->metadata, "title")}});
+    }
+    j["chapters"] = json::array();
+    for (unsigned i = 0; i < ic->nb_chapters; ++i) {
+        AVChapter* c = ic->chapters[i];
+        j["chapters"].push_back({{"startSec", c->start * av_q2d(c->time_base)}, {"endSec", c->end * av_q2d(c->time_base)}, {"title", tag(c->metadata, "title")}});
+    }
+    return j.dump();
+}
+
+rk_result transcode_start(rk_context* ctx, const rk_transcode_desc* d, rk_transcode** out) {
+    if (!d || !d->scene || !d->input_path || !out) return RK_E_INVALID_ARG;
+    auto t = std::make_unique<rk_transcode>();
+    t->ctx = ctx;
+    t->scene = *d->scene;
+    t->input = d->input_path;
+    t->output = d->output_path ? d->output_path : "";
+    t->flags = d->flags;
+    rk_transcode* raw = t.get();
+    t->worker = std::thread([raw] {
+        try {
+            run(raw);
+        } catch (const std::exception& e) {
+            std::lock_guard lk(raw->mu);
+            raw->result = RK_E_INTERNAL;
+            raw->error = e.what();
+            raw->state = RK_TRANSCODE_FAILED;
+        }
+    });
+    *out = t.release();
+    return RK_OK;
+}
+
+}  // namespace rk

@@ -48,7 +48,14 @@ namespace rkload {
     X(rk_export_get_progress)              \
     X(rk_export_last_error)                \
     X(rk_export_filtergraph_description)   \
-    X(rk_export_destroy)
+    X(rk_export_destroy)                   \
+    X(rk_media_probe_json)                 \
+    X(rk_transcode_start)                  \
+    X(rk_transcode_get_status)             \
+    X(rk_transcode_cancel)                 \
+    X(rk_transcode_wait)                   \
+    X(rk_transcode_last_error)             \
+    X(rk_transcode_destroy)
 
 struct Api {
 #define RK_MEMBER(name) decltype(&::name) name = nullptr;
