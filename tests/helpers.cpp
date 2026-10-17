@@ -255,9 +255,10 @@ std::string md5_file(const std::string& path) {
 }
 
 bool usable_encoder(const std::string& name) {
+    rk_context* c = ctx();  // loads FFmpeg (delay-loaded) before the first av call
     if (!avcodec_find_encoder_by_name(name.c_str())) return false;
     if (!rk::is_hw_encoder_name(name)) return true;
-    return rk::probe_hw_encoder(ctx(), name).usable;
+    return rk::probe_hw_encoder(c, name).usable;
 }
 
 }  // namespace th

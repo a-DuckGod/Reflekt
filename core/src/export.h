@@ -1,6 +1,7 @@
 // Graph executor: one worker thread per encoder chain (filters + encoder), a
 // bounded queue in front of each (back-pressure), and a mutex per output so
-// several chains can interleave packets into the same file.
+// several chains can interleave packets into the same file. Each encoder is
+// opened, used and freed on its chain's worker, never on the host's thread.
 #pragma once
 
 #include "context.h"
@@ -78,11 +79,14 @@ struct ChainRt {
     AVColorSpace src_space = AVCOL_SPC_UNSPECIFIED;
     AVColorRange src_range = AVCOL_RANGE_UNSPECIFIED;
     AVChannelLayout src_layout{};  // may differ from the host's by a 5.1 relabel
+    // Copies of the encoder's tags for the host thread (the worker owns enc).
+    AVColorPrimaries src_prim = AVCOL_PRI_UNSPECIFIED;
+    AVColorTransferCharacteristic src_trc = AVCOL_TRC_UNSPECIFIED;
     int host_audio = -1;  // index into rk_export::audio_in for audio chains
     GraphPtr graph;
     AVFilterContext* src = nullptr;
     AVFilterContext* sink = nullptr;
-    CodecCtxPtr enc;
+    CodecCtxPtr enc;  // opened and freed on `worker` only
     std::vector<std::pair<MuxTarget*, int>> outs;  // (target, stream index)
     BoundedQueue<FramePtr> queue;
     std::thread worker;

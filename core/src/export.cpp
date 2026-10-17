@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <set>
 
 extern "C" {
@@ -429,9 +430,22 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     if (enc_node.data.value("allowExperimental", false)) e->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
     for (auto& [t, idx] : c.outs)
         if (t->oc->oformat->flags & AVFMT_GLOBALHEADER) e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    c.src_prim = e->color_primaries;
+    c.src_trc = e->color_trc;
+    return true;
+}
 
+// Runs on the chain's worker. Media Foundation encoders (h264_mf, ...) call
+// CoInitializeEx/MFStartup in open and MFShutdown/CoUninitialize in close on the
+// calling thread; on an STA host thread the init fails but the uninit still
+// runs and tears down the host's COM. So open and free never run there.
+bool open_encoder(rk_export* ex, ChainRt& c) {
+    PhaseScope ps(RK_PHASE_OPEN);
+    const Node& enc_node = *c.chain->encoder;
+    AVCodecContext* e = c.enc.get();
+    const AVCodec* codec = e->codec;
     AVDictionary* opts = dict_from(enc_node.data.value("options", json::object()));
-    r = avcodec_open2(e, codec, &opts);
+    int r = avcodec_open2(e, codec, &opts);
     if (opts) {
         ex->ctx->log.log(RK_LOG_WARN, "{}: options not recognised by {}: {}", enc_node.label, codec->name, leftover(opts));
         av_dict_free(&opts);
@@ -522,7 +536,7 @@ bool drain_sink(rk_export* ex, ChainRt& c) {
     }
 }
 
-void worker_main(rk_export* ex, ChainRt* c) {
+void encode_loop(rk_export* ex, ChainRt* c) {
     Logger::set_current_phase(RK_PHASE_ENCODE);
     FramePtr f;
     while (c->queue.pop(f)) {
@@ -543,6 +557,27 @@ void worker_main(rk_export* ex, ChainRt* c) {
     }
     if (!drain_sink(ex, *c)) return;
     encode_frame(ex, *c, nullptr);
+}
+
+// The encoder's whole lifetime: open (result reported through `opened`), encode
+// until the queue closes, flush, free. Begin's failure paths call fail(), which
+// closes the queue, so an opened encoder is freed here on every path.
+void worker_main(rk_export* ex, ChainRt* c, std::promise<bool> opened) {
+    struct FreeEncoder {
+        ChainRt* c;
+        ~FreeEncoder() { c->enc.reset(); }
+    } free_enc{c};
+    bool ok = open_encoder(ex, *c);
+    opened.set_value(ok);
+    if (ok) encode_loop(ex, c);
+}
+
+// Starts the chain's worker and waits until it has opened the encoder.
+bool start_worker(rk_export* ex, ChainRt& c) {
+    std::promise<bool> opened;
+    auto res = opened.get_future();
+    c.worker = std::thread(worker_main, ex, &c, std::move(opened));
+    return res.get();
 }
 
 void close_targets(rk_export* ex, bool write_trailer) {
@@ -745,9 +780,10 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         return RK_E_SCENE_INVALID;
     }
 
-    // ---- filter graphs + encoders ----
+    // ---- filter graphs + encoders (each encoder opens on its chain's worker) ----
     for (auto& c : ex->chains)
-        if (!build_chain(ex.get(), *c)) {
+        if (!build_chain(ex.get(), *c) || !start_worker(ex.get(), *c)) {
+            join_workers(ex.get());
             close_targets(ex.get(), false);
             *out = ex.release();
             return RK_E_ENCODER_UNAVAILABLE;
@@ -850,13 +886,13 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         ctx->log.log(RK_LOG_INFO, "output {} ({}, {} streams)", t->url, t->oc->oformat->name, t->oc->nb_streams);
     }
     if (ex->failed) {
+        join_workers(ex.get());
         close_targets(ex.get(), false);
         delete_partial_files(ex.get());
         *out = ex.release();
         return RK_E_IO;
     }
 
-    for (auto& c : ex->chains) c->worker = std::thread(worker_main, ex.get(), c.get());
     ex->started = true;
     ex->t_start = std::chrono::steady_clock::now();
     *out = ex.release();
@@ -883,8 +919,8 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         FramePtr ref(av_frame_clone(f.get()));
         ref->color_range = c->src_range;
         ref->colorspace = c->src_space;
-        ref->color_primaries = c->enc->color_primaries;
-        ref->color_trc = c->enc->color_trc;
+        ref->color_primaries = c->src_prim;
+        ref->color_trc = c->src_trc;
         if (!c->queue.push(std::move(ref))) return ex->cancelled ? RK_E_CANCELLED : RK_E_INTERNAL;
     }
     return RK_OK;

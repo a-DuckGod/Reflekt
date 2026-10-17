@@ -4,8 +4,10 @@
 #include <doctest/doctest.h>
 
 #include <windows.h>
+#include <objbase.h>
 
 #include <filesystem>
+#include <thread>
 
 using namespace th;
 namespace fs = std::filesystem;
@@ -295,6 +297,31 @@ TEST_CASE("NVENC HEVC 10-bit (skipped when no usable NVIDIA GPU)") {
     CHECK(v["codec_name"] == "hevc");
     CHECK(v["profile"] == "Main 10");
     CHECK(frames_of(v) == 60);
+}
+
+TEST_CASE("h264_mf leaves an STA host thread's COM apartment intact (skipped when h264_mf isn't usable)") {
+    if (!usable_encoder("h264_mf")) {
+        MESSAGE("h264_mf not usable here; skipped");
+        return;
+    }
+    // Like Premiere's export thread: an STA thread drives the whole export. Media
+    // Foundation encoders init/uninit COM on the thread that opens/frees them.
+    HRESULT first = E_FAIL, after = E_FAIL;
+    EncodeResult r;
+    auto out = out_path("mf-sta.mp4");
+    std::thread([&] {
+        first = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        r = encode(simple_scene("h264_mf", json::object(), "mp4", "aac"), out);
+        after = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (SUCCEEDED(after)) CoUninitialize();
+        if (SUCCEEDED(first)) CoUninitialize();
+    }).join();
+    REQUIRE(first == S_OK);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(frames_of(stream(ffprobe(out), 0)) == 30);
+    CHECK(after != RPC_E_CHANGED_MODE);
+    CHECK(after != S_OK);
+    CHECK(after == S_FALSE);
 }
 
 TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PATH") {
