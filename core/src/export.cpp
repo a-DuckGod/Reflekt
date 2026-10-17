@@ -1,0 +1,975 @@
+#include "export.h"
+
+#include "frames.h"
+#include "store.h"
+#include "tokens.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+extern "C" {
+#include <libavfilter/buffersink.h>
+#include <libavfilter/buffersrc.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/mastering_display_metadata.h>
+#include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
+#include <libavutil/spherical.h>
+#include <libavutil/stereo3d.h>
+}
+
+void rk_export::fail(const std::string& msg) {
+    {
+        std::lock_guard lk(err_mu);
+        if (error.empty()) error = msg;
+    }
+    if (!failed.exchange(true)) ctx->log.log(RK_LOG_ERROR, "{}", msg);
+    for (auto& c : chains) c->queue.close();
+}
+
+namespace rk {
+
+namespace {
+
+template <class T>
+std::vector<T> supported(const AVCodec* c, AVCodecConfig cfg) {
+    const void* p = nullptr;
+    int n = 0;
+    if (avcodec_get_supported_config(nullptr, c, cfg, 0, &p, &n) < 0 || !p) return {};
+    auto* arr = static_cast<const T*>(p);
+    return std::vector<T>(arr, arr + n);
+}
+
+// ---- option string helpers ----
+std::string escape_filter_value(const std::string& v) {
+    if (v.find_first_of(":,;[]='\\ ") == std::string::npos) return v;
+    std::string out = "'";
+    for (char c : v) {
+        if (c == '\'') out += "'\\''";
+        else out += c;
+    }
+    return out + "'";
+}
+
+std::string filter_string(const Node& n) {
+    std::string s = n.str("filter");
+    std::string args;
+    if (n.data.contains("options") && n.data["options"].is_object())
+        for (auto& [k, v] : n.data["options"].items())
+            if (v.is_string()) args += (args.empty() ? "" : ":") + k + "=" + escape_filter_value(v.get<std::string>());
+    std::string raw = n.str("raw");
+    if (!raw.empty()) args += (args.empty() ? "" : ":") + raw;
+    return args.empty() ? s : s + "=" + args;
+}
+
+// ---- colour ----
+struct Color {
+    AVColorRange range = AVCOL_RANGE_UNSPECIFIED;
+    AVColorSpace space = AVCOL_SPC_UNSPECIFIED;
+    AVColorPrimaries prim = AVCOL_PRI_UNSPECIFIED;
+    AVColorTransferCharacteristic trc = AVCOL_TRC_UNSPECIFIED;
+};
+
+Color resolve_color(const Node& in, const rk_stream_info& host, bool target_rgb) {
+    Color c;
+    c.range = host.color_range ? (AVColorRange)host.color_range : AVCOL_RANGE_UNSPECIFIED;
+    c.space = host.color_space ? (AVColorSpace)host.color_space : AVCOL_SPC_UNSPECIFIED;
+    c.prim = host.color_primaries ? (AVColorPrimaries)host.color_primaries : AVCOL_PRI_UNSPECIFIED;
+    c.trc = host.color_transfer ? (AVColorTransferCharacteristic)host.color_transfer : AVCOL_TRC_UNSPECIFIED;
+    auto ov = [&](const char* key, auto parse, auto& field) {
+        std::string v = in.str(key, "auto");
+        if (v.empty() || v == "auto") return;
+        int r = parse(v.c_str());
+        if (r >= 0) field = (std::remove_reference_t<decltype(field)>)r;
+    };
+    ov("colorRange", av_color_range_from_name, c.range);
+    ov("colorSpace", av_color_space_from_name, c.space);
+    ov("colorPrimaries", av_color_primaries_from_name, c.prim);
+    ov("colorTransfer", av_color_transfer_from_name, c.trc);
+    // Sensible SDR defaults when neither host nor scene said anything.
+    if (c.space == AVCOL_SPC_UNSPECIFIED) c.space = AVCOL_SPC_BT709;
+    if (c.prim == AVCOL_PRI_UNSPECIFIED) c.prim = c.space == AVCOL_SPC_BT2020_NCL ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709;
+    if (c.trc == AVCOL_TRC_UNSPECIFIED) c.trc = AVCOL_TRC_BT709;
+    if (c.range == AVCOL_RANGE_UNSPECIFIED) c.range = target_rgb ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+    if (target_rgb) c.space = AVCOL_SPC_RGB;
+    return c;
+}
+
+const char* scale_matrix_name(AVColorSpace s) {
+    switch (s) {
+        case AVCOL_SPC_BT2020_NCL: case AVCOL_SPC_BT2020_CL: return "bt2020";
+        case AVCOL_SPC_SMPTE170M: case AVCOL_SPC_BT470BG: return "bt601";
+        case AVCOL_SPC_SMPTE240M: return "smpte240m";
+        case AVCOL_SPC_FCC: return "fcc";
+        default: return "bt709";
+    }
+}
+
+bool is_rgb(AVPixelFormat f) {
+    auto* d = av_pix_fmt_desc_get(f);
+    return d && (d->flags & AV_PIX_FMT_FLAG_RGB);
+}
+int depth_of(AVPixelFormat f) {
+    auto* d = av_pix_fmt_desc_get(f);
+    return d ? d->comp[0].depth : 8;
+}
+bool fmt_has_alpha(AVPixelFormat f) {
+    auto* d = av_pix_fmt_desc_get(f);
+    return d && (d->flags & AV_PIX_FMT_FLAG_ALPHA);
+}
+
+AVPixelFormat choose_pix_fmt(const AVCodec* c, const std::string& wanted, AVPixelFormat src, int src_depth, bool keep_alpha) {
+    if (!wanted.empty() && wanted != "auto") return av_get_pix_fmt(wanted.c_str());
+    std::vector<AVPixelFormat> fmts;
+    for (auto f : supported<AVPixelFormat>(c, AV_CODEC_CONFIG_PIX_FORMAT)) {
+        auto* d = av_pix_fmt_desc_get(f);
+        if (d && !(d->flags & AV_PIX_FMT_FLAG_HWACCEL)) fmts.push_back(f);
+    }
+    if (fmts.empty()) return src;
+    auto has = [&](AVPixelFormat f) { return std::find(fmts.begin(), fmts.end(), f) != fmts.end(); };
+    if (keep_alpha)
+        for (auto f : fmts)
+            if (fmt_has_alpha(f)) return f;
+    if (src_depth > 8)
+        for (auto f : {AV_PIX_FMT_YUV420P10LE, AV_PIX_FMT_P010LE, AV_PIX_FMT_YUV422P10LE})
+            if (has(f)) return f;
+    for (auto f : {AV_PIX_FMT_YUV420P, AV_PIX_FMT_NV12, AV_PIX_FMT_YUV422P})
+        if (has(f)) return f;
+    fmts.push_back(AV_PIX_FMT_NONE);
+    int loss = 0;
+    return avcodec_find_best_pix_fmt_of_list(fmts.data(), src, keep_alpha ? 1 : 0, &loss);
+}
+
+AVSampleFormat choose_sample_fmt(const AVCodec* c, const std::string& wanted) {
+    if (!wanted.empty() && wanted != "auto") return av_get_sample_fmt(wanted.c_str());
+    auto fmts = supported<AVSampleFormat>(c, AV_CODEC_CONFIG_SAMPLE_FORMAT);
+    if (fmts.empty()) return AV_SAMPLE_FMT_FLTP;
+    for (auto f : {AV_SAMPLE_FMT_FLTP, AV_SAMPLE_FMT_FLT, AV_SAMPLE_FMT_S32P, AV_SAMPLE_FMT_S32, AV_SAMPLE_FMT_S16P, AV_SAMPLE_FMT_S16})
+        if (std::find(fmts.begin(), fmts.end(), f) != fmts.end()) return f;
+    return fmts.front();
+}
+
+int choose_sample_rate(const AVCodec* c, const json& want, int host_rate) {
+    int r = want.is_number_integer() ? want.get<int>() : host_rate;
+    auto rates = supported<int>(c, AV_CODEC_CONFIG_SAMPLE_RATE);
+    if (rates.empty() || std::find(rates.begin(), rates.end(), r) != rates.end()) return r;
+    if (std::find(rates.begin(), rates.end(), 48000) != rates.end()) return 48000;
+    return *std::min_element(rates.begin(), rates.end(), [&](int a, int b) { return std::abs(a - r) < std::abs(b - r); });
+}
+
+std::string choose_layout(const AVCodec* c, const std::string& want, const AVChannelLayout& host) {
+    AVChannelLayout target{};
+    if (!want.empty() && want != "auto") av_channel_layout_from_string(&target, want.c_str());
+    else av_channel_layout_copy(&target, &host);
+    auto layouts = supported<AVChannelLayout>(c, AV_CODEC_CONFIG_CHANNEL_LAYOUT);
+    if (!layouts.empty()) {
+        bool ok = std::any_of(layouts.begin(), layouts.end(), [&](auto& l) { return av_channel_layout_compare(&l, &target) == 0; });
+        if (!ok) {
+            const AVChannelLayout* pick = nullptr;
+            for (auto& l : layouts) if (l.nb_channels == target.nb_channels) { pick = &l; break; }
+            if (!pick) for (auto& l : layouts) if (l.nb_channels == 2) { pick = &l; break; }
+            if (!pick) pick = &layouts.front();
+            av_channel_layout_uninit(&target);
+            av_channel_layout_copy(&target, pick);
+        }
+    }
+    char buf[128] = {};
+    av_channel_layout_describe(&target, buf, sizeof buf);
+    av_channel_layout_uninit(&target);
+    return buf;
+}
+
+AVRational q(double v, int den) { return av_make_q((int)std::lround(v * den), den); }
+
+void add_video_side_data(AVCodecContext* enc, const Node& n) {
+    if (!n.data.contains("sideData")) return;
+    const json& sd = n.data["sideData"];
+    if (sd.contains("masteringDisplay")) {
+        const json& m = sd["masteringDisplay"];
+        if (auto* e = av_frame_side_data_new(&enc->decoded_side_data, &enc->nb_decoded_side_data,
+                                             AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, sizeof(AVMasteringDisplayMetadata), 0)) {
+            auto* md = reinterpret_cast<AVMasteringDisplayMetadata*>(e->data);
+            memset(md, 0, sizeof *md);
+            const char* keys[3] = {"r", "g", "b"};
+            bool prim = true;
+            for (int i = 0; i < 3; ++i) {
+                if (!m.contains(keys[i])) { prim = false; continue; }
+                md->display_primaries[i][0] = q(m[keys[i]][0].get<double>(), 50000);
+                md->display_primaries[i][1] = q(m[keys[i]][1].get<double>(), 50000);
+            }
+            if (m.contains("whitePoint")) {
+                md->white_point[0] = q(m["whitePoint"][0].get<double>(), 50000);
+                md->white_point[1] = q(m["whitePoint"][1].get<double>(), 50000);
+            } else {
+                prim = false;
+            }
+            md->has_primaries = prim;
+            if (m.contains("minLuminance") && m.contains("maxLuminance")) {
+                md->min_luminance = q(m["minLuminance"].get<double>(), 10000);
+                md->max_luminance = q(m["maxLuminance"].get<double>(), 10000);
+                md->has_luminance = 1;
+            }
+        }
+    }
+    if (sd.contains("contentLight")) {
+        if (auto* e = av_frame_side_data_new(&enc->decoded_side_data, &enc->nb_decoded_side_data,
+                                             AV_FRAME_DATA_CONTENT_LIGHT_LEVEL, sizeof(AVContentLightMetadata), 0)) {
+            auto* cl = reinterpret_cast<AVContentLightMetadata*>(e->data);
+            cl->MaxCLL = sd["contentLight"].value("maxCLL", 0u);
+            cl->MaxFALL = sd["contentLight"].value("maxFALL", 0u);
+        }
+    }
+}
+
+// Copies HDR side data from the encoder to the stream and adds stereo3d/spherical.
+void add_stream_side_data(AVStream* st, const AVCodecContext* enc, const Node& n) {
+    for (int i = 0; i < enc->nb_decoded_side_data; ++i) {
+        const AVFrameSideData* fsd = enc->decoded_side_data[i];
+        AVPacketSideDataType t = fsd->type == AV_FRAME_DATA_MASTERING_DISPLAY_METADATA ? AV_PKT_DATA_MASTERING_DISPLAY_METADATA
+                               : fsd->type == AV_FRAME_DATA_CONTENT_LIGHT_LEVEL         ? AV_PKT_DATA_CONTENT_LIGHT_LEVEL
+                                                                                        : AV_PKT_DATA_NB;
+        if (t == AV_PKT_DATA_NB) continue;
+        if (av_packet_side_data_get(st->codecpar->coded_side_data, st->codecpar->nb_coded_side_data, t)) continue;
+        if (auto* p = av_packet_side_data_new(&st->codecpar->coded_side_data, &st->codecpar->nb_coded_side_data, t, fsd->size, 0))
+            memcpy(p->data, fsd->data, fsd->size);
+    }
+    if (!n.data.contains("sideData")) return;
+    const json& sd = n.data["sideData"];
+    std::string s3d = sd.value("stereo3d", "none");
+    if (s3d != "none") {
+        size_t size = 0;
+        if (AVStereo3D* s = av_stereo3d_alloc_size(&size)) {
+            s->type = s3d == "sbs" ? AV_STEREO3D_SIDEBYSIDE : s3d == "tb" ? AV_STEREO3D_TOPBOTTOM : AV_STEREO3D_FRAMESEQUENCE;
+            if (auto* p = av_packet_side_data_new(&st->codecpar->coded_side_data, &st->codecpar->nb_coded_side_data, AV_PKT_DATA_STEREO3D, size, 0))
+                memcpy(p->data, s, size);
+            av_free(s);
+        }
+    }
+    std::string sph = sd.value("spherical", "none");
+    if (sph != "none") {
+        size_t size = 0;
+        if (AVSphericalMapping* s = av_spherical_alloc(&size)) {
+            s->projection = sph == "cubemap" ? AV_SPHERICAL_CUBEMAP : AV_SPHERICAL_EQUIRECTANGULAR;
+            if (auto* p = av_packet_side_data_new(&st->codecpar->coded_side_data, &st->codecpar->nb_coded_side_data, AV_PKT_DATA_SPHERICAL, size, 0))
+                memcpy(p->data, s, size);
+            av_free(s);
+        }
+    }
+}
+
+AVDictionary* dict_from(const json& obj) {
+    AVDictionary* d = nullptr;
+    if (obj.is_object())
+        for (auto& [k, v] : obj.items())
+            if (v.is_string()) av_dict_set(&d, k.c_str(), v.get<std::string>().c_str(), 0);
+    return d;
+}
+
+std::string leftover(AVDictionary* d) {
+    std::string s;
+    const AVDictionaryEntry* e = nullptr;
+    while ((e = av_dict_iterate(d, e))) s += (s.empty() ? "" : ", ") + std::string(e->key);
+    return s;
+}
+
+// ---------------------------------------------------------------- per-chain setup
+
+bool build_chain(rk_export* ex, ChainRt& c) {
+    const Node& enc_node = *c.chain->encoder;
+    const Node& in_node = *c.chain->input;
+    const AVCodec* codec = avcodec_find_encoder_by_name(enc_node.str("encoder").c_str());
+    if (!codec) {
+        ex->fail("Encoder '" + enc_node.str("encoder") + "' not available.");
+        return false;
+    }
+    c.graph.reset(avfilter_graph_alloc());
+    c.graph->nb_threads = 0;
+    std::string tail;
+
+    PhaseScope ps(RK_PHASE_PRE_OPEN);
+    if (c.video) {
+        const rk_stream_info& v = ex->video;
+        AVPixelFormat src_fmt = host_av_format(v.pixel_format);
+        std::string alpha = in_node.str("alpha", "auto");
+        bool keep_alpha = alpha == "keep" || (alpha == "auto" && v.has_alpha && host_format_has_alpha(v.pixel_format));
+        AVPixelFormat dst = choose_pix_fmt(codec, enc_node.str("pixelFormat", "auto"), src_fmt, host_format_depth(v.pixel_format), keep_alpha);
+        if (dst == AV_PIX_FMT_NONE) {
+            ex->fail(enc_node.label + ": cannot choose a pixel format.");
+            return false;
+        }
+        Color col = resolve_color(in_node, v, is_rgb(dst));
+
+        c.src = avfilter_graph_alloc_filter(c.graph.get(), avfilter_get_by_name("buffer"), "in");
+        AVBufferSrcParameters* par = av_buffersrc_parameters_alloc();
+        par->format = src_fmt;
+        par->width = v.width;
+        par->height = v.height;
+        par->time_base = {v.timebase_num, v.timebase_den};
+        par->frame_rate = {v.fps_num, v.fps_den};
+        par->sample_aspect_ratio = {v.par_num > 0 ? v.par_num : 1, v.par_den > 0 ? v.par_den : 1};
+        c.src_space = is_rgb(src_fmt) ? AVCOL_SPC_RGB : col.space;
+        c.src_range = is_rgb(src_fmt) ? AVCOL_RANGE_JPEG : (v.color_range ? (AVColorRange)v.color_range : AVCOL_RANGE_MPEG);
+        par->color_space = c.src_space;
+        par->color_range = c.src_range;
+        av_buffersrc_parameters_set(c.src, par);
+        av_free(par);
+        if (avfilter_init_str(c.src, nullptr) < 0) {
+            ex->fail("Cannot create video source filter.");
+            return false;
+        }
+        // Explicit, never implicit: matrix + range conversion, then the encoder's format.
+        // threads=0: let swscale slice-thread the conversion (its default is 1 thread).
+        if (!is_rgb(dst))
+            tail = std::string("scale=threads=0:in_color_matrix=") + (is_rgb(src_fmt) ? "auto" : scale_matrix_name(col.space)) +
+                   ":out_color_matrix=" + scale_matrix_name(col.space) +
+                   ":out_range=" + (col.range == AVCOL_RANGE_JPEG ? "pc" : "tv") + ",";
+        else
+            tail = "scale=threads=0,";
+        tail += std::string("format=pix_fmts=") + av_get_pix_fmt_name(dst);
+
+        c.enc.reset(avcodec_alloc_context3(codec));
+        c.enc->color_range = col.range;
+        c.enc->colorspace = col.space;
+        c.enc->color_primaries = col.prim;
+        c.enc->color_trc = col.trc;
+    } else {
+        AudioIn& ai = ex->audio_in[c.host_audio];
+        AVChannelLayout src_layout{};
+        av_channel_layout_copy(&src_layout, &ai.layout);
+        // "5.1" vs "5.1(side)" relabel (same order, different speaker labels).
+        std::string want51 = in_node.str("layout51");
+        if (!want51.empty() && (ai.layout_str == "5.1" || ai.layout_str == "5.1(side)") && want51 != ai.layout_str) {
+            av_channel_layout_uninit(&src_layout);
+            av_channel_layout_from_string(&src_layout, want51.c_str());
+        }
+        char lbuf[128] = {};
+        av_channel_layout_describe(&src_layout, lbuf, sizeof lbuf);
+        std::string args = std::format("time_base=1/{}:sample_rate={}:sample_fmt=fltp:channel_layout={}", ai.info.sample_rate,
+                                       ai.info.sample_rate, lbuf);
+        if (avfilter_graph_create_filter(&c.src, avfilter_get_by_name("abuffer"), "in", args.c_str(), nullptr, c.graph.get()) < 0) {
+            ex->fail("Cannot create audio source filter (" + args + ").");
+            return false;
+        }
+        AVSampleFormat sf = choose_sample_fmt(codec, enc_node.str("sampleFormat"));
+        int sr = choose_sample_rate(codec, enc_node.data.value("sampleRate", json()), ai.info.sample_rate);
+        std::string layout = choose_layout(codec, enc_node.str("channelLayout"), src_layout);
+        tail = std::format("aformat=sample_fmts={}:sample_rates={}:channel_layouts={}", av_get_sample_fmt_name(sf), sr, layout);
+        c.src_layout = src_layout;  // takes ownership
+        c.enc.reset(avcodec_alloc_context3(codec));
+    }
+
+    if (avfilter_graph_create_filter(&c.sink, avfilter_get_by_name(c.video ? "buffersink" : "abuffersink"), "out", nullptr, nullptr,
+                                     c.graph.get()) < 0) {
+        ex->fail("Cannot create sink filter.");
+        return false;
+    }
+    std::string desc;
+    for (auto* f : c.chain->filters) desc += filter_string(*f) + ",";
+    desc += tail;
+    c.graph_desc = c.chain->encoder->id + ": " + desc;
+
+    AVFilterInOut* outputs = avfilter_inout_alloc();
+    AVFilterInOut* inputs = avfilter_inout_alloc();
+    outputs->name = av_strdup("in");
+    outputs->filter_ctx = c.src;
+    inputs->name = av_strdup("out");
+    inputs->filter_ctx = c.sink;
+    int r = avfilter_graph_parse_ptr(c.graph.get(), desc.c_str(), &inputs, &outputs, nullptr);
+    avfilter_inout_free(&inputs);
+    avfilter_inout_free(&outputs);
+    if (r >= 0) r = avfilter_graph_config(c.graph.get(), nullptr);
+    if (r < 0) {
+        ex->fail("Filter graph for " + enc_node.label + " failed (" + av_err(r) + "): " + desc);
+        return false;
+    }
+    ex->ctx->log.log(RK_LOG_INFO, "filtergraph {}", c.graph_desc);
+
+    // ---- encoder ----
+    PhaseScope ps2(RK_PHASE_OPEN);
+    AVCodecContext* e = c.enc.get();
+    const json& g = enc_node.data.value("global", json::object());
+    if (c.video) {
+        e->width = av_buffersink_get_w(c.sink);
+        e->height = av_buffersink_get_h(c.sink);
+        e->pix_fmt = (AVPixelFormat)av_buffersink_get_format(c.sink);
+        e->sample_aspect_ratio = av_buffersink_get_sample_aspect_ratio(c.sink);
+        AVRational fr = av_buffersink_get_frame_rate(c.sink);
+        if (fr.num <= 0) fr = {ex->video.fps_num, ex->video.fps_den};
+        e->framerate = fr;
+        e->time_base = av_inv_q(fr);
+        if (ex->video.field_order != RK_FIELD_PROGRESSIVE) {
+            e->field_order = ex->video.field_order == RK_FIELD_TFF ? AV_FIELD_TT : AV_FIELD_BB;
+            e->flags |= AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME;
+        }
+        if (g.contains("g")) e->gop_size = g["g"].get<int>();
+        if (g.contains("bf")) e->max_b_frames = g["bf"].get<int>();
+        if (g.contains("slices")) e->slices = g["slices"].get<int>();
+        if (g.contains("codecTag")) {
+            std::string t = g["codecTag"].get<std::string>() + "    ";
+            e->codec_tag = MKTAG(t[0], t[1], t[2], t[3]);
+        }
+        add_video_side_data(e, enc_node);
+    } else {
+        e->sample_fmt = (AVSampleFormat)av_buffersink_get_format(c.sink);
+        e->sample_rate = av_buffersink_get_sample_rate(c.sink);
+        av_channel_layout_uninit(&e->ch_layout);
+        av_buffersink_get_ch_layout(c.sink, &e->ch_layout);
+        e->time_base = {1, e->sample_rate};
+    }
+    if (g.contains("threads")) e->thread_count = g["threads"].get<int>();
+    for (const char* k : {"bitrate", "maxrate", "bufsize"}) {
+        if (!g.contains(k)) continue;
+        const char* opt = strcmp(k, "bitrate") == 0 ? "b" : k;
+        if (av_opt_set(e, opt, g[k].get<std::string>().c_str(), 0) < 0)
+            ex->ctx->log.log(RK_LOG_WARN, "{}: invalid {} '{}'", enc_node.label, k, g[k].get<std::string>());
+    }
+    if (enc_node.data.value("allowExperimental", false)) e->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
+    for (auto& [t, idx] : c.outs)
+        if (t->oc->oformat->flags & AVFMT_GLOBALHEADER) e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+
+    AVDictionary* opts = dict_from(enc_node.data.value("options", json::object()));
+    r = avcodec_open2(e, codec, &opts);
+    if (opts) {
+        ex->ctx->log.log(RK_LOG_WARN, "{}: options not recognised by {}: {}", enc_node.label, codec->name, leftover(opts));
+        av_dict_free(&opts);
+    }
+    if (r < 0) {
+        ex->fail("Cannot open encoder " + std::string(codec->name) + " for " + enc_node.label + ": " + av_err(r));
+        return false;
+    }
+    if (c.video)
+        ex->ctx->log.log(RK_LOG_INFO, "open {} {} {}x{} {}/{} fps range={} matrix={} primaries={} trc={}", codec->name,
+                         av_get_pix_fmt_name(e->pix_fmt), e->width, e->height, e->framerate.num, e->framerate.den,
+                         av_color_range_name(e->color_range), av_color_space_name(e->colorspace),
+                         av_color_primaries_name(e->color_primaries), av_color_transfer_name(e->color_trc));
+    else {
+        char lb[128] = {};
+        av_channel_layout_describe(&e->ch_layout, lb, sizeof lb);
+        ex->ctx->log.log(RK_LOG_INFO, "open {} {} {} Hz {} frame_size={}", codec->name, av_get_sample_fmt_name(e->sample_fmt),
+                         e->sample_rate, lb, e->frame_size);
+        if (e->frame_size > 0 && !(codec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE))
+            av_buffersink_set_frame_size(c.sink, e->frame_size);
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- worker
+
+bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
+    for (auto& [t, idx] : c.outs) {
+        if (t->dead) continue;
+        PacketPtr p(av_packet_clone(pkt));
+        p->stream_index = idx;
+        AVStream* st = t->oc->streams[idx];
+        av_packet_rescale_ts(p.get(), c.enc->time_base, st->time_base);
+        std::lock_guard lk(t->mu);
+        int r = av_interleaved_write_frame(t->oc, p.get());
+        if (r < 0) {
+            if (t->fail_on_error) {
+                ex->fail("Writing to " + t->url + " failed: " + av_err(r));
+                return false;
+            }
+            t->dead = true;
+            ex->ctx->log.log(RK_LOG_WARN, "output {} failed ({}); continuing without it", t->url, av_err(r));
+        }
+    }
+    return true;
+}
+
+bool drain_encoder(rk_export* ex, ChainRt& c) {
+    PacketPtr pkt = make_packet();
+    while (true) {
+        int r = avcodec_receive_packet(c.enc.get(), pkt.get());
+        if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+        if (r < 0) {
+            ex->fail(std::string("Encoder ") + c.enc->codec->name + " failed: " + av_err(r));
+            return false;
+        }
+        bool ok = write_packet(ex, c, pkt.get());
+        av_packet_unref(pkt.get());
+        if (!ok) return false;
+    }
+}
+
+bool encode_frame(rk_export* ex, ChainRt& c, AVFrame* f) {
+    int r = avcodec_send_frame(c.enc.get(), f);
+    if (r < 0 && r != AVERROR_EOF) {
+        ex->fail(std::string("Encoder ") + c.enc->codec->name + " rejected a frame: " + av_err(r));
+        return false;
+    }
+    if (f) c.frames_out++;
+    return drain_encoder(ex, c);
+}
+
+bool drain_sink(rk_export* ex, ChainRt& c) {
+    FramePtr f = make_frame();
+    AVRational tb = av_buffersink_get_time_base(c.sink);
+    while (true) {
+        int r = av_buffersink_get_frame(c.sink, f.get());
+        if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+        if (r < 0) {
+            ex->fail("Filter graph failed: " + av_err(r));
+            return false;
+        }
+        if (f->pts != AV_NOPTS_VALUE) f->pts = av_rescale_q(f->pts, tb, c.enc->time_base);
+        if (c.video) f->pict_type = AV_PICTURE_TYPE_NONE;
+        bool ok = encode_frame(ex, c, f.get());
+        av_frame_unref(f.get());
+        if (!ok) return false;
+    }
+}
+
+void worker_main(rk_export* ex, ChainRt* c) {
+    Logger::set_current_phase(RK_PHASE_ENCODE);
+    FramePtr f;
+    while (c->queue.pop(f)) {
+        if (ex->cancelled || ex->failed) return;
+        int r = av_buffersrc_add_frame_flags(c->src, f.get(), 0);
+        f.reset();
+        if (r < 0) {
+            ex->fail("Feeding the filter graph failed: " + av_err(r));
+            return;
+        }
+        if (!drain_sink(ex, *c)) return;
+    }
+    if (ex->cancelled || ex->failed) return;
+    Logger::set_current_phase(RK_PHASE_PRE_CLOSE);
+    if (int r = av_buffersrc_add_frame_flags(c->src, nullptr, 0); r < 0) {
+        ex->fail("Flushing the filter graph failed: " + av_err(r));
+        return;
+    }
+    if (!drain_sink(ex, *c)) return;
+    encode_frame(ex, *c, nullptr);
+}
+
+void close_targets(rk_export* ex, bool write_trailer) {
+    PhaseScope ps(RK_PHASE_CLOSE);
+    for (auto& t : ex->targets) {
+        if (!t->oc) continue;
+        if (write_trailer && t->header_written && !t->dead) {
+            int r = av_write_trailer(t->oc);
+            if (r < 0) {
+                if (t->fail_on_error) ex->fail("Finalising " + t->url + " failed: " + av_err(r));
+                else ex->ctx->log.log(RK_LOG_WARN, "finalising {} failed: {}", t->url, av_err(r));
+            }
+        }
+        if (!(t->oc->oformat->flags & AVFMT_NOFILE)) avio_closep(&t->oc->pb);
+        avformat_free_context(t->oc);
+        t->oc = nullptr;
+    }
+}
+
+void delete_partial_files(rk_export* ex) {
+    for (auto& t : ex->targets)
+        if (t->is_file && t->created_file) {
+            if (DeleteFileW(widen(t->url).c_str())) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
+        }
+}
+
+void join_workers(rk_export* ex) {
+    for (auto& c : ex->chains) {
+        c->queue.close();
+        if (c->worker.joinable()) c->worker.join();
+    }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- public
+
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out) {
+    PhaseScope ps(RK_PHASE_PRE_INIT);
+    if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
+    // Input problems are reported through rk_context_last_error (no export handle exists yet).
+    auto bad_input = [ctx](const std::string& msg) {
+        ctx->log.log(RK_LOG_ERROR, "{}", msg);
+        std::lock_guard lk(ctx->mu);
+        ctx->last_error = msg;
+        return RK_E_INVALID_ARG;
+    };
+    auto ex = std::make_unique<rk_export>();
+    ex->ctx = ctx;
+    ex->scene = d->scene->scene;
+    ex->host_path = d->host_output_path ? d->host_output_path : "";
+    ex->flags = d->flags;
+    if (d->video) {
+        ex->has_video = true;
+        ex->video = *d->video;
+        if (ex->video.fps_num <= 0 || ex->video.fps_den <= 0 || ex->video.width <= 0 || ex->video.height <= 0) {
+            return bad_input(std::format("Invalid video settings from the host: {}x{} at {}/{} fps.", ex->video.width, ex->video.height,
+                                         ex->video.fps_num, ex->video.fps_den));
+        }
+        if (ex->video.timebase_num <= 0 || ex->video.timebase_den <= 0) {
+            ex->video.timebase_num = ex->video.fps_den;
+            ex->video.timebase_den = ex->video.fps_num;
+        }
+        if (host_av_format(ex->video.pixel_format) == AV_PIX_FMT_NONE) {
+            return bad_input(std::format("The host's pixel format ({}) is not supported.", (int)ex->video.pixel_format));
+        }
+    }
+    for (uint32_t i = 0; i < d->audio_count; ++i) {
+        AudioIn ai;
+        ai.info = d->audio[i];
+        ai.layout_str = ai.info.channel_layout ? ai.info.channel_layout : "";
+        if (ai.layout_str.empty() || av_channel_layout_from_string(&ai.layout, ai.layout_str.c_str()) < 0) {
+            av_channel_layout_default(&ai.layout, ai.info.channels);
+            char b[64] = {};
+            av_channel_layout_describe(&ai.layout, b, sizeof b);
+            ai.layout_str = b;
+        }
+        if (ai.layout.nb_channels != ai.info.channels || ai.info.sample_rate <= 0) {
+            return bad_input(std::format("Invalid audio settings from the host (input {}): {} channels, layout '{}', {} Hz.", i,
+                                         ai.info.channels, ai.layout_str, ai.info.sample_rate));
+        }
+        ex->audio_in.push_back(ai);
+    }
+    for (uint32_t i = 0; i < d->chapter_count; ++i) {
+        ex->chapter_titles.push_back(d->chapters[i].title ? d->chapters[i].title : "");
+        ex->chapters.push_back(d->chapters[i]);
+    }
+
+    ctx->log.log(RK_LOG_INFO, "export scene '{}' rev {} (schema v{}) -> '{}'", ex->scene.name, ex->scene.revision,
+                 ex->scene.schemaVersion, ex->host_path);
+    ctx->log.log(RK_LOG_INFO, "system {}", system_info_json(ctx));
+
+    auto findings = validate_scene(ctx, ex->scene, ex->has_video ? &ex->video : nullptr, d->audio_count ? d->audio : nullptr);
+    std::string errors;
+    for (auto& f : findings) {
+        rk_log_level l = f.severity == Severity::Error ? RK_LOG_ERROR : f.severity == Severity::Warning ? RK_LOG_WARN : RK_LOG_INFO;
+        ctx->log.log(l, "[{}] {}: {}", f.code, f.nodeId, f.message);
+        if (f.severity == Severity::Error) errors += (errors.empty() ? "" : "\n") + f.message;
+    }
+    if (!errors.empty()) {
+        ex->error = errors;
+        *out = ex.release();
+        return RK_E_SCENE_INVALID;
+    }
+
+    ex->graph = resolve_graph(ex->scene);
+
+    // ---- map chains to host streams; drop the ones the host doesn't provide ----
+    PhaseScope ps_init(RK_PHASE_INIT);
+    std::vector<int> chain_rt_index(ex->graph.chains.size(), -1);
+    for (size_t i = 0; i < ex->graph.chains.size(); ++i) {
+        const Chain& ch = ex->graph.chains[i];
+        auto rt = std::make_unique<ChainRt>(ch.input->type == NodeType::InputVideo);
+        rt->chain = &ch;
+        if (rt->video) {
+            if (!ex->has_video) {
+                ctx->log.log(RK_LOG_INFO, "{}: host sends no video; stream skipped", ch.encoder->label);
+                continue;
+            }
+        } else {
+            const json& tracks = ch.input->data.value("tracks", json("mix"));
+            int want = tracks.is_array() && !tracks.empty() ? tracks[0].get<int>() : -1;
+            if (tracks.is_array() && tracks.size() > 1)
+                ctx->log.log(RK_LOG_WARN, "{}: mixing several host tracks into one input is not supported yet; using track {}", ch.input->label, want);
+            for (size_t a = 0; a < ex->audio_in.size(); ++a)
+                if (ex->audio_in[a].info.track_index == want) rt->host_audio = (int)a;
+            if (rt->host_audio < 0 && want == -1 && !ex->audio_in.empty()) rt->host_audio = 0;
+            if (rt->host_audio < 0) {
+                ctx->log.log(RK_LOG_INFO, "{}: host track {} not provided (disabled?); stream skipped", ch.input->label, want);
+                continue;
+            }
+        }
+        chain_rt_index[i] = (int)ex->chains.size();
+        ex->chains.push_back(std::move(rt));
+    }
+
+    // ---- muxer targets (needed before opening encoders: global-header flag) ----
+    TokenContext tc;
+    tc.host_path = ex->host_path;
+    tc.scene = ex->scene.name;
+    tc.ext = scene_primary_extension(ex->scene);
+    if (ex->has_video) {
+        tc.width = ex->video.width;
+        tc.height = ex->video.height;
+        tc.fps = (double)ex->video.fps_num / ex->video.fps_den;
+    }
+    std::set<std::string> used_paths;
+    for (auto& rm : ex->graph.muxers) {
+        std::vector<std::pair<int, size_t>> streams;  // (pin, rt chain)
+        for (auto& in : rm.inputs)
+            if (chain_rt_index[in.chain] >= 0) streams.emplace_back(in.pin, (size_t)chain_rt_index[in.chain]);
+        if (streams.empty()) {
+            ctx->log.log(RK_LOG_WARN, "{}: no streams left after mapping host tracks; skipped", rm.muxer->label);
+            continue;
+        }
+        for (auto* o : rm.outputs) {
+            auto t = std::make_unique<MuxTarget>();
+            t->muxer = rm.muxer;
+            t->output = o;
+            if (o->type == NodeType::OutputFile) {
+                if (ex->flags & RK_EXPORT_NULL_OUTPUT) {
+                    t->url = "NUL";
+                    t->is_file = false;
+                } else {
+                    t->url = sanitize_filename(expand_tokens(o->str("filename", "{host_path}"), tc));
+                    if (t->url.empty()) {
+                        ex->fail(o->label + ": no output path (the host gave none and the node has no filename).");
+                        break;
+                    }
+                    if (!used_paths.insert(t->url).second) {
+                        ex->fail(o->label + ": two outputs would write the same file '" + t->url + "'. Use a filename token to tell them apart.");
+                        break;
+                    }
+                }
+            } else {
+                t->url = o->str("url");
+                t->is_file = false;
+                t->fail_on_error = o->data.value("failExportOnError", false);
+            }
+            const char* fmt = (ex->flags & RK_EXPORT_NULL_OUTPUT) && o->type == NodeType::OutputFile ? "null" : nullptr;
+            std::string mf = rm.muxer->str("format");
+            int r = avformat_alloc_output_context2(&t->oc, nullptr, fmt ? fmt : mf.c_str(), t->url.c_str());
+            if (r < 0 || !t->oc) {
+                ex->fail("Cannot create muxer '" + mf + "': " + av_err(r));
+                break;
+            }
+            for (auto& [pin, ci] : streams) {
+                AVStream* st = avformat_new_stream(t->oc, nullptr);
+                ex->chains[ci]->outs.emplace_back(t.get(), st->index);
+            }
+            ex->targets.push_back(std::move(t));
+        }
+        if (ex->failed) break;
+    }
+    if (ex->failed || ex->chains.empty() || ex->targets.empty()) {
+        if (!ex->failed) ex->fail("Nothing to export: no stream of the scene matches what the host provides.");
+        ex->error_out = ex->error;
+        close_targets(ex.get(), false);
+        *out = ex.release();
+        return RK_E_SCENE_INVALID;
+    }
+
+    // ---- filter graphs + encoders ----
+    for (auto& c : ex->chains)
+        if (!build_chain(ex.get(), *c)) {
+            close_targets(ex.get(), false);
+            *out = ex.release();
+            return RK_E_ENCODER_UNAVAILABLE;
+        }
+
+    // ---- stream parameters, headers ----
+    PhaseScope ps_open(RK_PHASE_OPEN);
+    for (auto& c : ex->chains) {
+        for (auto& [t, idx] : c->outs) {
+            AVStream* st = t->oc->streams[idx];
+            avcodec_parameters_from_context(st->codecpar, c->enc.get());
+            st->time_base = c->enc->time_base;
+            if (c->video) {
+                st->avg_frame_rate = c->enc->framerate;
+                st->sample_aspect_ratio = c->enc->sample_aspect_ratio;
+                add_stream_side_data(st, c->enc.get(), *c->chain->encoder);
+            } else {
+                const Node& in = *c->chain->input;
+                if (!in.str("language").empty()) av_dict_set(&st->metadata, "language", in.str("language").c_str(), 0);
+                if (!in.str("title").empty()) av_dict_set(&st->metadata, "title", in.str("title").c_str(), 0);
+            }
+        }
+    }
+    for (auto& t : ex->targets) {
+        const Node& mn = *t->muxer;
+        // Default disposition on the first stream of each type.
+        bool seen_v = false, seen_a = false;
+        for (unsigned i = 0; i < t->oc->nb_streams; ++i) {
+            AVStream* st = t->oc->streams[i];
+            bool& seen = st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO ? seen_v : seen_a;
+            if (!seen) st->disposition |= AV_DISPOSITION_DEFAULT;
+            seen = true;
+        }
+        if (mn.data.contains("metadata") && mn.data["metadata"].is_object())
+            for (auto& [k, v] : mn.data["metadata"].items())
+                if (v.is_string()) av_dict_set(&t->oc->metadata, k.c_str(), v.get<std::string>().c_str(), 0);
+        if (mn.str("chapters", "markers") != "none") {
+            for (size_t i = 0; i < ex->chapters.size(); ++i) {
+                auto* ch = (AVChapter*)av_mallocz(sizeof(AVChapter));
+                ch->id = (int64_t)i + 1;
+                ch->time_base = {1, 1000000};
+                ch->start = ex->chapters[i].start_us;
+                ch->end = ex->chapters[i].end_us > ex->chapters[i].start_us ? ex->chapters[i].end_us : ex->chapters[i].start_us;
+                av_dict_set(&ch->metadata, "title", ex->chapter_titles[i].c_str(), 0);
+                av_dynarray_add(&t->oc->chapters, (int*)&t->oc->nb_chapters, ch);
+            }
+        }
+        if (mn.str("format") == "matroska" && mn.data.contains("attachments")) {
+            for (auto& a : mn.data["attachments"]) {
+                std::string path = a.value("path", "");
+                auto bytes = read_text_file(widen(path));
+                if (!bytes) {
+                    ctx->log.log(RK_LOG_WARN, "attachment '{}' not readable; skipped", path);
+                    continue;
+                }
+                AVStream* st = avformat_new_stream(t->oc, nullptr);
+                st->codecpar->codec_type = AVMEDIA_TYPE_ATTACHMENT;
+                st->codecpar->codec_id = AV_CODEC_ID_BIN_DATA;
+                st->codecpar->extradata = (uint8_t*)av_mallocz(bytes->size() + AV_INPUT_BUFFER_PADDING_SIZE);
+                memcpy(st->codecpar->extradata, bytes->data(), bytes->size());
+                st->codecpar->extradata_size = (int)bytes->size();
+                auto fname = std::filesystem::path(widen(path)).filename().wstring();
+                av_dict_set(&st->metadata, "filename", narrow(fname).c_str(), 0);
+                av_dict_set(&st->metadata, "mimetype", a.value("mimeType", "application/octet-stream").c_str(), 0);
+            }
+        }
+
+        if (!(t->oc->oformat->flags & AVFMT_NOFILE)) {
+            AVDictionary* popts = t->output->type == NodeType::OutputNetwork ? dict_from(t->output->data.value("protocolOptions", json::object())) : nullptr;
+            int r = avio_open2(&t->oc->pb, t->url.c_str(), AVIO_FLAG_WRITE, nullptr, &popts);
+            av_dict_free(&popts);
+            if (r < 0) {
+                if (t->fail_on_error) {
+                    ex->fail("Cannot open output " + t->url + ": " + av_err(r));
+                    break;
+                }
+                t->dead = true;
+                ctx->log.log(RK_LOG_WARN, "cannot open {} ({}); continuing without it", t->url, av_err(r));
+                continue;
+            }
+            t->created_file = t->is_file;
+        }
+        // Scene Test's null muxer must not receive the real container's options.
+        bool null_target = strcmp(t->oc->oformat->name, "null") == 0 && mn.str("format") != "null";
+        AVDictionary* mopts = null_target ? nullptr : dict_from(mn.data.value("options", json::object()));
+        int r = avformat_write_header(t->oc, &mopts);
+        if (mopts) {
+            ctx->log.log(RK_LOG_WARN, "{}: muxer options not recognised: {}", mn.label, leftover(mopts));
+            av_dict_free(&mopts);
+        }
+        if (r < 0) {
+            if (t->fail_on_error) {
+                ex->fail("Cannot start " + mn.str("format") + " output " + t->url + ": " + av_err(r));
+                break;
+            }
+            t->dead = true;
+            continue;
+        }
+        t->header_written = true;
+        ctx->log.log(RK_LOG_INFO, "output {} ({}, {} streams)", t->url, t->oc->oformat->name, t->oc->nb_streams);
+    }
+    if (ex->failed) {
+        close_targets(ex.get(), false);
+        delete_partial_files(ex.get());
+        *out = ex.release();
+        return RK_E_IO;
+    }
+
+    for (auto& c : ex->chains) c->worker = std::thread(worker_main, ex.get(), c.get());
+    ex->started = true;
+    ex->t_start = std::chrono::steady_clock::now();
+    *out = ex.release();
+    return RK_OK;
+}
+
+rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
+    if (ex->cancelled) return RK_E_CANCELLED;
+    if (ex->failed || !ex->started) return RK_E_INTERNAL;
+    if (!ex->has_video || !fr) return RK_E_INVALID_ARG;
+    std::string err;
+    FramePtr f = import_video_frame(ex->video, *fr, err);
+    if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
+    if (!f) {
+        ex->fail("Bad video frame: " + err);
+        return RK_E_INVALID_ARG;
+    }
+    if (ex->video.field_order != RK_FIELD_PROGRESSIVE) {
+        f->flags |= AV_FRAME_FLAG_INTERLACED;
+        if (ex->video.field_order == RK_FIELD_TFF) f->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
+    }
+    for (auto& c : ex->chains) {
+        if (!c->video) continue;
+        FramePtr ref(av_frame_clone(f.get()));
+        ref->color_range = c->src_range;
+        ref->colorspace = c->src_space;
+        ref->color_primaries = c->enc->color_primaries;
+        ref->color_trc = c->enc->color_trc;
+        if (!c->queue.push(std::move(ref))) return ex->cancelled ? RK_E_CANCELLED : RK_E_INTERNAL;
+    }
+    return RK_OK;
+}
+
+rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* planes, int32_t n) {
+    if (ex->cancelled) return RK_E_CANCELLED;
+    if (ex->failed || !ex->started) return RK_E_INTERNAL;
+    if (idx >= ex->audio_in.size() || !planes || n <= 0) return RK_E_INVALID_ARG;
+    AudioIn& ai = ex->audio_in[idx];
+    FramePtr f = import_audio_frame(ai.layout, ai.info.sample_rate, planes, ai.info.planar_float, n, ai.next_pts);
+    if (!f) return RK_E_OUT_OF_MEMORY;
+    ai.next_pts += n;
+    for (auto& c : ex->chains) {
+        if (c->video || c->host_audio != (int)idx) continue;
+        FramePtr ref(av_frame_clone(f.get()));
+        if (av_channel_layout_compare(&ref->ch_layout, &c->src_layout) != 0) {
+            av_channel_layout_uninit(&ref->ch_layout);
+            av_channel_layout_copy(&ref->ch_layout, &c->src_layout);
+        }
+        if (!c->queue.push(std::move(ref))) return ex->cancelled ? RK_E_CANCELLED : RK_E_INTERNAL;
+    }
+    return RK_OK;
+}
+
+rk_result export_finish(rk_export* ex) {
+    if (ex->finished) return ex->success ? RK_OK : RK_E_INTERNAL;
+    ex->finished = true;
+    {
+        PhaseScope ps(RK_PHASE_PRE_CLOSE);
+        join_workers(ex);
+    }
+    bool ok = !ex->failed && !ex->cancelled;
+    close_targets(ex, ok);
+    ok = ok && !ex->failed;
+    double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - ex->t_start).count();
+    int64_t frames = 0;
+    for (auto& c : ex->chains)
+        if (c->video) { frames = c->frames_out; break; }
+    ex->final_fps = secs > 0 ? frames / secs : 0;
+    if (!ok) {
+        delete_partial_files(ex);
+        ex->ctx->log.log(ex->cancelled ? RK_LOG_INFO : RK_LOG_ERROR, "export {}", ex->cancelled ? "cancelled" : "failed");
+        return ex->cancelled ? RK_E_CANCELLED : RK_E_IO;
+    }
+    ex->success = true;
+    {
+        PhaseScope ps(RK_PHASE_CLOSE);
+        ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, ex->final_fps);
+    }
+    return RK_OK;
+}
+
+void export_cancel(rk_export* ex) {
+    ex->cancelled = true;
+    for (auto& c : ex->chains) c->queue.close();
+}
+
+void export_progress(rk_export* ex, rk_progress* p) {
+    int64_t frames = 0;
+    for (auto& c : ex->chains)
+        if (c->video) { frames = c->frames_out; break; }
+    p->frames_encoded = frames;
+    double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - ex->t_start).count();
+    p->encode_fps = ex->finished ? ex->final_fps : (secs > 0 ? frames / secs : 0);
+    int64_t bytes = 0;
+    for (auto& t : ex->targets) {
+        std::lock_guard lk(t->mu);
+        if (t->oc && t->oc->pb) bytes += avio_tell(t->oc->pb);
+    }
+    p->bytes_written = bytes;
+    p->phase = ex->finished ? RK_PHASE_CLOSE : ex->started ? RK_PHASE_ENCODE : RK_PHASE_OPEN;
+}
+
+void export_destroy(rk_export* ex) {
+    if (!ex) return;
+    if (ex->started && !ex->finished) {
+        export_cancel(ex);
+        join_workers(ex);
+        close_targets(ex, false);
+        delete_partial_files(ex);
+    } else {
+        close_targets(ex, false);
+    }
+    delete ex;
+}
+
+}  // namespace rk

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflekt Wireframes</title>
+<style>
+:root{
+  --bg:#F3F4F7;--surface:rgba(255,255,255,.72);--surface-solid:#fff;--border:rgba(15,20,30,.10);
+  --text:#14161B;--text-2:#5A606C;--accent:#4B5BFF;--accent-soft:rgba(75,91,255,.12);
+  --pin-video:#2F9BFF;--pin-audio:#1FB57A;--pin-data:#A06BFF;--ok:#1E9E5A;--warn:#C77700;--err:#D93B3B;
+  --mica:linear-gradient(135deg,#e9ecf6,#f5eef3 60%,#eef4f1);
+  --mono:"Cascadia Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#15161A;--surface:rgba(32,34,40,.72);--surface-solid:#1E2026;--border:rgba(255,255,255,.08);
+  --text:#ECEEF2;--text-2:#A3A9B5;--accent:#7C89FF;--accent-soft:rgba(124,137,255,.16);
+  --pin-video:#5AB2FF;--pin-audio:#3FD69A;--pin-data:#B994FF;--ok:#3CC27D;--warn:#F0A43A;--err:#FF6B6B;
+  --mica:linear-gradient(135deg,#1b1d27,#221b24 60%,#18211e);}}
+:root[data-theme="dark"]{
+  --bg:#15161A;--surface:rgba(32,34,40,.72);--surface-solid:#1E2026;--border:rgba(255,255,255,.08);
+  --text:#ECEEF2;--text-2:#A3A9B5;--accent:#7C89FF;--accent-soft:rgba(124,137,255,.16);
+  --pin-video:#5AB2FF;--pin-audio:#3FD69A;--pin-data:#B994FF;--ok:#3CC27D;--warn:#F0A43A;--err:#FF6B6B;
+  --mica:linear-gradient(135deg,#1b1d27,#221b24 60%,#18211e);}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/20px "Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+header.page{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px;max-width:1280px;margin:0 auto}
+header.page h1{font-size:18px;margin:0 16px 0 0}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}
+.tabs button,.seg button{border:1px solid var(--border);background:var(--surface-solid);color:var(--text);border-radius:6px;padding:4px 12px;font:inherit;cursor:pointer}
+.tabs button[aria-selected="true"],.seg button.on{background:var(--accent);color:#fff;border-color:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:1280px;margin:0 auto;padding:0 16px 48px}
+.note{color:var(--text-2);margin:8px 0 16px;max-width:860px}
+.win{background:var(--mica);border:1px solid var(--border);border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.12)}
+.titlebar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
+.titlebar .brand{font-weight:600;margin-right:8px}
+.stab{padding:4px 12px;border-radius:6px;background:var(--surface);border:1px solid var(--border);font-size:12px}
+.stab.on{background:var(--surface-solid);font-weight:600}
+.spacer{flex:1}
+.seg{display:inline-flex;gap:0}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.cols{display:grid;grid-template-columns:200px 1fr 320px;min-height:520px}
+.cols.two{grid-template-columns:200px 1fr}
+.side{border-right:1px solid var(--border);padding:12px;background:var(--surface)}
+.side h4,.insp h4{margin:12px 0 4px;font-size:12px;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em}
+.side a{display:block;padding:4px 8px;border-radius:6px;color:var(--text);text-decoration:none}
+.side a.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.work{padding:24px;position:relative;overflow:hidden}
+.insp{border-left:1px solid var(--border);background:var(--surface-solid);padding:12px 16px;overflow:auto}
+.status{display:flex;flex-wrap:wrap;gap:16px;padding:6px 12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2);background:var(--surface)}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:0 8px;border-radius:999px;font-size:12px;border:1px solid var(--border)}
+.chip.ok{color:var(--ok)}.chip.warn{color:var(--warn)}.chip.err{color:var(--err)}
+.card{background:var(--surface-solid);border:1px solid var(--border);border-radius:10px;padding:16px}
+.field{display:grid;grid-template-columns:140px 1fr;gap:8px;align-items:center;margin:8px 0}
+.field label{color:var(--text-2);font-size:12px}
+.ctl{border:1px solid var(--border);border-radius:6px;padding:4px 8px;background:var(--bg);min-height:28px;font-size:13px}
+.slider{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--v,60%),var(--border) var(--v,60%));position:relative;margin:12px 0}
+.slider::after{content:"";position:absolute;left:var(--v,60%);top:-6px;width:16px;height:16px;border-radius:50%;background:var(--surface-solid);border:2px solid var(--accent);transform:translateX(-8px)}
+.stops{display:flex;justify-content:space-between;font-size:11px;color:var(--text-2)}
+.toggle{width:34px;height:20px;border-radius:10px;background:var(--border);position:relative;display:inline-block}
+.toggle.on{background:var(--accent)}.toggle::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff}
+.toggle.on::after{left:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.plat{display:flex;flex-wrap:wrap;gap:8px}
+.plat span{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface-solid);font-size:13px}
+.plat span.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.big{font-size:24px;line-height:32px;font-weight:600}
+.canvas{background-image:radial-gradient(var(--border) 1px,transparent 1px);background-size:16px 16px;min-height:470px}
+.node{position:absolute;width:168px;background:var(--surface-solid);border:1px solid var(--border);border-radius:10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.node .hd{padding:6px 10px;border-bottom:1px solid var(--border);font-weight:600;border-radius:10px 10px 0 0;display:flex;justify-content:space-between}
+.node .bd{padding:6px 10px;color:var(--text-2)}
+.node.sel{outline:2px solid var(--accent);outline-offset:1px}
+.node .hd.v{box-shadow:inset 3px 0 var(--pin-video)}.node .hd.a{box-shadow:inset 3px 0 var(--pin-audio)}.node .hd.d{box-shadow:inset 3px 0 var(--pin-data)}
+.minimap{position:absolute;right:12px;bottom:12px;width:140px;height:84px;border:1px solid var(--border);border-radius:8px;background:var(--surface-solid);opacity:.9}
+.minimap i{position:absolute;background:var(--text-2);opacity:.4;border-radius:2px;width:14px;height:6px}
+.minimap b{position:absolute;left:8px;top:8px;width:80px;height:56px;border:1.5px solid var(--accent);border-radius:4px}
+.palette{position:absolute;left:330px;top:300px;width:240px;background:var(--surface-solid);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.18);padding:8px;font-size:12px}
+.palette div{padding:4px 8px;border-radius:6px}.palette div.on{background:var(--accent-soft)}
+pre{font:12px/18px var(--mono);background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;overflow:auto;margin:4px 0}
+.log{font:12px/18px var(--mono);background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;height:260px;overflow:auto}
+.ph{display:inline-block;width:76px;font-weight:600}
+.ph.pi{color:var(--text-2)}.ph.in{color:var(--pin-data)}.ph.po{color:var(--pin-video)}.ph.op{color:var(--pin-video)}.ph.en{color:var(--pin-audio)}.ph.cl{color:var(--text-2)}
+.w{color:var(--warn)}
+.lib .card h3{margin:0 0 4px;font-size:15px}.lib .card p{margin:4px 0 8px;color:var(--text-2);font-size:12px}
+.tag{font-size:11px;padding:0 6px;border-radius:4px;background:var(--accent-soft);color:var(--accent);margin-right:4px}
+/* Premiere mock */
+.pr{background:#232323;color:#d6d6d6;border-radius:10px;padding:0;font:12px/18px "Segoe UI",sans-serif;border:1px solid #111}
+.pr .top{display:flex;gap:24px;padding:10px 16px;border-bottom:1px solid #111;background:#1d1d1d}
+.pr .top b{color:#fff}
+.pr .body{display:grid;grid-template-columns:340px 1fr}
+.pr .lp{padding:12px 16px;border-right:1px solid #111}
+.pr .row{display:grid;grid-template-columns:120px 1fr;gap:8px;margin:6px 0;align-items:center}
+.pr .row span:first-child{color:#9a9a9a}
+.pr .dd{background:#2f2f2f;border:1px solid #3b3b3b;border-radius:3px;padding:2px 8px}
+.pr .sec{color:#9a9a9a;margin-top:14px;border-top:1px solid #333;padding-top:8px;text-transform:uppercase;font-size:11px}
+.pr .btn{display:inline-block;background:#3a3a3a;border:1px solid #4a4a4a;border-radius:3px;padding:2px 10px;color:#eee}
+.pr .btn.hl{background:#2d5bd7;border-color:#2d5bd7;color:#fff}
+.pr .prev{display:flex;align-items:center;justify-content:center;color:#666;min-height:340px;background:#1a1a1a}
+.callout{border-left:3px solid var(--accent);padding:4px 12px;margin:12px 0;color:var(--text-2)}
+section[hidden]{display:none}
+@media (max-width:900px){.cols,.cols.two{grid-template-columns:1fr}.side,.insp{border:0;border-bottom:1px solid var(--border)}.node{position:static;margin:8px 0;width:auto}.palette,.minimap{display:none}.pr .body{grid-template-columns:1fr}.field{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:no-preference){button{transition:background .12s ease-out}}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Reflekt Studio — wireframes (M0)</h1>
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-t="quick">Quick mode</button>
+    <button role="tab" aria-selected="false" data-t="graph">Advanced graph</button>
+    <button role="tab" aria-selected="false" data-t="enc">Encoder inspector</button>
+    <button role="tab" aria-selected="false" data-t="test">Scene Test</button>
+    <button role="tab" aria-selected="false" data-t="lib">Preset library</button>
+    <button role="tab" aria-selected="false" data-t="pr">Premiere export page</button>
+  </nav>
+  <span class="spacer"></span>
+  <div class="seg" aria-label="Theme"><button data-th="">System</button><button data-th="light">Light</button><button data-th="dark">Dark</button></div>
+</header>
+<main>
+
+<!-- QUICK -->
+<section id="quick">
+<p class="note">Plain-language mode. Every control writes into the same scene graph; the status bar shows the live estimate and contradictions. Switching to Advanced shows the generated nodes; editing them there marks Quick as "Custom" instead of discarding anything.</p>
+<div class="win">
+  <div class="titlebar"><span class="brand">Reflekt Studio</span><span class="stab on">YouTube 1080p60 · NVENC</span><span class="stab">Discord 25 MB</span><span class="stab">+</span><span class="spacer"></span>
+    <div class="seg"><button class="on">Quick</button><button>Advanced</button></div><span>⚙</span></div>
+  <div class="cols">
+    <aside class="side"><h4>Scenes</h4><a class="on" href="#">YouTube 1080p60 · NVENC</a><a href="#">Discord 25 MB</a><a href="#">ProRes 422 HQ master</a><h4>Tools</h4><a href="#">Library</a><a href="#">Scene Test</a><a href="#">Compare scenes</a></aside>
+    <div class="work">
+      <div class="card">
+        <div class="field"><label>Platform</label><div class="plat"><span class="on">YouTube</span><span>Twitch archive</span><span>Discord</span><span>Shorts / TikTok</span><span>Gameplay archive</span><span>Master</span><span>Audio only</span></div></div>
+        <div class="field"><label>Resolution / fps</label><div class="ctl">Match sequence (1920×1080 · 59.94)</div></div>
+        <div class="field"><label>Quality</label><div><div class="slider" style="--v:80%"></div><div class="stops"><span>Smaller</span><span>Balanced</span><span>Visually lossless</span></div></div></div>
+        <div class="field"><label>Speed ↔ size</label><div><div class="slider" style="--v:30%"></div><div class="stops"><span>Fastest export</span><span>Smallest file</span></div></div></div>
+        <div class="field"><label>HDR</label><div class="seg"><button class="on">Off</button><button>PQ (HDR10)</button><button>HLG</button></div></div>
+        <div class="field"><label>Use GPU</label><div><span class="toggle on"></span> <span class="chip ok">✓ NVENC HEVC</span> <span class="chip">AV1 needs RTX 40+</span></div></div>
+        <div class="field"><label>Target size</label><div class="ctl" style="color:var(--text-2)">Off — set a size to switch to 2-pass bitrate</div></div>
+      </div>
+      <div class="grid2" style="margin-top:16px">
+        <div class="card"><div style="color:var(--text-2);font-size:12px">Estimated size (10 min)</div><div class="big">≈ 1.9 GB</div><div style="font-size:12px;color:var(--text-2)">CQ 19, ceiling 40 Mb/s · range 1.2–2.9 GB</div></div>
+        <div class="card"><div style="color:var(--text-2);font-size:12px">Result</div><div style="font-weight:600">HEVC Main10 · AAC 320k · MP4</div><div style="font-size:12px;color:var(--text-2)">faststart on · chapters from markers</div></div>
+      </div>
+    </div>
+    <aside class="insp"><h4>Why these settings</h4><p style="font-size:13px">YouTube re-encodes every upload. Sending well above its delivery bitrate keeps detail through that transcode; 10-bit avoids banding in skies and gradients.</p><h4>Checks</h4><span class="chip ok">✓ No conflicts</span><h4>Scene file</h4><p style="font-size:12px;color:var(--text-2)">Saved · revision 4 · synced to Premiere</p></aside>
+  </div>
+  <div class="status"><span>FFmpeg 8.1 · LGPL (bundled)</span><span>NVENC ✓ · AMF – · QSV –</span><span>0 errors · 0 warnings</span><span class="spacer"></span><span>Ctrl+K commands</span></div>
+</div>
+</section>
+
+<!-- GRAPH -->
+<section id="graph" hidden>
+<p class="note">Full node graph. Pins are colour-coded (blue video, green audio, violet container/data). Dragging a link highlights compatible pins only; the right-click palette searches every detected filter/encoder/muxer. Invalid combinations get a red badge with the reason and an "Allow anyway" override.</p>
+<div class="win">
+  <div class="titlebar"><span class="brand">Reflekt Studio</span><span class="stab on">YouTube 1080p60 · NVENC</span><span class="spacer"></span><div class="seg"><button>Quick</button><button class="on">Advanced</button></div><span>⚙</span></div>
+  <div class="cols">
+    <aside class="side"><h4>Add node</h4><a href="#">Input · video</a><a href="#">Input · audio</a><a href="#">Filter…</a><a href="#">Encoder…</a><a href="#">Muxer…</a><a href="#">Output · file</a><a href="#">Output · network</a><a href="#">Post-process</a><h4>Templates</h4><a href="#">Simple</a><a href="#">With filters</a><a href="#">Blank</a></aside>
+    <div class="work canvas">
+      <svg width="100%" height="470" style="position:absolute;inset:0" aria-hidden="true">
+        <path d="M188 60 C230 60 230 60 252 60" stroke="var(--pin-video)" stroke-width="2" fill="none"/>
+        <path d="M420 60 C450 60 450 60 470 60" stroke="var(--pin-video)" stroke-width="2" fill="none"/>
+        <path d="M188 230 C330 230 330 230 470 230" stroke="var(--pin-audio)" stroke-width="2" fill="none"/>
+        <path d="M638 60 C680 60 660 140 700 140" stroke="var(--pin-video)" stroke-width="2" fill="none"/>
+        <path d="M638 230 C680 230 660 160 700 160" stroke="var(--pin-audio)" stroke-width="2" fill="none"/>
+        <path d="M868 150 C890 150 890 150 900 150" stroke="var(--pin-data)" stroke-width="2" fill="none"/>
+        <path d="M188 330 C330 330 400 260 470 330" stroke="var(--pin-audio)" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+      </svg>
+      <div class="node" style="left:20px;top:24px"><div class="hd v">Video input <span>●</span></div><div class="bd">Track V · Rec.709 · tv</div></div>
+      <div class="node" style="left:252px;top:24px"><div class="hd v">scale</div><div class="bd">1920×1080 · lanczos</div></div>
+      <div class="node sel" style="left:470px;top:24px"><div class="hd v">HEVC (NVENC) <span>✓</span></div><div class="bd">p6 · VBR CQ19 · p010le</div></div>
+      <div class="node" style="left:20px;top:194px"><div class="hd a">Audio input</div><div class="bd">Master mix · stereo</div></div>
+      <div class="node" style="left:470px;top:194px"><div class="hd a">AAC</div><div class="bd">320 kb/s · 48 kHz</div></div>
+      <div class="node" style="left:20px;top:294px"><div class="hd a">Audio input 2</div><div class="bd">Track A3 (commentary)</div></div>
+      <div class="node" style="left:700px;top:110px;width:168px"><div class="hd d">MP4 <span class="chip err" title="Opus in MP4 is valid but poorly supported by some players">!</span></div><div class="bd">faststart · chapters</div></div>
+      <div class="node" style="left:900px;top:120px;width:120px"><div class="hd d">File</div><div class="bd">{host_path}</div></div>
+      <div class="palette" role="listbox" aria-label="Add node"><div style="border:1px solid var(--border);margin-bottom:4px">🔍 opus</div><div class="on">libopus — Opus (audio encoder)</div><div>opus — native, experimental ⚗</div></div>
+      <div class="minimap"><b></b><i style="left:12px;top:14px"></i><i style="left:40px;top:14px"></i><i style="left:70px;top:14px"></i><i style="left:100px;top:30px"></i><i style="left:12px;top:44px"></i><i style="left:70px;top:44px"></i></div>
+    </div>
+    <aside class="insp"><h4>Validation</h4><div class="chip err">MP4 · in2</div><p style="font-size:12px">Opus in MP4 is allowed by the spec but some editors and older players can't read it. <a href="#">Allow anyway</a> · <a href="#">Switch muxer to MKV</a></p><h4>Selected</h4><p>HEVC (NVENC) — see "Encoder inspector" tab.</p></aside>
+  </div>
+  <div class="status"><span>Zoom 100 % · Snap 8 px</span><span class="chip err">1 error</span><span>Unconnected input "Audio input 2" will be ignored (no empty track)</span></div>
+</div>
+</section>
+
+<!-- ENCODER -->
+<section id="enc" hidden>
+<p class="note">Side inspector, never a modal. Typed controls are generated from the encoder's AVOption table at runtime; anything not covered goes in Raw options. The live preview shows exactly what the engine will pass to FFmpeg.</p>
+<div class="win">
+  <div class="titlebar"><span class="brand">Reflekt Studio</span><span class="stab on">YouTube 1080p60 · NVENC</span><span class="spacer"></span><div class="seg"><button>Quick</button><button class="on">Advanced</button></div></div>
+  <div class="cols" style="grid-template-columns:1fr 440px">
+    <div class="work canvas" style="min-height:560px"><div class="node sel" style="left:40px;top:40px"><div class="hd v">HEVC (NVENC) <span>✓</span></div><div class="bd">p6 · VBR CQ19</div></div></div>
+    <aside class="insp">
+      <div style="display:flex;justify-content:space-between;align-items:center"><strong>hevc_nvenc</strong><span class="chip ok">GPU 0 · RTX 3080 Ti ✓</span></div>
+      <input class="ctl" style="width:100%;margin:8px 0" placeholder="Filter options…  (e.g. aq)">
+      <h4>Rate control</h4>
+      <div class="field"><label>Mode (rc)</label><select class="ctl"><option>VBR</option><option>CBR</option><option>Constant QP</option></select></div>
+      <div class="field"><label>CQ (cq)</label><div><div class="slider" style="--v:37%"></div><div class="stops"><span>0</span><span>19</span><span>51</span></div></div></div>
+      <div class="field"><label>Max rate</label><div class="ctl">40M</div></div>
+      <h4>Quality / speed</h4>
+      <div class="field"><label>Preset</label><select class="ctl"><option>p6 — slower, better</option></select></div>
+      <div class="field"><label>Spatial AQ</label><span class="toggle on"></span></div>
+      <div class="field"><label>Temporal AQ</label><span class="toggle on"></span></div>
+      <h4>Global</h4>
+      <div class="field"><label>GOP (g)</label><div class="ctl">120</div></div>
+      <div class="field"><label>B-frames (bf)</label><div class="ctl">3</div></div>
+      <div class="field"><label>Pixel format</label><select class="ctl"><option>p010le (10-bit)</option></select></div>
+      <h4>HDR side data</h4>
+      <div class="field"><label>Mastering display</label><div class="ctl" style="color:var(--text-2)">Off (SDR scene)</div></div>
+      <h4>Raw options</h4><div class="ctl" style="font-family:var(--mono)">b_ref_mode=middle</div>
+      <h4>Will send</h4>
+<pre>{
+  "encoder": "hevc_nvenc", "pix_fmt": "p010le",
+  "g": 120, "bf": 3, "maxrate": "40M", "bufsize": "80M",
+  "preset": "p6", "tune": "hq", "rc": "vbr", "cq": "19",
+  "spatial-aq": "1", "temporal-aq": "1",
+  "rc-lookahead": "32", "b_ref_mode": "middle"
+}</pre>
+      <p class="w" style="font-size:12px">⚠ Example warning style: "10-bit selected but h264_nvenc only supports 8-bit 4:2:0 on this GPU."</p>
+    </aside>
+  </div>
+</div>
+</section>
+
+<!-- TEST -->
+<section id="test" hidden>
+<p class="note">Runs the real engine against synthetic tracks. Log is colour-coded by phase, filterable by level, and shows the generated filter graph and measured fps.</p>
+<div class="win">
+  <div class="titlebar"><span class="brand">Scene Test</span><span class="stab on">YouTube 1080p60 · NVENC</span><span class="spacer"></span><span class="chip">Run ▶ (F5)</span></div>
+  <div class="cols" style="grid-template-columns:320px 1fr">
+    <aside class="insp" style="border-left:0;border-right:1px solid var(--border)">
+      <h4>Video</h4>
+      <div class="field"><label>Size</label><div class="ctl">1920 × 1080</div></div>
+      <div class="field"><label>Timebase / fps</label><div class="ctl">1/60000 · 60000/1001</div></div>
+      <div class="field"><label>PAR · field</label><div class="ctl">1:1 · progressive</div></div>
+      <div class="field"><label>Pixel format</label><div class="ctl">BGRA 32f (Premiere max depth)</div></div>
+      <div class="field"><label>Range / matrix</label><div class="ctl">tv · bt709 / bt709 / bt709</div></div>
+      <h4>Audio</h4>
+      <div class="field"><label>Layout</label><div class="ctl">5.1 (6-tone ident)</div></div>
+      <div class="field"><label>Rate / format</label><div class="ctl">48000 · fltp</div></div>
+      <h4>Run</h4>
+      <div class="field"><label>Frames</label><div class="ctl">600</div></div>
+      <div class="field"><label>Output</label><div class="seg"><button class="on">Null</button><button>File</button></div></div>
+    </aside>
+    <div class="work">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="chip ok">Done · 600 frames</span><span class="chip">Measured 412 fps</span><span class="chip warn">1 warning</span><span class="spacer"></span><span class="chip">Copy log</span><span class="chip">Open log folder</span></div>
+<div class="log" role="log"><div><span class="ph pi">PRE-INIT</span> scene "YouTube 1080p60 · NVENC" rev 4, schema v1</div><div><span class="ph in">INIT</span> FFmpeg 8.1 avcodec 62.x · LGPL · CUDA ctx on GPU 0</div><div><span class="ph po">PRE-OPEN</span> filtergraph: [in]format=gbrpf32le,zscale=m=709:r=tv,format=p010le[out]</div><div><span class="ph op">OPEN</span> hevc_nvenc p010le 1920x1080 60000/1001 rc=vbr cq=19</div><div><span class="ph op">OPEN</span> aac 48000 stereo 320k <span class="w">— downmix 5.1 → stereo (scene requests stereo)</span></div><div><span class="ph en">ENCODE</span> 300/600 · 409 fps</div><div><span class="ph en">ENCODE</span> 600/600 · 412 fps</div><div><span class="ph pi">PRE-CLOSE</span> flushing 3 delayed packets</div><div><span class="ph cl">CLOSE</span> null output · 0 errors</div></div>
+      <h4 style="font-size:12px;color:var(--text-2)">GENERATED FILTER GRAPH</h4>
+<pre>vin ─ format=gbrpf32le ─ zscale(709,tv) ─ format=p010le ─ hevc_nvenc
+ain ─ aresample=48000 ─ pan=stereo|… ─ aac</pre>
+      <p class="callout">The numbers in this mock are placeholders, not measurements.</p>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- LIBRARY -->
+<section id="lib" hidden>
+<p class="note">Built-in presets are read-only; "Use" copies into your scenes. Hovering ⓘ shows the reasoning. Hardware-dependent presets show availability for this machine.</p>
+<div class="win">
+  <div class="titlebar"><span class="brand">Preset library</span><span class="spacer"></span><input class="ctl" placeholder="Search presets…" aria-label="Search presets"></div>
+  <div class="cols two">
+    <aside class="side"><h4>Categories</h4><a class="on" href="#">All</a><a href="#">YouTube</a><a href="#">Streaming archive</a><a href="#">Social / vertical</a><a href="#">Small files</a><a href="#">Gameplay</a><a href="#">Masters / intermediate</a><a href="#">Audio only</a></aside>
+    <div class="work lib"><div class="grid2">
+      <div class="card"><h3>YouTube 1080p60 SDR</h3><p>HEVC 10-bit NVENC, CQ 19, AAC 320k, MP4 faststart.</p><span class="tag">NVENC ✓</span><span class="tag">ⓘ</span></div>
+      <div class="card"><h3>YouTube 4K60 HDR (PQ)</h3><p>HEVC Main10, BT.2020/PQ, mastering display + MaxCLL.</p><span class="tag">NVENC ✓</span><span class="tag">HDR</span></div>
+      <div class="card"><h3>YouTube 1440p60 AV1</h3><p>SVT-AV1 preset 6 (CPU). AV1 NVENC needs RTX 40.</p><span class="tag" style="color:var(--warn)">CPU</span></div>
+      <div class="card"><h3>Discord ≤ 10 MB</h3><p>2-pass target size, H.264 for compatibility, Opus/AAC.</p><span class="tag">Target size</span></div>
+      <div class="card"><h3>Shorts / TikTok 1080×1920</h3><p>Vertical crop/pad filter, 30/60 fps, AAC 256k.</p><span class="tag">Filters</span></div>
+      <div class="card"><h3>Gameplay archive (NVENC)</h3><p>HEVC CQ 16, long GOP, MKV with separate mic track.</p><span class="tag">Multi-audio</span></div>
+      <div class="card"><h3>ProRes 422 HQ master</h3><p>prores_ks profile 3, PCM 24-bit, MOV.</p><span class="tag">Intermediate</span></div>
+      <div class="card"><h3>FFV1 lossless archive</h3><p>FFV1 v3, slices 24, slice CRC, MKV, FLAC.</p><span class="tag">Lossless</span></div>
+      <div class="card"><h3>DNxHR HQX</h3><p>10-bit, MXF OP1a or MOV, PCM 24-bit.</p><span class="tag">Intermediate</span></div>
+      <div class="card"><h3>Audio master</h3><p>FLAC 24-bit / WAV PCM / ALAC; optional loudnorm −14 LUFS.</p><span class="tag">Audio</span></div>
+    </div></div>
+  </div>
+</div>
+</section>
+
+<!-- PREMIERE -->
+<section id="pr" hidden>
+<p class="note">Mock of what the SDK allows on Premiere's Export page / AME Export Settings. Premiere draws these controls itself — we provide params, a summary string and a button. No custom styling is possible here.</p>
+<div class="pr">
+  <div class="top"><span>Settings</span><b>Reflekt</b><span>Preset: Custom</span></div>
+  <div class="body">
+    <div class="lp">
+      <div class="row"><span>Format</span><span class="dd">Reflekt ▾</span></div>
+      <div class="row"><span>File name</span><span class="dd">My Sequence.mp4</span></div>
+      <div class="row"><span>Location</span><span class="dd">D:\Exports</span></div>
+      <div class="sec">Reflekt</div>
+      <div class="row"><span>Scene</span><span class="dd">YouTube 1080p60 · NVENC ▾</span></div>
+      <div class="row"><span>Summary</span><span style="color:#bbb">HEVC NVENC · CQ 19 · 10-bit · AAC 320k · MP4</span></div>
+      <div class="row"><span></span><span><span class="btn hl">Open in Reflekt Studio…</span> <span class="btn">Refresh scenes</span></span></div>
+      <div class="sec">Video</div>
+      <div class="row"><span>Frame size</span><span class="dd">Match source ▾ 1920 × 1080</span></div>
+      <div class="row"><span>Frame rate</span><span class="dd">59.94 ▾</span></div>
+      <div class="row"><span>Field order</span><span class="dd">Progressive ▾</span></div>
+      <div class="row"><span>Aspect</span><span class="dd">Square pixels (1.0) ▾</span></div>
+      <div class="row"><span>Render at max depth</span><span>☑</span></div>
+      <div class="sec">Audio</div>
+      <div class="row"><span>Sample rate</span><span class="dd">48000 Hz ▾</span></div>
+      <div class="row"><span>Channels</span><span class="dd">Stereo ▾</span></div>
+      <div class="sec">Summary (native)</div>
+      <div style="color:#aaa">Reflekt · HEVC NVENC CQ19 · 1920×1080 · 59.94p · 48 kHz stereo · chapters from 4 markers</div>
+    </div>
+    <div class="prev">Premiere preview area</div>
+  </div>
+</div>
+<p class="callout">File extension follows the scene's muxer (exSelQueryExportFileExtension). If the queued snapshot differs from the current scene, the summary line reads "Scene changed since queued — Refresh".</p>
+</section>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('[role=tab]')];
+tabs.forEach(b=>b.addEventListener('click',()=>{tabs.forEach(t=>t.setAttribute('aria-selected',t===b));document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==b.dataset.t);try{localStorage.setItem('rk-tab',b.dataset.t)}catch(e){}}));
+document.querySelectorAll('[data-th]').forEach(b=>b.addEventListener('click',()=>{const v=b.dataset.th;if(v)document.documentElement.dataset.theme=v;else delete document.documentElement.dataset.theme;document.querySelectorAll('[data-th]').forEach(x=>x.classList.toggle('on',x===b))}));
+try{const t=localStorage.getItem('rk-tab');const b=tabs.find(x=>x.dataset.t===t);if(b)b.click()}catch(e){}
+</script>
+</body>
+</html>

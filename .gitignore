@@ -1,0 +1,9 @@
+# Not redistributable / downloaded dependencies
+third_party/premiere-sdk-26.0/
+third_party/ffmpeg/
+third_party/qt/
+third_party/_downloads/
+build/
+out/
+*.user
+.vs/

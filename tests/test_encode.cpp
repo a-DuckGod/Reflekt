@@ -1,0 +1,319 @@
+// End-to-end: synthetic host frames -> C ABI -> real FFmpeg encode -> ffprobe.
+#include "helpers.h"
+
+#include <doctest/doctest.h>
+
+#include <windows.h>
+
+#include <filesystem>
+
+using namespace th;
+namespace fs = std::filesystem;
+
+namespace {
+const json& stream(const json& probe, size_t i) {
+    static const json empty = json::object();
+    if (!probe.contains("streams") || probe["streams"].size() <= i) return empty;
+    return probe["streams"][i];
+}
+long long frames_of(const json& st) {
+    return st.contains("nb_read_frames") ? std::stoll(st["nb_read_frames"].get<std::string>()) : -1;
+}
+bool exists(const std::string& p) { return fs::exists(fs::path(std::u8string(p.begin(), p.end()))); }
+}  // namespace
+
+TEST_CASE("libx264 + AAC in MP4: frame count, format, colour tags, audio") {
+    auto out = out_path("x264.mp4");
+    auto r = encode(simple_scene("libx264", {{"options", {{"preset", "ultrafast"}, {"crf", "23"}}}}, "mp4", "aac"), out);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    auto p = ffprobe(out);
+    auto& v = stream(p, 0);
+    CHECK(v["codec_name"] == "h264");
+    CHECK(v["pix_fmt"] == "yuv420p");
+    CHECK(v["width"] == 320);
+    CHECK(frames_of(v) == 30);
+    CHECK(v["color_space"] == "bt709");
+    CHECK(v["color_range"] == "tv");
+    CHECK(v["color_primaries"] == "bt709");
+    auto& a = stream(p, 1);
+    CHECK(a["codec_name"] == "aac");
+    CHECK(a["sample_rate"] == "48000");
+    CHECK(a["channel_layout"] == "stereo");
+}
+
+TEST_CASE("same scene + same frames => identical encoded packets (host parity basis)") {
+    // Matroska stamps random UIDs into every file, so compare the packets, not the file.
+    auto s = simple_scene("libx264", {{"options", {{"preset", "veryfast"}}}, {"global", {{"threads", 1}}}}, "matroska", "flac");
+    auto a = out_path("det-a.mkv"), b = out_path("det-b.mkv");
+    REQUIRE(encode(s, a).finish == RK_OK);
+    REQUIRE(encode(s, b).finish == RK_OK);
+    auto ha = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + a + "\" -map 0 -c copy -f framemd5 -");
+    auto hb = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + b + "\" -map 0 -c copy -f framemd5 -");
+    CHECK(ha.size() > 100);
+    CHECK(ha == hb);
+    // With +bitexact the whole file is reproducible too.
+    s["nodes"][2]["data"]["options"] = {{"fflags", "+bitexact"}};
+    REQUIRE(encode(s, a).finish == RK_OK);
+    REQUIRE(encode(s, b).finish == RK_OK);
+    CHECK(md5_file(a) == md5_file(b));
+}
+
+TEST_CASE("ProRes 422 HQ + PCM 24-bit in MOV") {
+    auto out = out_path("prores.mov");
+    auto r = encode(simple_scene("prores_ks", {{"options", {{"profile", "3"}}}, {"pixelFormat", "yuv422p10le"}}, "mov", "pcm_s24le"), out);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    auto p = ffprobe(out);
+    CHECK(stream(p, 0)["codec_name"] == "prores");
+    CHECK(stream(p, 0)["profile"] == "HQ");
+    CHECK(stream(p, 0)["pix_fmt"] == "yuv422p10le");
+    CHECK(stream(p, 1)["codec_name"] == "pcm_s24le");
+}
+
+TEST_CASE("FFV1 is lossless: decoded frames match the synthetic input exactly") {
+    auto out = out_path("ffv1.mkv");
+    EncodeOpts o;
+    o.pix = RK_PIX_YUV420P8;
+    o.audio_layout = "";
+    o.frames = 10;
+    auto r = encode(simple_scene("ffv1", {{"global", {{"slices", 4}}}, {"options", {{"level", "3"}, {"slicecrc", "1"}}}}, "matroska"), out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    // Encode the same input losslessly to raw and compare decoded hashes.
+    auto raw = out_path("ffv1-ref.nut");
+    auto r2 = encode(simple_scene("rawvideo", {{"pixelFormat", "yuv420p"}}, "nut"), raw, o);
+    REQUIRE_MESSAGE(r2.finish == RK_OK, r2.error);
+    auto h1 = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + out + "\" -f md5 -");
+    auto h2 = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + raw + "\" -f md5 -");
+    CHECK(h1.starts_with("MD5="));
+    CHECK(h1 == h2);
+}
+
+TEST_CASE("three host audio tracks -> three audio streams; unconnected & missing tracks add nothing") {
+    auto j = scene("multi-audio");
+    node(j, "vin", "input.video", json::object());
+    node(j, "venc", "encoder", {{"encoder", "libx264"}, {"media", "video"}, {"options", {{"preset", "ultrafast"}}}});
+    node(j, "mux", "muxer", {{"format", "matroska"}});
+    node(j, "out", "output.file", json::object());
+    link(j, "vin", "venc");
+    link(j, "venc", "mux", "in0");
+    link(j, "mux", "out");
+    const char* langs[] = {"eng", "tur", "deu"};
+    for (int t = 0; t < 3; ++t) {
+        std::string in = "a" + std::to_string(t), enc = "e" + std::to_string(t);
+        node(j, in, "input.audio", {{"tracks", json::array({t})}, {"language", langs[t]}});
+        node(j, enc, "encoder", {{"encoder", "aac"}, {"media", "audio"}});
+        link(j, in, enc);
+        link(j, enc, "mux", "in" + std::to_string(t + 1));
+    }
+    // Track 7 is not provided by the host (e.g. disabled in Premiere): no stream.
+    node(j, "a7", "input.audio", {{"tracks", json::array({7})}});
+    node(j, "e7", "encoder", {{"encoder", "aac"}, {"media", "audio"}});
+    link(j, "a7", "e7");
+    link(j, "e7", "mux", "in9");
+    // Not connected at all: ignored.
+    node(j, "spare", "input.audio", {{"tracks", "mix"}});
+
+    EncodeOpts o;
+    o.audio_tracks = 3;
+    auto out = out_path("multi.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    auto p = ffprobe(out);
+    REQUIRE(p["streams"].size() == 4);
+    for (int t = 0; t < 3; ++t) CHECK(stream(p, t + 1)["tags"]["language"] == langs[t]);
+}
+
+TEST_CASE("5.1 audio, and the 5.1 / 5.1(side) relabel on the input node") {
+    EncodeOpts o;
+    o.audio_layout = "5.1";
+    auto out = out_path("51.mp4");
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "mp4", "aac");
+    REQUIRE(encode(j, out, o).finish == RK_OK);
+    CHECK(stream(ffprobe(out), 1)["channel_layout"] == "5.1");
+
+    auto out2 = out_path("51side.mkv");
+    auto j2 = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "flac");
+    for (auto& n : j2["nodes"]) if (n["id"] == "ain") n["data"]["layout51"] = "5.1(side)";
+    auto r = encode(j2, out2, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(stream(ffprobe(out2), 1)["channel_layout"] == "5.1(side)");
+}
+
+TEST_CASE("chapters from host markers") {
+    EncodeOpts o;
+    o.chapters = 3;
+    auto out = out_path("chapters.mkv");
+    REQUIRE(encode(simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska"), out, o).finish == RK_OK);
+    auto p = ffprobe(out);
+    REQUIRE(p["chapters"].size() == 3);
+    CHECK(p["chapters"][1]["tags"]["title"] == "Ch2");
+}
+
+TEST_CASE("one encode, two files (fan-out to two muxers)") {
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    node(j, "mux2", "muxer", {{"format", "mp4"}});
+    node(j, "out2", "output.file", {{"filename", "{host_dir}/{host_name}-copy.mp4"}});
+    link(j, "venc", "mux2", "in0");
+    link(j, "mux2", "out2");
+    auto out = out_path("fan.mkv");
+    auto r = encode(j, out, {});
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(frames_of(stream(ffprobe(out), 0)) == 30);
+    CHECK(frames_of(stream(ffprobe(out_path("fan-copy.mp4")), 0)) == 30);
+}
+
+TEST_CASE("two outputs resolving to the same file are refused") {
+    auto j = simple_scene("libx264", json::object(), "matroska");
+    node(j, "out2", "output.file", json::object());
+    link(j, "mux", "out2");
+    auto r = encode(j, out_path("dup.mkv"), {});
+    CHECK(r.begin != RK_OK);
+    CHECK(r.error.find("same file") != std::string::npos);
+}
+
+TEST_CASE("HDR10: PQ/BT.2020 tags, mastering display and MaxCLL reach the file") {
+    auto j = simple_scene("libx265", {{"pixelFormat", "yuv420p10le"}, {"options", {{"preset", "ultrafast"}}},
+                                      {"sideData", {{"masteringDisplay", {{"r", {0.708, 0.292}}, {"g", {0.170, 0.797}}, {"b", {0.131, 0.046}},
+                                                                          {"whitePoint", {0.3127, 0.3290}}, {"minLuminance", 0.0001}, {"maxLuminance", 1000}}},
+                                                    {"contentLight", {{"maxCLL", 1000}, {"maxFALL", 400}}}}}},
+                          "matroska");
+    j["nodes"][0]["data"] = {{"colorSpace", "bt2020nc"}, {"colorPrimaries", "bt2020"}, {"colorTransfer", "smpte2084"}, {"colorRange", "tv"}};
+    EncodeOpts o;
+    o.pix = RK_PIX_P010;
+    o.audio_layout = "";
+    auto out = out_path("hdr10.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    auto probe = ffprobe(out);
+    auto& v = stream(probe, 0);
+    CHECK(v["color_transfer"] == "smpte2084");
+    CHECK(v["color_primaries"] == "bt2020");
+    CHECK(v["color_space"] == "bt2020nc");
+    CHECK(v["pix_fmt"] == "yuv420p10le");
+    bool md = false, cll = false;
+    if (v.contains("side_data_list"))
+        for (auto& sd : v["side_data_list"]) {
+            md |= sd["side_data_type"] == "Mastering display metadata";
+            if (sd["side_data_type"] == "Content light level metadata") cll = sd["max_content"] == 1000 && sd["max_average"] == 400;
+        }
+    CHECK(md);
+    CHECK(cll);
+}
+
+TEST_CASE("float and 16-bit host frames convert correctly") {
+    for (auto pix : {RK_PIX_BGRA16, RK_PIX_BGRA32F, RK_PIX_VUYA8, RK_PIX_YUV420P10}) {
+        CAPTURE((int)pix);
+        EncodeOpts o;
+        o.pix = pix;
+        o.audio_layout = "";
+        o.frames = 5;
+        auto out = out_path("pix-" + std::to_string((int)pix) + ".mkv");
+        auto r = encode(simple_scene("ffv1", {{"pixelFormat", "yuv444p16le"}}, "matroska"), out, o);
+        REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+        CHECK(frames_of(stream(ffprobe(out), 0)) == 5);
+    }
+}
+
+TEST_CASE("interlaced TFF reaches the encoder") {
+    EncodeOpts o;
+    o.field = RK_FIELD_TFF;
+    o.width = 720;
+    o.height = 576;
+    o.fps_num = 25;
+    auto out = out_path("interlaced.ts");
+    auto r = encode(simple_scene("mpeg2video", {{"global", {{"bitrate", "8M"}}}}, "mpegts", "mp2"), out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(stream(ffprobe(out), 0)["field_order"] == "tt");
+}
+
+TEST_CASE("filters run: scale + hqdn3d") {
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    node(j, "scale", "filter", {{"filter", "scale"}, {"media", "video"}, {"options", {{"w", "160"}, {"h", "90"}}}});
+    node(j, "dn", "filter", {{"filter", "hqdn3d"}, {"media", "video"}, {"raw", "4:3:6:4.5"}});
+    j["links"][0]["to"]["node"] = "scale";
+    link(j, "scale", "dn");
+    link(j, "dn", "venc");
+    auto out = out_path("filters.mkv");
+    auto r = encode(j, out, {});
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(r.filtergraph.find("scale=w=160:h=90,hqdn3d=4:3:6:4.5") != std::string::npos);
+    CHECK(stream(ffprobe(out), 0)["width"] == 160);
+}
+
+TEST_CASE("animated GIF") {
+    EncodeOpts o;
+    o.audio_layout = "";
+    o.frames = 10;
+    auto out = out_path("anim.gif");
+    auto r = encode(simple_scene("gif", json::object(), "gif"), out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(stream(ffprobe(out), 0)["codec_name"] == "gif");
+}
+
+TEST_CASE("cancel stops quickly and removes the partial file") {
+    EncodeOpts o;
+    o.frames = 300;
+    o.cancel_after = 10;
+    auto out = out_path("cancelled.mkv");
+    auto r = encode(simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "aac"), out, o);
+    CHECK(r.finish == RK_E_CANCELLED);
+    CHECK_FALSE(exists(out));
+}
+
+TEST_CASE("an encoder error fails the export and removes the partial file") {
+    // libx264 refuses an unknown preset at open time.
+    auto out = out_path("bad.mkv");
+    auto r = encode(simple_scene("libx264", {{"options", {{"preset", "no-such-preset"}}}}, "matroska"), out, {});
+    CHECK(r.begin != RK_OK);
+    CHECK(r.error.find("libx264") != std::string::npos);
+    CHECK_FALSE(exists(out));
+}
+
+TEST_CASE("Scene Test mode: encode to null output") {
+    EncodeOpts o;
+    o.flags = RK_EXPORT_NULL_OUTPUT;
+    auto out = out_path("never-written.mp4");
+    auto r = encode(simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "mp4", "aac"), out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(r.frames == 30);
+    CHECK_FALSE(exists(out));
+}
+
+TEST_CASE("NVENC HEVC 10-bit (skipped when no usable NVIDIA GPU)") {
+    if (!usable_encoder("hevc_nvenc")) {
+        MESSAGE("hevc_nvenc not usable here; skipped");
+        return;
+    }
+    EncodeOpts o;
+    o.width = 1280;
+    o.height = 720;
+    o.frames = 60;
+    auto out = out_path("nvenc.mp4");
+    auto r = encode(simple_scene("hevc_nvenc", {{"pixelFormat", "p010le"}, {"options", {{"preset", "p5"}, {"rc", "vbr"}, {"cq", "21"}}}}, "mp4", "aac"), out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    auto probe = ffprobe(out);
+    auto& v = stream(probe, 0);
+    CHECK(v["codec_name"] == "hevc");
+    CHECK(v["profile"] == "Main 10");
+    CHECK(frames_of(v) == 60);
+}
+
+TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PATH") {
+    std::string dir = json::parse(rk_context_system_info_json(ctx()))["ffmpeg"]["dir"];
+    CHECK(dir.find("ffmpeg") != std::string::npos);
+    wchar_t path[MAX_PATH];
+    for (const wchar_t* m : {L"rkcodec-62.dll", L"rkutil-60.dll", L"rkformat-62.dll"}) {
+        HMODULE h = GetModuleHandleW(m);
+        REQUIRE(h);
+        GetModuleFileNameW(h, path, MAX_PATH);
+        std::wstring p = path;
+        CHECK_MESSAGE(p.find(L"Program Files") == std::wstring::npos, "loaded a foreign FFmpeg");
+    }
+}
+
+TEST_CASE("bad host settings give a readable reason (not an empty error)") {
+    EncodeOpts o;
+    o.sample_rate = 0;  // what the M2 sample-rate bug produced
+    auto r = encode(simple_scene("libx264", json::object(), "matroska", "aac"), out_path("bad-rate.mkv"), o);
+    CHECK(r.begin == RK_E_INVALID_ARG);
+    CHECK(r.error.find("audio settings") != std::string::npos);
+}

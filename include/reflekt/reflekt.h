@@ -1,0 +1,221 @@
+/*
+ * reflekt.h — stable C ABI of reflekt_core (DRAFT, M0).
+ *
+ * Rules that keep this ABI stable across hosts and compilers:
+ *  - Only opaque handles, fixed-width integers, doubles and UTF-8 strings cross the boundary.
+ *  - Every struct starts with `uint32_t struct_size`; the core reads only the fields that fit,
+ *    so new fields can be appended without breaking old hosts.
+ *  - No exceptions, no C++ types, no ownership transfer of host memory: frames are copied or
+ *    referenced only for the duration of the call unless RK_FRAME_KEEP_REFERENCE is set.
+ *  - Strings returned by the core are owned by the core and valid until the next call on the
+ *    same handle (or until rk_*_destroy), unless stated otherwise.
+ */
+#ifndef REFLEKT_H
+#define REFLEKT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(REFLEKT_CORE_STATIC)
+#  define RK_API
+#  define RK_CALL
+#elif defined(_WIN32)
+#  if defined(REFLEKT_CORE_BUILD)
+#    define RK_API __declspec(dllexport)
+#  else
+#    define RK_API __declspec(dllimport)
+#  endif
+#  define RK_CALL __cdecl
+#else
+#  define RK_API __attribute__((visibility("default")))
+#  define RK_CALL
+#endif
+
+#define RK_ABI_VERSION 1u
+
+/* ---------- results ---------- */
+typedef enum rk_result {
+    RK_OK = 0,
+    RK_E_INVALID_ARG = -1,
+    RK_E_SCENE_INVALID = -2,     /* validation errors; see rk_export_last_error */
+    RK_E_FFMPEG_MISSING = -3,    /* FFmpeg DLLs not found or wrong major version */
+    RK_E_ENCODER_UNAVAILABLE = -4,
+    RK_E_IO = -5,
+    RK_E_CANCELLED = -6,
+    RK_E_OUT_OF_MEMORY = -7,
+    RK_E_INTERNAL = -100
+} rk_result;
+
+/* ---------- opaque handles ---------- */
+typedef struct rk_context rk_context; /* one per process/host; owns FFmpeg load, probe cache, logger */
+typedef struct rk_scene   rk_scene;   /* parsed + migrated + validated scene */
+typedef struct rk_export  rk_export;  /* one running export */
+typedef struct rk_stream_info rk_stream_info;
+typedef struct rk_audio_info  rk_audio_info;
+
+/* ---------- logging ---------- */
+typedef enum rk_log_level { RK_LOG_ERROR = 0, RK_LOG_WARN, RK_LOG_INFO, RK_LOG_DEBUG, RK_LOG_TRACE } rk_log_level;
+typedef enum rk_phase {
+    RK_PHASE_PRE_INIT = 0, RK_PHASE_INIT, RK_PHASE_PRE_OPEN, RK_PHASE_OPEN,
+    RK_PHASE_ENCODE, RK_PHASE_PRE_CLOSE, RK_PHASE_CLOSE
+} rk_phase;
+typedef void (RK_CALL *rk_log_fn)(void* user, rk_log_level level, rk_phase phase, const char* utf8_message);
+
+/* ---------- context ---------- */
+typedef struct rk_context_desc {
+    uint32_t struct_size;
+    uint32_t abi_version;           /* = RK_ABI_VERSION */
+    const char* host_name;          /* "Premiere Pro 26.3.2", "Reflekt Transcode", ... */
+    const char* ffmpeg_dir;         /* NULL = bundled; else user-chosen folder (GPL build) */
+    const char* store_dir;          /* NULL = %LOCALAPPDATA%\Reflekt */
+    rk_log_fn log_fn;               /* optional */
+    void* log_user;
+    rk_log_level log_level;         /* messages above this level are dropped (default INFO) */
+    int32_t log_to_file;            /* 1 = write <store>/logs/<host>-<timestamp>.log */
+    int32_t log_retention_days;     /* delete our own log files older than this; 0 = keep */
+} rk_context_desc;
+
+RK_API rk_result   RK_CALL rk_context_create(const rk_context_desc* desc, rk_context** out);
+RK_API void        RK_CALL rk_context_destroy(rk_context* ctx);
+/* JSON: FFmpeg versions + licence + configuration, OS, GPUs, driver. */
+RK_API const char* RK_CALL rk_context_system_info_json(rk_context* ctx);
+/* JSON: encoders/filters/muxers with AVOption tables and live HW probe results
+   (e.g. {"av1_nvenc": {"compiled": true, "usable": false, "reason": "..."}}). */
+RK_API const char* RK_CALL rk_context_capabilities_json(rk_context* ctx, int force_reprobe);
+
+/* ---------- preset store ---------- */
+/* JSON array of {"id","name","revision","modifiedAt","path"} for every scene in the store. */
+RK_API const char* RK_CALL rk_store_list_json(rk_context* ctx);
+/* Atomically writes a scene. expected_revision > 0 enables optimistic concurrency: the save fails
+   with RK_E_IO if the stored revision differs. The saved revision is returned in *out_revision. */
+RK_API rk_result   RK_CALL rk_store_save_scene_json(rk_context* ctx, const char* utf8_json,
+                                                    int64_t expected_revision, int64_t* out_revision);
+RK_API const char* RK_CALL rk_store_dir(rk_context* ctx);
+RK_API const char* RK_CALL rk_context_last_error(rk_context* ctx);
+/* Lets host plug-ins write into the same log (file + callback) as the core. */
+RK_API void        RK_CALL rk_context_log(rk_context* ctx, rk_log_level level, const char* utf8_message);
+
+/* ---------- scenes ---------- */
+/* On RK_E_SCENE_INVALID (unparseable / structurally broken) the reason is in rk_context_last_error. */
+RK_API rk_result   RK_CALL rk_scene_load_json(rk_context* ctx, const char* utf8_json, rk_scene** out);
+RK_API rk_result   RK_CALL rk_scene_load_from_store(rk_context* ctx, const char* scene_id, rk_scene** out);
+RK_API void        RK_CALL rk_scene_destroy(rk_scene* scene);
+/* Migrated JSON at current schemaVersion. */
+RK_API const char* RK_CALL rk_scene_to_json(rk_scene* scene);
+/* Validation findings: [{"severity":"error|warning|info","nodeId":"...","code":"...","message":"...","overridable":true}] */
+RK_API const char* RK_CALL rk_scene_validate_json(rk_scene* scene, const rk_stream_info* host_video,
+                                                  const rk_audio_info* host_audio);
+/* One-line human summary for the host UI, e.g. "HEVC NVENC · CQ 19 · MP4 · 10-bit · AAC 320k". */
+RK_API const char* RK_CALL rk_scene_summary(rk_scene* scene);
+/* File extension (without dot) the primary file output will use, e.g. "mp4". */
+RK_API const char* RK_CALL rk_scene_primary_extension(rk_scene* scene);
+/* What the scene needs from the host, so every host renders the same way:
+   {"video":{"used":true,"hdr":"none|pq|hlg","deepColor":false,"alpha":false},
+    "audio":{"used":true,"tracks":[-1]}, "extension":"mp4"}
+   deepColor = some active video encoder writes more than 8 bits (render in 32-bit float). */
+RK_API const char* RK_CALL rk_scene_host_hints_json(rk_scene* scene);
+
+/* ---------- media description ---------- */
+typedef enum rk_pixel_format {
+    RK_PIX_BGRA8 = 0,          /* 8-bit BGRA, top-down */
+    RK_PIX_BGRA16,             /* 16-bit BGRA (Premiere 0..32768 scale handled by core) */
+    RK_PIX_BGRA32F,
+    RK_PIX_VUYA8,              /* Premiere VUYA 4:4:4:4 */
+    RK_PIX_VUYA32F,            /* not supported yet: rk_export_begin returns RK_E_INVALID_ARG */
+    RK_PIX_YUV420P8,           /* planar 4:2:0 */
+    RK_PIX_YUV420P10,
+    RK_PIX_P010
+} rk_pixel_format;
+
+typedef enum rk_field_order { RK_FIELD_PROGRESSIVE = 0, RK_FIELD_TFF, RK_FIELD_BFF } rk_field_order;
+
+struct rk_stream_info {
+    uint32_t struct_size;
+    int32_t width, height;
+    int32_t par_num, par_den;
+    int32_t fps_num, fps_den;
+    int32_t timebase_num, timebase_den;
+    rk_field_order field_order;
+    rk_pixel_format pixel_format;
+    /* FFmpeg enum values (AVColorRange, AVColorSpace, AVColorPrimaries, AVColorTransferCharacteristic);
+       0 = unspecified -> scene/defaults decide. */
+    int32_t color_range, color_space, color_primaries, color_transfer;
+    int32_t has_alpha;
+    int64_t total_frames;      /* -1 if unknown (streaming) */
+};
+
+struct rk_audio_info {
+    uint32_t struct_size;
+    int32_t sample_rate;
+    int32_t channels;
+    const char* channel_layout; /* FFmpeg layout string: "stereo", "5.1", "5.1(side)" */
+    int32_t planar_float;       /* 1 = float planar (Premiere native) */
+    int32_t track_index;        /* host track feeding this stream; -1 = master mix */
+};
+
+typedef struct rk_chapter {
+    uint32_t struct_size;
+    int64_t start_us, end_us;
+    const char* title;          /* UTF-8 */
+} rk_chapter;
+
+/* ---------- export ---------- */
+typedef struct rk_export_desc {
+    uint32_t struct_size;
+    rk_scene* scene;
+    const char* host_output_path;     /* Premiere's chosen path; resolves {host_path} */
+    const rk_stream_info* video;      /* NULL = no video */
+    const rk_audio_info* audio;       /* array of audio inputs */
+    uint32_t audio_count;
+    const rk_chapter* chapters;
+    uint32_t chapter_count;
+    uint32_t flags;                   /* RK_EXPORT_* */
+} rk_export_desc;
+
+#define RK_EXPORT_NULL_OUTPUT   0x1u  /* Scene Test: encode but discard */
+#define RK_FRAME_KEEP_REFERENCE 0x1u  /* host guarantees buffer lifetime until release callback */
+
+typedef struct rk_video_frame {
+    uint32_t struct_size;
+    int64_t pts;                      /* in rk_stream_info.timebase */
+    const uint8_t* planes[4];
+    int32_t strides[4];               /* bytes; negative = bottom-up */
+    uint32_t flags;
+    void (RK_CALL *release)(void* user, const struct rk_video_frame* frame); /* with KEEP_REFERENCE */
+    void* release_user;
+} rk_video_frame;
+
+typedef struct rk_progress {
+    uint32_t struct_size;
+    int64_t frames_encoded;
+    double encode_fps;
+    int64_t bytes_written;
+    rk_phase phase;
+} rk_progress;
+
+/* On failure *out may still receive a handle so the host can read rk_export_last_error;
+   always call rk_export_destroy on a non-NULL handle. */
+RK_API rk_result   RK_CALL rk_export_begin(rk_context* ctx, const rk_export_desc* desc, rk_export** out);
+/* Blocks only when the internal bounded queue is full (back-pressure). Thread-safe per input. */
+RK_API rk_result   RK_CALL rk_export_push_video(rk_export* ex, const rk_video_frame* frame);
+/* `planes` = channel pointers for planar float, or one interleaved pointer. */
+RK_API rk_result   RK_CALL rk_export_push_audio(rk_export* ex, uint32_t audio_index, const float* const* planes,
+                                                int32_t sample_count);
+/* Flush encoders, write trailers, run post-processing. */
+RK_API rk_result   RK_CALL rk_export_finish(rk_export* ex);
+/* Safe from any thread; returns immediately. Subsequent pushes return RK_E_CANCELLED. */
+RK_API void        RK_CALL rk_export_cancel(rk_export* ex);
+RK_API void        RK_CALL rk_export_get_progress(rk_export* ex, rk_progress* out);
+RK_API const char* RK_CALL rk_export_last_error(rk_export* ex);
+RK_API const char* RK_CALL rk_export_filtergraph_description(rk_export* ex);
+/* Deletes partial outputs if the export did not finish successfully. */
+RK_API void        RK_CALL rk_export_destroy(rk_export* ex);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* REFLEKT_H */

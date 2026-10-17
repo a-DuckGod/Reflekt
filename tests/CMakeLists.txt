@@ -1,0 +1,28 @@
+add_executable(reflekt-tests
+  test_main.cpp
+  test_scene.cpp
+  test_tokens_store.cpp
+  test_validate.cpp
+  test_encode.cpp
+  helpers.cpp
+  ${CMAKE_SOURCE_DIR}/cli/synth.cpp
+)
+target_link_libraries(reflekt-tests PRIVATE reflekt_core_static)
+reflekt_link_ffmpeg(reflekt-tests)
+target_include_directories(reflekt-tests PRIVATE ${CMAKE_SOURCE_DIR}/cli ${CMAKE_SOURCE_DIR}/third_party)
+target_compile_definitions(reflekt-tests PRIVATE
+  REFLEKT_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  REFLEKT_FFPROBE="${REFLEKT_FFMPEG_DIR}/bin/ffprobe.exe"
+  REFLEKT_FFMPEG_EXE="${REFLEKT_FFMPEG_DIR}/bin/ffmpeg.exe"
+  REFLEKT_TEST_OUT="${CMAKE_BINARY_DIR}/test-out")
+# The tests load FFmpeg from <bin>/ffmpeg, which reflekt_core's post-build step stages.
+add_dependencies(reflekt-tests reflekt_core)
+add_test(NAME reflekt-tests COMMAND reflekt-tests)
+
+# Loads a foreign FFmpeg 8 first, then reflekt_core (the M2 DLL-clash scenario).
+add_executable(reflekt-clash-test clash_test.cpp)
+target_include_directories(reflekt-clash-test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+add_dependencies(reflekt-clash-test reflekt_core)
+set(REFLEKT_FOREIGN_FFMPEG "C:/Program Files/FFmpeg 8" CACHE PATH "Another FFmpeg 8 shared build for the clash test")
+add_test(NAME reflekt-clash-test COMMAND reflekt-clash-test "$<TARGET_FILE_DIR:reflekt_core>" "${REFLEKT_FOREIGN_FFMPEG}")
+set_tests_properties(reflekt-clash-test PROPERTIES SKIP_RETURN_CODE 77)

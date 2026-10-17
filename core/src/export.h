@@ -1,0 +1,139 @@
+// Graph executor: one worker thread per encoder chain (filters + encoder), a
+// bounded queue in front of each (back-pressure), and a mutex per output so
+// several chains can interleave packets into the same file.
+#pragma once
+
+#include "context.h"
+#include "util.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <thread>
+
+extern "C" {
+#include <libavutil/channel_layout.h>
+}
+
+namespace rk {
+
+template <class T>
+class BoundedQueue {
+public:
+    explicit BoundedQueue(size_t cap) : cap_(cap) {}
+    // false if the queue was closed (cancel / error) before the item fit.
+    bool push(T&& v) {
+        std::unique_lock lk(m_);
+        not_full_.wait(lk, [&] { return q_.size() < cap_ || closed_; });
+        if (closed_) return false;
+        q_.push_back(std::move(v));
+        not_empty_.notify_one();
+        return true;
+    }
+    // false once closed and drained.
+    bool pop(T& out) {
+        std::unique_lock lk(m_);
+        not_empty_.wait(lk, [&] { return !q_.empty() || closed_; });
+        if (q_.empty()) return false;
+        out = std::move(q_.front());
+        q_.pop_front();
+        not_full_.notify_one();
+        return true;
+    }
+    void close() {
+        std::lock_guard lk(m_);
+        closed_ = true;
+        not_full_.notify_all();
+        not_empty_.notify_all();
+    }
+
+private:
+    std::mutex m_;
+    std::condition_variable not_full_, not_empty_;
+    std::deque<T> q_;
+    size_t cap_;
+    bool closed_ = false;
+};
+
+struct MuxTarget {
+    const Node* muxer = nullptr;
+    const Node* output = nullptr;
+    std::string url;  // file path or network URL (UTF-8)
+    bool is_file = true;
+    bool fail_on_error = true;
+    AVFormatContext* oc = nullptr;
+    std::mutex mu;
+    bool header_written = false;
+    bool dead = false;  // a non-fatal network output that failed
+    bool created_file = false;
+};
+
+struct ChainRt {
+    explicit ChainRt(bool is_video) : video(is_video), queue(is_video ? 8 : 32) {}
+    ~ChainRt() { av_channel_layout_uninit(&src_layout); }
+    const Chain* chain = nullptr;
+    bool video = true;
+    // Frame properties must match what the buffer source was configured with.
+    AVColorSpace src_space = AVCOL_SPC_UNSPECIFIED;
+    AVColorRange src_range = AVCOL_RANGE_UNSPECIFIED;
+    AVChannelLayout src_layout{};  // may differ from the host's by a 5.1 relabel
+    int host_audio = -1;  // index into rk_export::audio_in for audio chains
+    GraphPtr graph;
+    AVFilterContext* src = nullptr;
+    AVFilterContext* sink = nullptr;
+    CodecCtxPtr enc;
+    std::vector<std::pair<MuxTarget*, int>> outs;  // (target, stream index)
+    BoundedQueue<FramePtr> queue;
+    std::thread worker;
+    std::atomic<int64_t> frames_out{0};
+    std::string graph_desc;
+};
+
+struct AudioIn {
+    rk_audio_info info{};
+    AVChannelLayout layout{};
+    std::string layout_str;
+    int64_t next_pts = 0;
+};
+
+}  // namespace rk
+
+struct rk_export {
+    rk_context* ctx = nullptr;
+    rk::Scene scene;
+    rk::ResolvedGraph graph;
+    std::string host_path;
+    bool has_video = false;
+    rk_stream_info video{};
+    std::vector<rk::AudioIn> audio_in;
+    std::vector<rk_chapter> chapters;
+    std::vector<std::string> chapter_titles;
+    uint32_t flags = 0;
+
+    std::vector<std::unique_ptr<rk::ChainRt>> chains;
+    std::vector<std::unique_ptr<rk::MuxTarget>> targets;
+
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> failed{false};
+    std::atomic<bool> started{false};
+    bool finished = false;
+    bool success = false;
+    std::mutex err_mu;
+    std::string error;
+    std::string error_out, graph_out;
+    std::chrono::steady_clock::time_point t_start;
+    double final_fps = 0;
+
+    void fail(const std::string& msg);
+};
+
+namespace rk {
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out);
+rk_result export_push_video(rk_export* ex, const rk_video_frame* f);
+rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* planes, int32_t n);
+rk_result export_finish(rk_export* ex);
+void export_cancel(rk_export* ex);
+void export_progress(rk_export* ex, rk_progress* p);
+void export_destroy(rk_export* ex);
+}  // namespace rk

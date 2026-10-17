@@ -1,0 +1,56 @@
+// Shared test helpers: one FFmpeg-loaded context, scene builders, an encode
+// runner that drives the public C ABI with synthetic input, and ffprobe.
+#pragma once
+
+#include <nlohmann/json.hpp>
+#include <reflekt/reflekt.h>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace th {
+
+using json = nlohmann::ordered_json;
+
+rk_context* ctx();  // created once; FAILs the test run if FFmpeg can't load
+std::filesystem::path out_dir();
+std::string out_path(const std::string& name);  // UTF-8 path in the test output dir
+
+// ---- scene builders ----
+json scene(const std::string& name = "test");
+json& node(json& s, const std::string& id, const std::string& type, json data);
+void link(json& s, const std::string& from, const std::string& to, const std::string& to_pin = "in");
+// Input -> encoder -> muxer(in0) -> file, plus optional audio input -> encoder -> muxer(in1).
+json simple_scene(const std::string& venc, json vdata, const std::string& muxer, const std::string& aenc = "",
+                  json adata = json::object());
+
+// ---- encoding ----
+struct EncodeOpts {
+    int width = 320, height = 180, fps_num = 30, fps_den = 1, frames = 30;
+    rk_pixel_format pix = RK_PIX_BGRA8;
+    rk_field_order field = RK_FIELD_PROGRESSIVE;
+    int color_range = 0, color_space = 0, color_primaries = 0, color_transfer = 0;
+    std::string audio_layout = "stereo";  // "" = no audio
+    int audio_tracks = 0;                 // 0 = one master mix (track_index -1)
+    int sample_rate = 48000;
+    int chapters = 0;
+    int cancel_after = -1;
+    uint32_t flags = 0;
+};
+struct EncodeResult {
+    rk_result begin = RK_OK, push = RK_OK, finish = RK_OK;
+    std::string error, filtergraph;
+    long long frames = 0;
+};
+EncodeResult encode(const json& scene, const std::string& out, const EncodeOpts& o = {});
+
+// ---- inspection ----
+json ffprobe(const std::string& path);  // streams + format + chapters, with frame counts
+std::string run(const std::string& cmdline);
+std::vector<json> findings(const json& scene);
+bool has_finding(const std::vector<json>& f, const std::string& code, const std::string& severity = "");
+std::string md5_file(const std::string& path);
+bool usable_encoder(const std::string& name);
+
+}  // namespace th

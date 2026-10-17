@@ -1,0 +1,590 @@
+// reflekt-prm-harness: loads the real Reflekt.prm and drives it like Premiere Pro /
+// Media Encoder would, through mock implementations of the SDK suites it uses.
+// This catches crashes and protocol mistakes before the plug-in ever runs in Premiere.
+// It cannot prove Premiere-specific behaviour (pixel row order, colour handling).
+//
+//   reflekt-prm-harness <Reflekt.prm> <scene.json> <output> [--frames N] [--pull] [--cancel-after N]
+//                       [--audio mono|stereo|5.1|none] [--video none] [--deep]
+#include <PrSDKAudioSuite.h>
+#include <PrSDKErrorSuite.h>
+#include <PrSDKExport.h>
+#include <PrSDKExportFileSuite.h>
+#include <PrSDKExportInfoSuite.h>
+#include <PrSDKExportParamSuite.h>
+#include <PrSDKExportProgressSuite.h>
+#include <PrSDKExportStdParamSuite.h>
+#include <PrSDKExporterUtilitySuite.h>
+#include <PrSDKMarkerSuite.h>
+#include <PrSDKMemoryManagerSuite.h>
+#include <PrSDKPPix2Suite.h>
+#include <PrSDKPPixSuite.h>
+#include <PrSDKSequenceAudioSuite.h>
+#include <PrSDKSequenceRenderSuite.h>
+#include <PrSDKStringSuite.h>
+#include <PrSDKTimeSuite.h>
+#include <PrSDKWindowSuite.h>
+#include <SPBasic.h>
+
+#include <windows.h>
+#undef ReportEvent
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr PrTime kTicks = 254016000000LL;
+
+// ---------------------------------------------------------------- options
+struct Opts {
+    std::wstring prm, out;
+    std::string scene_path;
+    int frames = 60, cancel_after = -1;
+    bool pull = false, deep = false, video = true;
+    std::string audio = "stereo";
+    int width = 640, height = 360;
+    PrTime tpf = kTicks / 30;
+} g;
+
+int g_frames_rendered = 0;
+PrPixelFormat g_last_format = PrPixelFormat_BGRA_4444_8u;
+bool g_cancel_requested = false;
+std::string g_last_error;
+
+std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
+std::string utf16_to_utf8(const prUTF16Char* s) {
+    std::string out;
+    for (; s && *s; ++s) out += (char)(*s < 128 ? *s : '?');
+    return out;
+}
+void put_u16(const std::string& s, prUTF16Char* dst, size_t cap) {
+    size_t i = 0;
+    for (; i < s.size() && i + 1 < cap; ++i) dst[i] = (prUTF16Char)(unsigned char)s[i];
+    dst[i] = 0;
+}
+
+// ---------------------------------------------------------------- params
+struct Param {
+    exParamType type = exParamType_undefined;
+    exParamValues v{};
+    std::vector<char> arb;
+    std::vector<std::pair<exOneParamValueRec, std::string>> constrained;
+    std::string name;
+};
+std::map<std::string, Param> g_params;
+std::vector<std::string> g_order;
+
+void add_std(const char* id, exParamType t, exOneParamValueRec val) {
+    Param p;
+    p.type = t;
+    p.v.value = val;
+    g_params[id] = p;
+    g_order.push_back(id);
+}
+
+PrSDKExportParamSuite make_param_suite() {
+    PrSDKExportParamSuite s{};
+    s.SetParamsVersion = [](csSDK_uint32, csSDK_int32) {};
+    s.GetParamsVersion = [](csSDK_uint32) -> csSDK_int32 { return 1; };
+    s.AddMultiGroup = [](csSDK_uint32, csSDK_int32* idx) -> prSuiteError { *idx = 0; return malNoError; };
+    s.AddParamGroup = [](csSDK_uint32, csSDK_int32, const exParamIdentifier, const exParamIdentifier id, const prUTF16Char* name, csSDK_int32,
+                         csSDK_int32, csSDK_int32) -> prSuiteError {
+        Param p;
+        p.type = exParamType_group;
+        p.name = utf16_to_utf8(name);
+        g_params[id] = p;
+        return malNoError;
+    };
+    s.AddParam = [](csSDK_uint32, csSDK_int32, const exParamIdentifier, const exNewParamInfo* info) -> prSuiteError {
+        Param p;
+        p.type = info->paramType;
+        p.v = info->paramValues;
+        if (p.v.arbData && p.v.arbDataSize > 0) p.arb.assign((char*)p.v.arbData, (char*)p.v.arbData + p.v.arbDataSize);
+        g_params[info->identifier] = p;
+        g_order.push_back(info->identifier);
+        return malNoError;
+    };
+    s.GetParamValue = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id, exParamValues* out) -> prSuiteError {
+        auto it = g_params.find(id);
+        if (it == g_params.end()) return suiteError_InvalidParms;
+        *out = it->second.v;
+        return malNoError;
+    };
+    s.ChangeParam = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id, const exParamValues* v) -> prSuiteError {
+        auto it = g_params.find(id);
+        if (it == g_params.end()) return suiteError_InvalidParms;
+        it->second.v = *v;
+        return malNoError;
+    };
+    s.SetParamName = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id, const prUTF16Char* n) -> prSuiteError {
+        g_params[id].name = utf16_to_utf8(n);
+        return malNoError;
+    };
+    s.SetParamDescription = [](csSDK_uint32, csSDK_int32, const exParamIdentifier, const prUTF16Char*) -> prSuiteError { return malNoError; };
+    s.ClearConstrainedValues = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id) -> prSuiteError {
+        g_params[id].constrained.clear();
+        return malNoError;
+    };
+    s.AddConstrainedValuePair = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id, const exOneParamValueRec* v, const prUTF16Char* n) -> prSuiteError {
+        g_params[id].constrained.push_back({*v, utf16_to_utf8(n)});
+        return malNoError;
+    };
+    s.SetArbData = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id, csSDK_int32 size, void* data) -> prSuiteError {
+        auto it = g_params.find(id);
+        if (it == g_params.end()) return suiteError_InvalidParms;
+        it->second.arb.assign((char*)data, (char*)data + size);
+        return malNoError;
+    };
+    s.GetArbData = [](csSDK_uint32, csSDK_int32, const exParamIdentifier id, csSDK_int32* size, void* data) -> prSuiteError {
+        auto it = g_params.find(id);
+        if (it == g_params.end()) return suiteError_InvalidParms;
+        if (!data) {
+            *size = (csSDK_int32)it->second.arb.size();
+            return malNoError;
+        }
+        memcpy(data, it->second.arb.data(), std::min<size_t>(*size, it->second.arb.size()));
+        return malNoError;
+    };
+    return s;
+}
+
+PrSDKExportStdParamSuite make_std_suite() {
+    PrSDKExportStdParamSuite s{};
+    s.AddStandardParams = [](csSDK_uint32, PrSDKStdParamType t) {
+        exOneParamValueRec v{};
+        if (t == SDKStdParams_Video) {
+            // Premiere 26 starts the standard params at 720x480 / 25 fps, whatever the source is,
+            // and adds a codec popup and a quality slider.
+            v.intValue = 720; add_std(ADBEVideoWidth, exParamType_int, v);
+            v.intValue = 480; add_std(ADBEVideoHeight, exParamType_int, v);
+            v = {}; v.timeValue = kTicks / 25; add_std(ADBEVideoFPS, exParamType_ticksFrameRate, v);
+            v = {}; v.intValue = -1; add_std(ADBEVideoCodec, exParamType_int, v);
+            v = {}; v.intValue = 100; add_std("ADBEVideoQuality", exParamType_int, v);
+            v = {}; v.ratioValue.numerator = 1; v.ratioValue.denominator = 1; add_std(ADBEVideoAspect, exParamType_ratio, v);
+            v = {}; v.intValue = prFieldsNone; add_std(ADBEVideoFieldType, exParamType_int, v);
+        } else if (t == SDKStdParams_Audio) {
+            // Premiere 26: the rate is an *int* param and the channel param holds a channel *count* (5.1 = 6).
+            v = {}; v.intValue = 48000; add_std(ADBEAudioRatePerSecond, exParamType_int, v);
+            v = {}; v.intValue = g.audio == "mono" ? 1 : g.audio == "5.1" ? 6 : 2;
+            add_std(ADBEAudioNumChannels, exParamType_int, v);
+        }
+    };
+    s.PostProcessParamNames = [](csSDK_uint32, PrAudioChannelType) {};
+    s.QueryOutputSettings = [](csSDK_uint32, exQueryOutputSettingsRec* r) {
+        r->outVideoWidth = g.width;
+        r->outVideoHeight = g.height;
+        r->outVideoFrameRate = g.tpf;
+    };
+    s.MakeParamSummary = [](csSDK_uint32, prBool, prBool, prBool, prUTF16Char* v, prUTF16Char* a) {
+        put_u16("video", v, 256);
+        put_u16("audio", a, 256);
+    };
+    return s;
+}
+
+// ---------------------------------------------------------------- frames
+struct FakePPix {
+    std::vector<char> data;
+    int w, h, rowbytes;
+    PrPixelFormat fmt;
+};
+
+// Picture: top half red, bottom half blue (+ a frame-dependent stripe). Stored
+// bottom-up, which is what Reflekt.prm assumes Premiere delivers for BGRA.
+PPixHand make_ppix(PrPixelFormat fmt, int frame) {
+    auto* p = new FakePPix{{}, g.width, g.height, 0, fmt};
+    int bpp = fmt == PrPixelFormat_BGRA_4444_32f ? 16 : fmt == PrPixelFormat_BGRA_4444_16u ? 8 : 4;
+    g_last_format = fmt;
+    p->rowbytes = g.width * bpp + 64;  // padding, like real PPixes may have
+    p->data.assign((size_t)p->rowbytes * g.height, 0);
+    for (int y = 0; y < g.height; ++y) {
+        int mem_row = g.height - 1 - y;  // bottom-up
+        char* row = p->data.data() + (size_t)mem_row * p->rowbytes;
+        for (int x = 0; x < g.width; ++x) {
+            float r = y < g.height / 2 ? 1.f : 0.f, gg = 0.f, b = y < g.height / 2 ? 0.f : 1.f;
+            if (x == frame % g.width) gg = 1.f;
+            float px[4] = {b, gg, r, 1.f};
+            for (int c = 0; c < 4; ++c) {
+                if (bpp == 4) row[x * 4 + c] = (char)(unsigned char)(px[c] * 255);
+                else if (bpp == 8) reinterpret_cast<uint16_t*>(row)[x * 4 + c] = (uint16_t)(px[c] * 32768);
+                else reinterpret_cast<float*>(row)[x * 4 + c] = px[c];
+            }
+        }
+    }
+    return reinterpret_cast<PPixHand>(p);
+}
+FakePPix* as_fake(PPixHand h) { return reinterpret_cast<FakePPix*>(h); }
+
+PrSDKPPixSuite make_ppix_suite() {
+    PrSDKPPixSuite s{};
+    s.Dispose = [](PPixHand h) -> prSuiteError { delete as_fake(h); return malNoError; };
+    s.GetPixels = [](PPixHand h, PrPPixBufferAccess, char** out) -> prSuiteError { *out = as_fake(h)->data.data(); return malNoError; };
+    s.GetBounds = [](PPixHand h, prRect* r) -> prSuiteError {
+        r->left = r->top = 0;
+        r->right = as_fake(h)->w;
+        r->bottom = as_fake(h)->h;
+        return malNoError;
+    };
+    s.GetRowBytes = [](PPixHand h, csSDK_int32* rb) -> prSuiteError { *rb = as_fake(h)->rowbytes; return malNoError; };
+    s.GetPixelFormat = [](PPixHand h, PrPixelFormat* f) -> prSuiteError { *f = as_fake(h)->fmt; return malNoError; };
+    return s;
+}
+
+PrSDKExporterUtilitySuite make_util_suite() {
+    PrSDKExporterUtilitySuite s{};
+    s.DoMultiPassExportLoop = [](csSDK_uint32, const ExportLoopRenderParams* p, csSDK_uint32, PrSDKMultipassExportLoopFrameCompletionFunction fn,
+                                 void* data) -> prSuiteError {
+        if (g.pull) return suiteError_NotImplemented;  // force the plug-in's pull fallback
+        int frames = (int)((p->inEndTime - p->inStartTime) / g.tpf);
+        for (int f = 0; f < frames; ++f) {
+            if (f == g.cancel_after) g_cancel_requested = true;  // user pressed Cancel: renders now report Abort
+            // Exercise the repeat path: frame 10 is delivered once with repeat count 2.
+            csSDK_uint32 repeat = (f == 10 && frames > 12) ? 2 : 1;
+            PPixHand pix = make_ppix(p->inFinalPixelFormat, f);
+            prSuiteError e = fn(0, (csSDK_uint32)f, repeat, pix, data);
+            delete as_fake(pix);
+            g_frames_rendered += repeat;
+            if (e != malNoError) return e;
+            f += (int)repeat - 1;
+        }
+        return malNoError;
+    };
+    s.ReportIntermediateProgressForRepeatedVideoFrame = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
+    s.ReportEvent = [](csSDK_uint32, csSDK_uint32 type, const prUTF16Char* t, const prUTF16Char* d) -> prSuiteError {
+        g_last_error = utf16_to_utf8(d);
+        fprintf(stderr, "[host event %u] %s: %s\n", type, utf16_to_utf8(t).c_str(), g_last_error.c_str());
+        return malNoError;
+    };
+    return s;
+}
+
+PrSDKSequenceRenderSuite make_render_suite() {
+    PrSDKSequenceRenderSuite s{};
+    s.MakeVideoRenderer = [](csSDK_uint32, csSDK_uint32* id, PrTime) -> prSuiteError { *id = 7; return malNoError; };
+    s.ReleaseVideoRenderer = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
+    s.RenderColorManagedVideoFrame2 = [](csSDK_uint32, PrTime t, SequenceRender_ParamsRecExt2* p, PrRenderCacheType,
+                                         SequenceRender_GetFrameReturnRec* r) -> prSuiteError {
+        r->outFrame = make_ppix(p->inRequestedPixelFormatArray[0], (int)(t / g.tpf));
+        r->repeatCount = 1;
+        g_frames_rendered++;
+        return malNoError;
+    };
+    return s;
+}
+
+// ---------------------------------------------------------------- audio
+int g_channels = 2;
+int64_t g_audio_pos = 0;
+PrSDKSequenceAudioSuite make_audio_suite() {
+    PrSDKSequenceAudioSuite s{};
+    s.MakeAudioRenderer = [](csSDK_uint32, PrTime, csSDK_uint32 n, PrAudioChannelLabel*, PrAudioSampleType, float, csSDK_uint32* id) -> prSuiteError {
+        g_channels = (int)n;
+        g_audio_pos = 0;
+        *id = 3;
+        return malNoError;
+    };
+    s.ReleaseAudioRenderer = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
+    s.GetAudio = [](csSDK_uint32, csSDK_uint32 count, float** buf, char) -> prSuiteError {
+        if (g_cancel_requested) return exportReturn_Abort;
+        for (int c = 0; c < g_channels; ++c)
+            for (csSDK_uint32 i = 0; i < count; ++i) buf[c][i] = (float)(0.2 * sin(2 * 3.14159265 * 220.0 * (c + 1) * (double)(g_audio_pos + i) / 48000.0));
+        g_audio_pos += count;
+        return malNoError;
+    };
+    s.GetMaxBlip = [](csSDK_uint32, PrTime, csSDK_int32* m) -> prSuiteError { *m = 1600; return malNoError; };
+    return s;
+}
+
+// ---------------------------------------------------------------- misc suites
+PrSDKExportFileSuite make_file_suite() {
+    PrSDKExportFileSuite s{};
+    s.GetPlatformPath = [](csSDK_uint32, csSDK_int32* len, prUTF16Char* out) -> prSuiteError {
+        *len = (csSDK_int32)g.out.size();
+        if (out) {
+            memcpy(out, g.out.c_str(), g.out.size() * 2);
+            out[g.out.size()] = 0;
+        }
+        return malNoError;
+    };
+    return s;
+}
+
+PrSDKExportProgressSuite make_progress_suite() {
+    PrSDKExportProgressSuite s{};
+    s.UpdateProgressPercent = [](csSDK_uint32, float) -> prSuiteError {
+        return (g.cancel_after >= 0 && g_frames_rendered >= g.cancel_after) ? exportReturn_Abort : malNoError;
+    };
+    s.WaitForResume = [](csSDK_uint32) -> prSuiteError { return malNoError; };
+    return s;
+}
+
+PrSDKMarkerSuite make_marker_suite() {
+    PrSDKMarkerSuite s{};
+    s.GetMarkerCount = [](PrTimelineID, csSDK_uint32* n) -> prSuiteError { *n = 2; return malNoError; };
+    s.GetMarkerNameSize = [](PrTimelineID, csSDK_uint32, size_t* sz) -> prSuiteError { *sz = 16 * sizeof(prUTF16Char); return malNoError; };
+    s.GetMarkerName = [](PrTimelineID, csSDK_uint32 i, PrMemoryPtr* out) -> prSuiteError {
+        put_u16(i == 0 ? "Intro" : "Second", reinterpret_cast<prUTF16Char*>(*out), 16);
+        return malNoError;
+    };
+    s.GetMarkerStartTime = [](PrTimelineID, csSDK_uint32 i, PrTime* t) -> prSuiteError { *t = i == 0 ? 0 : g.tpf * (g.frames / 2); return malNoError; };
+    s.GetMarkerDuration = [](PrTimelineID, csSDK_uint32, PrTime* d) -> prSuiteError { *d = 0; return malNoError; };
+    return s;
+}
+
+PrSDKTimeSuite make_time_suite() {
+    PrSDKTimeSuite s{};
+    s.GetTicksPerSecond = [](PrTime* t) -> prSuiteError { *t = kTicks; return malNoError; };
+    return s;
+}
+PrSDKErrorSuite3 make_error_suite() {
+    PrSDKErrorSuite3 s{};
+    s.SetEventStringUnicode = [](csSDK_uint32, prUTF16Char*, prUTF16Char* d) -> prSuiteError {
+        g_last_error = utf16_to_utf8(d);
+        return malNoError;
+    };
+    return s;
+}
+PrSDKWindowSuite make_window_suite() {
+    PrSDKWindowSuite s{};
+    s.GetMainWindow = []() -> prWnd { return nullptr; };
+    return s;
+}
+PrSDKMemoryManagerSuite make_memory_suite() {
+    PrSDKMemoryManagerSuite s{};
+    s.NewPtrClear = [](csSDK_uint32 n) -> PrMemoryPtr { return (PrMemoryPtr)calloc(1, n); };
+    s.NewPtr = [](csSDK_uint32 n) -> PrMemoryPtr { return (PrMemoryPtr)malloc(n); };
+    s.PrDisposePtr = [](PrMemoryPtr p) { free(p); };
+    return s;
+}
+std::string g_colorspace_name;
+PrSDKStringSuite make_string_suite() {
+    PrSDKStringSuite s{};
+    s.AllocateFromUTF8 = [](const prUTF8Char* in, PrSDKString* out) -> prSuiteError {
+        g_colorspace_name = reinterpret_cast<const char*>(in);
+        memset(out, 0, sizeof *out);
+        return malNoError;
+    };
+    return s;
+}
+PrSDKExportInfoSuite make_info_suite() {
+    PrSDKExportInfoSuite s{};
+    s.GetExportSourceInfo = [](csSDK_uint32, PrExportSourceInfoSelector sel, PrParam* out) -> prSuiteError {
+        memset(out, 0, sizeof *out);
+        switch (sel) {
+            case kExportInfo_AudioChannelsType: out->mInt32 = kPrAudioChannelType_Stereo; break;
+            case kExportInfo_VideoWidth: out->mInt32 = g.width; break;
+            case kExportInfo_VideoHeight: out->mInt32 = g.height; break;
+            case kExportInfo_VideoFrameRate: out->mInt64 = g.tpf; break;
+            case kExportInfo_PixelAspectNumerator: out->mInt32 = 1; break;
+            case kExportInfo_PixelAspectDenominator: out->mInt32 = 1; break;
+            case kExportInfo_VideoFieldType: out->mInt32 = prFieldsNone; break;
+            default: break;
+        }
+        return malNoError;
+    };
+    return s;
+}
+
+// ---------------------------------------------------------------- SPBasic
+std::map<std::string, void*> g_suites;
+SPBasicSuite make_basic() {
+    SPBasicSuite b{};
+    b.AcquireSuite = [](const char* name, int, const void** out) -> SPErr {
+        auto it = g_suites.find(name);
+        if (it == g_suites.end()) return kSPSuiteNotFoundError;
+        *out = it->second;
+        return kSPNoError;
+    };
+    b.ReleaseSuite = [](const char*, int) -> SPErr { return kSPNoError; };
+    return b;
+}
+SPBasicSuite g_basic;
+SPBasicSuite* get_basic() { return &g_basic; }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 4) {
+        fprintf(stderr, "usage: reflekt-prm-harness <Reflekt.prm> <scene.json> <output> [--frames N] [--pull] [--cancel-after N] [--audio mono|stereo|5.1|none] [--video none] [--deep]\n");
+        return 2;
+    }
+    g.prm = widen(argv[1]);
+    g.scene_path = argv[2];
+    g.out = widen(argv[3]);
+    for (int i = 4; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--frames") g.frames = atoi(argv[++i]);
+        else if (a == "--pull") g.pull = true;
+        else if (a == "--deep") g.deep = true;
+        else if (a == "--cancel-after") g.cancel_after = atoi(argv[++i]);
+        else if (a == "--audio") g.audio = argv[++i];
+        else if (a == "--video") g.video = std::string(argv[++i]) != "none";
+    }
+
+    static auto ps = make_param_suite();
+    static auto ss = make_std_suite();
+    static auto info = make_info_suite();
+    static auto fs = make_file_suite();
+    static auto pr = make_progress_suite();
+    static auto ut = make_util_suite();
+    static auto au = make_audio_suite();
+    static auto rs = make_render_suite();
+    static auto px = make_ppix_suite();
+    static PrSDKPPix2Suite px2{};
+    static auto mk = make_marker_suite();
+    static auto tm = make_time_suite();
+    static auto er = make_error_suite();
+    static auto wn = make_window_suite();
+    static auto mm = make_memory_suite();
+    static auto st = make_string_suite();
+    g_suites = {{kPrSDKExportParamSuite, &ps}, {kPrExportStdParamSuite, &ss}, {kPrSDKExportInfoSuite, &info}, {kPrSDKExportFileSuite, &fs},
+                {kPrSDKExportProgressSuite, &pr}, {kPrSDKExporterUtilitySuite, &ut}, {kPrSDKSequenceAudioSuite, &au},
+                {kPrSDKSequenceRenderSuite, &rs}, {kPrSDKPPixSuite, &px}, {kPrSDKPPix2Suite, &px2}, {kPrSDKMarkerSuite, &mk},
+                {kPrSDKTimeSuite, &tm}, {kPrSDKErrorSuite, &er}, {kPrSDKWindowSuite, &wn}, {kPrSDKMemoryManagerSuite, &mm},
+                {kPrSDKStringSuite, &st}};
+    g_basic = make_basic();
+
+    HMODULE m = LoadLibraryExW(g.prm.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (!m) { fprintf(stderr, "cannot load plug-in (%lu)\n", GetLastError()); return 3; }
+    auto entry = reinterpret_cast<PREMPLUGENTRY (*)(csSDK_int32, exportStdParms*, void*, void*)>(GetProcAddress(m, "xSDKExport"));
+    if (!entry) { fprintf(stderr, "xSDKExport not exported\n"); return 3; }
+
+    exportStdParms std{};
+    std.interfaceVer = EXPORTMOD_VERSION;
+    std.getSPBasicSuite = get_basic;
+    int failures = 0;
+    auto check = [&](bool ok, const char* what) {
+        printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+
+    exExporterInfoRec info_rec{};
+    check(entry(exSelStartup, &std, &info_rec, nullptr) == malNoError, "exSelStartup");
+    check(utf16_to_utf8(info_rec.fileTypeName) == "Reflekt" && info_rec.interfaceVersion == EXPORTMOD_VERSION, "format registered as 'Reflekt'");
+
+    exExporterInstanceRec inst{};
+    inst.exporterPluginID = 1;
+    check(entry(exSelBeginInstance, &std, &inst, nullptr) == malNoError && inst.privateData, "exSelBeginInstance");
+
+    // Put the requested scene into the (private) store the plug-in reads, before params are generated.
+    exGenerateDefaultParamRec gen{1, inst.privateData, info_rec.fileType};
+    check(entry(exSelGenerateDefaultParams, &std, &gen, nullptr) == malNoError, "exSelGenerateDefaultParams");
+    check(g_params.count("RFLKScene") && g_params.count(ADBEVideoWidth) && g_params.count(ADBEAudioNumChannels), "scene + standard params created");
+    check(g_params[ADBEVideoWidth].v.value.intValue == g.width && g_params[ADBEVideoHeight].v.value.intValue == g.height &&
+              g_params[ADBEVideoFPS].v.value.timeValue == g.tpf,
+          "video defaults follow the source, not 720x480/25");
+    check(g_params[ADBEVideoCodec].v.hidden && g_params["ADBEVideoQuality"].v.hidden, "unused codec/quality params hidden");
+
+    exPostProcessParamsRec pp{1, inst.privateData, info_rec.fileType, 1, 1, 0};
+    check(entry(exSelPostProcessParams, &std, &pp, nullptr) == malNoError, "exSelPostProcessParams");
+
+    // Select the scene under test by its dropdown entry (the store was seeded by the test script).
+    std::ifstream sf(g.scene_path, std::ios::binary);
+    std::stringstream ss2;
+    ss2 << sf.rdbuf();
+    std::string scene_text = ss2.str();
+    std::string want_name;
+    {
+        size_t p = scene_text.find("\"name\"");
+        size_t q1 = scene_text.find('"', scene_text.find(':', p) + 1), q2 = scene_text.find('"', q1 + 1);
+        want_name = scene_text.substr(q1 + 1, q2 - q1 - 1);
+    }
+    bool found = false;
+    for (auto& [v, n] : g_params["RFLKScene"].constrained)
+        if (n == want_name) {
+            g_params["RFLKScene"].v.value.intValue = v.intValue;
+            found = true;
+        }
+    printf("scene list: %zu entries\n", g_params["RFLKScene"].constrained.size());
+    check(found, "scene is listed in the Scene dropdown");
+    exParamChangedRec ch{};
+    ch.exporterPluginID = 1;
+    ch.privateData = inst.privateData;
+    strcpy_s(ch.changedParamIdentifier, "RFLKScene");
+    check(entry(exSelValidateParamChanged, &std, &ch, nullptr) == malNoError, "exSelValidateParamChanged (scene picked)");
+    check(!g_params["RFLKSnapshot"].arb.empty(), "scene snapshot stored with the settings");
+    printf("summary: %s\n", utf16_to_utf8(g_params["RFLKSummary"].v.paramString).c_str());
+
+    // A scene saved by Reflekt Studio while the export settings are open must appear after Refresh.
+    {
+        size_t before = g_params["RFLKScene"].constrained.size();
+        wchar_t store[MAX_PATH] = {};
+        GetEnvironmentVariableW(L"REFLEKT_STORE_DIR", store, MAX_PATH);
+        std::wstring added = std::wstring(store) + L"\\scenes\\0a000000-0000-4000-8000-0000000000ff.json";
+        std::string text = scene_text;
+        size_t idp = text.find("\"id\"");
+        size_t q1 = text.find('"', text.find(':', idp) + 1), q2 = text.find('"', q1 + 1);
+        text.replace(q1 + 1, q2 - q1 - 1, "0a000000-0000-4000-8000-0000000000ff");
+        size_t np = text.find("\"name\"");
+        size_t n1 = text.find('"', text.find(':', np) + 1), n2 = text.find('"', n1 + 1);
+        text.replace(n1 + 1, n2 - n1 - 1, "Added while open");
+        { std::ofstream(added, std::ios::binary) << text; }
+        exParamButtonRec btn{};
+        btn.exporterPluginID = 1;
+        btn.privateData = inst.privateData;
+        strcpy_s(btn.buttonParamIdentifier, "RFLKRefresh");
+        entry(exSelParamButton, &std, &btn, nullptr);
+        bool listed = false;
+        for (auto& [v, n] : g_params["RFLKScene"].constrained) listed |= n == "Added while open";
+        check(listed && g_params["RFLKScene"].constrained.size() == before + 1, "a scene added while open appears after Refresh");
+        DeleteFileW(added.c_str());
+    }
+
+    exParamSummaryRec sum{};
+    sum.exporterPluginID = 1;
+    sum.privateData = inst.privateData;
+    check(entry(exSelGetParamSummary, &std, &sum, nullptr) == malNoError, "exSelGetParamSummary");
+    printf("bitrate summary: %s\n", utf16_to_utf8(sum.bitrateSummary).c_str());
+
+    exQueryExportFileExtensionRec ext{};
+    ext.exporterPluginID = 1;
+    ext.privateData = inst.privateData;
+    check(entry(exSelQueryExportFileExtension, &std, &ext, nullptr) == malNoError, "exSelQueryExportFileExtension");
+    printf("extension: %s\n", utf16_to_utf8(ext.outFileExtension).c_str());
+
+    exQueryOutputSettingsRec qos{};
+    qos.exporterPluginID = 1;
+    qos.privateData = inst.privateData;
+    qos.inExportVideo = qos.inExportAudio = 1;
+    check(entry(exSelQueryOutputSettings, &std, &qos, nullptr) == malNoError, "exSelQueryOutputSettings");
+
+    exValidateOutputSettingsRec vos{1, inst.privateData, info_rec.fileType};
+    check(entry(exSelValidateOutputSettings, &std, &vos, nullptr) == malNoError, "exSelValidateOutputSettings");
+
+    exQueryExportColorSpaceRec cs{};
+    cs.exporterPluginID = 1;
+    cs.privateData = inst.privateData;
+    check(entry(exSelQueryExportColorSpace, &std, &cs, nullptr) == malNoError && !g_colorspace_name.empty(), "exSelQueryExportColorSpace");
+    printf("colour space: %s\n", g_colorspace_name.c_str());
+
+    exDoExportRec2 ex{};
+    ex.exporterPluginID = 1;
+    ex.privateData = inst.privateData;
+    ex.fileType = info_rec.fileType;
+    ex.exportVideo = g.video;
+    ex.exportAudio = g.audio != "none";
+    ex.startTime = 0;
+    ex.endTime = g.tpf * g.frames;
+    ex.timelineData = 1;
+    ex.maximumRenderQuality = g.deep;
+    prMALError r = entry(exSelExport2, &std, &ex, nullptr);
+    printf("export returned %d, frames rendered by host %d, audio samples %lld\n", (int)r, g_frames_rendered, (long long)g_audio_pos);
+    const char* fmt = g_last_format == PrPixelFormat_BGRA_4444_32f ? "BGRA 32f" : g_last_format == PrPixelFormat_BGRA_4444_16u ? "BGRA 16u" : "BGRA 8u";
+    printf("render format: %s\n", g_frames_rendered ? fmt : "none");
+    if (g.cancel_after >= 0) {
+        check(r == exportReturn_Abort, "export reports user cancel");
+        check(g_last_error.empty(), ("cancel shows no error message" + (g_last_error.empty() ? std::string() : " (got: " + g_last_error + ")")).c_str());
+    }
+    else check(r == malNoError, ("exSelExport2" + (g_last_error.empty() ? std::string() : " (" + g_last_error + ")")).c_str());
+
+    check(entry(exSelEndInstance, &std, &inst, nullptr) == malNoError, "exSelEndInstance");
+    check(entry(exSelShutdown, &std, nullptr, nullptr) == malNoError, "exSelShutdown");
+    printf("%s\n", failures ? "HARNESS FAILED" : "HARNESS OK");
+    return failures ? 1 : 0;
+}

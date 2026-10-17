@@ -1,0 +1,83 @@
+# Drives the real Reflekt.prm through reflekt-prm-harness (a mock Premiere host)
+# and checks every output with ffprobe/ffmpeg. Usage: tests\prm_host\run.ps1 [-Build <build dir>]
+param([string]$Build = "$PSScriptRoot\..\..\build")
+$ErrorActionPreference = 'Stop'
+$Build = (Resolve-Path $Build).Path
+$bin = "$Build\bin"
+$ff = (Resolve-Path "$PSScriptRoot\..\..\third_party\ffmpeg\bin").Path
+$out = "$Build\prm-test-out"
+Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$out\store\scenes" | Out-Null
+
+# Private store with the harness scenes + the library preset; the core is the freshly built one.
+Copy-Item "$PSScriptRoot\scenes\*.json" "$out\store\scenes\"
+Copy-Item "$PSScriptRoot\..\..\library\*.json" "$out\store\scenes\"
+Get-ChildItem "$out\store\scenes" | ForEach-Object {
+    $j = Get-Content $_.FullName -Raw | ConvertFrom-Json
+    Rename-Item $_.FullName "$($j.id).json"
+}
+$env:REFLEKT_STORE_DIR = "$out\store"
+$env:REFLEKT_CORE_DIR = $bin
+
+$failed = 0
+function probe($file, $entries) { & "$ff\ffprobe.exe" -v error -count_frames -show_entries $entries -of compact $file 2>&1 }
+function expect($cond, $what) {
+    if ($cond) { Write-Host "  ok   $what" } else { Write-Host "  FAIL $what" -ForegroundColor Red; $script:failed++ }
+}
+function run($name, $scene, $file, [string[]]$extra) {
+    Write-Host "== $name"
+    $log = & "$bin\reflekt-prm-harness.exe" "$bin\Reflekt.prm" "$PSScriptRoot\scenes\$scene" "$out\$file" @extra 2>&1
+    $code = $LASTEXITCODE
+    $log | Where-Object { $_ -match 'FAIL|summary:|colour space:|export returned|extension:|render format:' } | ForEach-Object { Write-Host "  | $_" }
+    expect ($code -eq 0) "harness selectors all passed"
+    $script:lastFormat = ($log | Where-Object { $_ -match '^render format: (.*)$' } | ForEach-Object { $Matches[1] }) -join ''
+    return "$out\$file"
+}
+
+# 1) push loop, 8-bit, stereo, markers -> chapters, bottom-up frames
+$f = run "push / x264 / stereo / chapters" "x264.json" "push.mkv" @('--frames', '60')
+$p = probe $f 'stream=codec_name,width,height,nb_read_frames,channel_layout:chapter=start_time:chapter_tags=title'
+expect ($p -match 'codec_name=h264\|width=640\|height=360.*nb_read_frames=60') "60 H.264 frames at 640x360 (incl. a repeated frame)"
+expect ($p -match 'codec_name=aac.*channel_layout=stereo') "AAC stereo"
+expect ($lastFormat -eq 'BGRA 8u') "8-bit scene renders 8-bit frames (got $lastFormat)"
+expect (($p | Select-String 'chapter\|').Count -eq 2 -and ($p -match 'title=Intro') -and ($p -match 'title=Second')) "2 chapters from markers (Intro, Second)"
+# Average colour of an 8x8 patch near the top, written to a file (PowerShell pipes mangle binary).
+& "$ff\ffmpeg.exe" -v error -y -i $f -vf "crop=8:8:300:20,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 "$out\top.rgb"
+$rgb = [IO.File]::ReadAllBytes("$out\top.rgb")
+expect ($rgb[0] -gt 200 -and $rgb[2] -lt 40) "picture not upside down (top of frame is red: $($rgb -join ','))"
+
+# 2) colour-managed pull renderer, 32-bit float frames
+$f = run "pull / x264 / max render quality" "x264.json" "pull.mkv" @('--frames', '30', '--pull', '--deep')
+$p = probe $f 'stream=codec_name,nb_read_frames'
+expect ($p -match 'codec_name=h264.*nb_read_frames=30') "30 frames through the pull renderer"
+
+# 2b) 10-bit SDR scene -> 16-bit frames (not float)
+$f = run "push / x265 10-bit SDR" "sdr10.json" "sdr10.mkv" @('--frames', '20')
+expect ($lastFormat -eq 'BGRA 16u') "10-bit SDR renders 16-bit frames (got $lastFormat)"
+$p = probe $f 'stream=codec_name,pix_fmt,nb_read_frames,color_transfer'
+expect ($p -match 'codec_name=hevc.*pix_fmt=yuv420p10le.*color_transfer=bt709.*nb_read_frames=20') "HEVC 10-bit BT.709, 20 frames"
+& "$ff\ffmpeg.exe" -v error -y -i $f -vf "crop=8:8:300:20,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 "$out\top16.rgb"
+$rgb = [IO.File]::ReadAllBytes("$out\top16.rgb")
+expect ($rgb[0] -gt 200 -and $rgb[2] -lt 40) "16-bit frames: right way up and right colour ($($rgb -join ','))"
+
+# 3) HDR10 scene -> pull path, BT.2100 PQ request, PQ/BT.2020 tags in the file
+$f = run "HDR10 / x265" "hdr.json" "hdr.mkv" @('--frames', '20')
+$p = probe $f 'stream=codec_name,pix_fmt,color_transfer,color_primaries,color_space'
+expect ($p -match 'codec_name=hevc.*pix_fmt=yuv420p10le.*color_space=bt2020nc.*color_transfer=smpte2084.*color_primaries=bt2020') "HEVC 10-bit tagged BT.2020 / PQ"
+expect ($lastFormat -eq 'BGRA 32f') "HDR renders 32-bit float frames (got $lastFormat)"
+
+# 4) 5.1 audio
+$f = run "5.1 audio" "x264.json" "surround.mkv" @('--frames', '30', '--audio', '5.1')
+expect ((probe $f 'stream=channel_layout') -match 'channel_layout=5.1') "5.1 layout"
+
+# 5) audio-only export
+$f = run "audio only" "audio.json" "audio-only.mkv" @('--frames', '50', '--video', 'none')
+$p = probe $f 'stream=codec_type,codec_name:format=duration'
+expect (($p -match 'codec_name=flac') -and -not ($p -match 'codec_type=video')) "FLAC only, no video stream"
+
+# 6) user cancel -> Abort returned, partial file removed
+$f = run "cancel" "x264.json" "cancelled.mkv" @('--frames', '300', '--cancel-after', '40')
+expect (-not (Test-Path $f)) "partial file deleted"
+
+Write-Host ""
+if ($failed) { Write-Host "$failed check(s) failed" -ForegroundColor Red; exit 1 } else { Write-Host "all plug-in harness checks passed" -ForegroundColor Green }

@@ -1,0 +1,362 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.reflekt.local/scene/1.json",
+  "title": "Reflekt scene (schemaVersion 1)",
+  "description": "A scene is a node graph: inputs -> filters -> encoders -> muxers -> outputs, plus optional post-processing. The graph is the single source of truth; 'quick' only records the Quick-mode intent that produced it.",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "revision", "nodes", "links"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/uuid" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 4000 },
+    "tags": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "revision": { "type": "integer", "minimum": 1, "description": "Bumped on every save; used for optimistic concurrency and history." },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "modifiedAt": { "type": "string", "format": "date-time" },
+    "createdWith": { "type": "string", "description": "Product + version that wrote the file." },
+    "origin": {
+      "type": "object",
+      "description": "Set when the scene was copied from the built-in library.",
+      "properties": {
+        "libraryId": { "type": "string" },
+        "libraryRevision": { "type": "integer" }
+      },
+      "additionalProperties": false
+    },
+    "quick": { "$ref": "#/$defs/quick" },
+    "nodes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "links": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/link" }
+    },
+    "validationOverrides": {
+      "type": "array",
+      "description": "Validator findings the user explicitly accepted (e.g. ProRes in MXF).",
+      "items": {
+        "type": "object",
+        "required": ["code", "nodeId"],
+        "properties": {
+          "code": { "type": "string" },
+          "nodeId": { "type": "string" },
+          "note": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "patternProperties": { "^x-": {} },
+  "additionalProperties": false,
+
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "avOptions": {
+      "type": "object",
+      "description": "AVOption name -> value exactly as passed to av_opt_set (strings for lossless round-trip; typed forms are rebuilt from runtime introspection).",
+      "additionalProperties": { "type": "string" }
+    },
+    "position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } },
+      "additionalProperties": false
+    },
+    "colorRange": { "enum": ["auto", "tv", "pc"] },
+    "colorTag": {
+      "type": "string",
+      "description": "'auto' (use host) or an FFmpeg name, e.g. bt709, bt2020nc, smpte2084, arib-std-b67."
+    },
+
+    "quick": {
+      "type": "object",
+      "required": ["platform", "quality", "speedVsSize", "hdr", "detached"],
+      "properties": {
+        "platform": {
+          "enum": ["youtube", "twitch-archive", "discord", "vertical-shorts", "gameplay-archive", "master-intermediate", "audio-master", "custom"]
+        },
+        "quality": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "speedVsSize": { "type": "integer", "minimum": 0, "maximum": 100, "description": "0 = fastest encode, 100 = smallest file." },
+        "hdr": { "enum": ["off", "pq", "hlg"] },
+        "preferHardware": { "type": "boolean", "default": true },
+        "targetSizeMB": { "type": ["number", "null"], "minimum": 1 },
+        "detached": { "type": "boolean", "description": "true once the graph was edited in Advanced mode in a way Quick mode cannot express." }
+      },
+      "additionalProperties": false
+    },
+
+    "link": {
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "$ref": "#/$defs/pinRef" },
+        "to": { "$ref": "#/$defs/pinRef" }
+      },
+      "additionalProperties": false
+    },
+    "pinRef": {
+      "type": "object",
+      "required": ["node", "pin"],
+      "properties": {
+        "node": { "type": "string" },
+        "pin": { "type": "string", "description": "'out', 'in', or 'in0'..'inN' for muxers." }
+      },
+      "additionalProperties": false
+    },
+
+    "nodeBase": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+        "type": { "type": "string" },
+        "label": { "type": "string" },
+        "enabled": { "type": "boolean", "default": true },
+        "position": { "$ref": "#/$defs/position" },
+        "notes": { "type": "string" }
+      }
+    },
+
+    "node": {
+      "oneOf": [
+        { "$ref": "#/$defs/inputVideoNode" },
+        { "$ref": "#/$defs/inputAudioNode" },
+        { "$ref": "#/$defs/filterNode" },
+        { "$ref": "#/$defs/encoderNode" },
+        { "$ref": "#/$defs/muxerNode" },
+        { "$ref": "#/$defs/outputFileNode" },
+        { "$ref": "#/$defs/outputNetworkNode" },
+        { "$ref": "#/$defs/postProcessNode" }
+      ]
+    },
+
+    "inputVideoNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "input.video" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "properties": {
+            "track": { "type": "integer", "minimum": 0, "default": 0 },
+            "colorRange": { "$ref": "#/$defs/colorRange" },
+            "colorSpace": { "$ref": "#/$defs/colorTag" },
+            "colorPrimaries": { "$ref": "#/$defs/colorTag" },
+            "colorTransfer": { "$ref": "#/$defs/colorTag" },
+            "alpha": { "enum": ["auto", "keep", "drop"], "default": "auto" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "inputAudioNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "input.audio" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "properties": {
+            "tracks": {
+              "description": "Host tracks this input reacts to. 'mix' = the host's master mix.",
+              "oneOf": [
+                { "const": "mix" },
+                { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 }
+              ]
+            },
+            "layout51": { "enum": ["5.1", "5.1(side)"], "default": "5.1" },
+            "language": { "type": "string", "pattern": "^[a-z]{3}$" },
+            "title": { "type": "string" }
+          },
+          "required": ["tracks"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "filterNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "filter" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "required": ["filter", "media"],
+          "properties": {
+            "filter": { "type": "string", "description": "libavfilter name, e.g. scale, hqdn3d, loudnorm." },
+            "media": { "enum": ["video", "audio"] },
+            "options": { "$ref": "#/$defs/avOptions" },
+            "raw": { "type": "string", "description": "Extra 'key=value:key=value' appended verbatim." }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "encoderNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "encoder" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "required": ["encoder", "media"],
+          "properties": {
+            "encoder": { "type": "string", "description": "AVCodec name, e.g. hevc_nvenc, libsvtav1, prores_ks, aac." },
+            "media": { "enum": ["video", "audio"] },
+            "pixelFormat": { "type": "string", "description": "Video only; 'auto' or an AVPixelFormat name (yuv420p10le, p010le…)." },
+            "sampleFormat": { "type": "string" },
+            "sampleRate": { "type": ["integer", "string"] },
+            "channelLayout": { "type": "string" },
+            "global": {
+              "type": "object",
+              "properties": {
+                "g": { "type": "integer", "minimum": 0 },
+                "bf": { "type": "integer", "minimum": -1 },
+                "threads": { "type": "integer", "minimum": 0 },
+                "slices": { "type": "integer", "minimum": 0 },
+                "codecTag": { "type": "string", "maxLength": 4 },
+                "bitrate": { "type": "string", "description": "e.g. '12M'; maps to AVCodecContext.bit_rate." },
+                "maxrate": { "type": "string" },
+                "bufsize": { "type": "string" }
+              },
+              "additionalProperties": false
+            },
+            "options": { "$ref": "#/$defs/avOptions" },
+            "sideData": {
+              "type": "object",
+              "properties": {
+                "masteringDisplay": {
+                  "type": "object",
+                  "description": "Chromaticities in CIE 1931 xy, luminance in cd/m^2.",
+                  "properties": {
+                    "r": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "g": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "b": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "whitePoint": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "minLuminance": { "type": "number" },
+                    "maxLuminance": { "type": "number" }
+                  },
+                  "additionalProperties": false
+                },
+                "contentLight": {
+                  "type": "object",
+                  "properties": {
+                    "maxCLL": { "type": "integer", "minimum": 0 },
+                    "maxFALL": { "type": "integer", "minimum": 0 }
+                  },
+                  "additionalProperties": false
+                },
+                "stereo3d": { "enum": ["none", "sbs", "tb", "frame-sequence"] },
+                "spherical": { "enum": ["none", "equirectangular", "cubemap"] }
+              },
+              "additionalProperties": false
+            },
+            "allowExperimental": { "type": "boolean", "default": false }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "muxerNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "muxer" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "required": ["format"],
+          "properties": {
+            "format": { "type": "string", "description": "AVOutputFormat name: mp4, mov, matroska, webm, mxf, avi, mpegts, image2, webp, gif…" },
+            "options": { "$ref": "#/$defs/avOptions" },
+            "chapters": { "enum": ["none", "markers", "chapter-markers-only"], "default": "markers" },
+            "attachments": {
+              "type": "array",
+              "description": "Matroska only.",
+              "items": {
+                "type": "object",
+                "required": ["path"],
+                "properties": { "path": { "type": "string" }, "mimeType": { "type": "string" } },
+                "additionalProperties": false
+              }
+            },
+            "metadata": { "type": "object", "additionalProperties": { "type": "string" } }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "outputFileNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "output.file" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "properties": {
+            "filename": {
+              "type": "string",
+              "default": "{host_path}",
+              "description": "Tokens: {host_path} {host_dir} {host_name} {scene} {date} {time} {iso_datetime} {width} {height} {fps} {ext}."
+            },
+            "overwrite": { "enum": ["ask-host", "overwrite", "increment"], "default": "ask-host" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "outputNetworkNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "output.network" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "required": ["url"],
+          "properties": {
+            "url": { "type": "string", "pattern": "^(rtmps?|srt|udp|rtp|tcp|rist|https?)://" },
+            "protocolOptions": { "$ref": "#/$defs/avOptions" },
+            "failExportOnError": { "type": "boolean", "default": false }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    },
+
+    "postProcessNode": {
+      "allOf": [{ "$ref": "#/$defs/nodeBase" }],
+      "properties": {
+        "id": true, "type": { "const": "postprocess" }, "label": true, "enabled": true, "position": true, "notes": true,
+        "data": {
+          "type": "object",
+          "required": ["command"],
+          "properties": {
+            "command": { "type": "string", "description": "Tokens: {output_path} {output_dir} {duration} {scene} {size_bytes}." },
+            "workingDir": { "type": "string" },
+            "waitForExit": { "type": "boolean", "default": false },
+            "timeoutSec": { "type": "integer", "minimum": 0, "default": 0 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["type", "data"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,52 @@
+// Internal definitions of the opaque C handles.
+#pragma once
+
+#include "ffload.h"
+#include "log.h"
+#include "scene.h"
+
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+
+struct rk_context {
+    std::string host_name;
+    std::filesystem::path store_dir;
+    rk::Logger log;
+    rk::FfmpegInfo ffmpeg;
+
+    std::mutex mu;
+    std::string last_error;
+    std::string scratch;  // backing storage for strings returned through the C ABI
+    std::string caps_json;
+
+    struct HwProbe { bool usable = false; std::string reason; };
+    std::map<std::string, HwProbe> hw_probe;  // encoder name -> result (cached per process)
+};
+
+struct rk_scene {
+    rk_context* ctx = nullptr;
+    rk::Scene scene;
+    std::string json_out, findings_out, summary_out, ext_out, hints_out;
+};
+
+namespace rk {
+
+// Live-opens a hardware encoder once and caches the answer (thread-safe).
+rk_context::HwProbe probe_hw_encoder(rk_context* ctx, const std::string& name);
+bool is_hw_encoder_name(const std::string& name);
+
+// Full semantic validation (needs FFmpeg): structural + codec/muxer/pixfmt rules.
+std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_stream_info* video,
+                                    const rk_audio_info* audio);
+
+std::string scene_summary(const Scene& s);
+std::string scene_primary_extension(const Scene& s);
+std::string scene_host_hints(const Scene& s);
+
+std::string capabilities_json(rk_context* ctx, bool force);
+std::string system_info_json(rk_context* ctx);
+
+}  // namespace rk
