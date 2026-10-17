@@ -39,6 +39,8 @@ public:
     QJsonObject readScene(const QString& id);  // {} if missing
     bool saveScene(const QJsonObject& scene, qint64 expectedRevision, qint64* outRevision, QString* err);
     int syncLibrary();
+    bool isCommandTrusted(const QString& command, const QString& workingDir);
+    bool setCommandTrusted(const QString& command, const QString& workingDir, bool trusted);
     Validation validate(const QJsonObject& scene);
 
     // Receives every core log line (any thread). One sink at a time.

@@ -185,7 +185,9 @@ int main(int argc, char* argv[]) {
                              {"diff", "light", "07-diff-light"}, {"settings", "light", "08-settings-light"},
                              {"quick", "dark", "09-quick-dark"}, {"graph", "dark", "10-graph-encoder-dark", "venc"},
                              {"library", "dark", "11-library-dark"}, {"quick", "dark", "12-quick-dark-tr", "", "tr"},
-                             {"graph", "light", "13-graph-encoder-light-tr", "venc", "tr"}};
+                             {"graph", "light", "13-graph-encoder-light-tr", "venc", "tr"},
+                             {"graph", "light", "14-postprocess-light", "+postprocess"},
+                             {"graph", "dark", "15-network-dark", "+output.network"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -205,7 +207,15 @@ int main(int argc, char* argv[]) {
             studio.setTheme(s.theme);
             if (studio.language() != (s.lang.isEmpty() ? "en" : s.lang)) studio.setLanguage(s.lang.isEmpty() ? "en" : s.lang);
             studio.setPage(s.page);
-            window->setProperty("selectedNode", s.node);
+            QString node = s.node;
+            if (node.startsWith('+') && studio.current()) {  // add a node of that type and select it
+                const QString type = node.mid(1);
+                QVariantMap data = type == "postprocess"
+                    ? QVariantMap{{"command", "\"C:\\Tools\\notify.exe\" \"{output_path}\""}}
+                    : QVariantMap{{"url", "srt://127.0.0.1:9000"}, {"protocolOptions", QVariantMap{{"latency", "200000"}}}};
+                node = studio.current()->addNode(type, data, 1200, 120);
+            }
+            window->setProperty("selectedNode", node);
             if (s.page == "diff" && studio.current()) {  // make a revision so Compare has something to show
                 studio.current()->setNodeSub("venc", "options", "cq", "23");
                 studio.current()->save();

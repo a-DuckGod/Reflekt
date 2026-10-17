@@ -1,6 +1,7 @@
 #include "export.h"
 
 #include "frames.h"
+#include "postprocess.h"
 #include "store.h"
 #include "tokens.h"
 
@@ -472,6 +473,34 @@ bool open_encoder(rk_export* ex, ChainRt& c) {
 
 // ---------------------------------------------------------------- worker
 
+// Lets FFmpeg abort a blocking connect/read/write on cancel, on failure, or when
+// a non-fatal network output has been given up on.
+int io_interrupt(void* opaque) {
+    auto* t = static_cast<MuxTarget*>(opaque);
+    return t->dead || (t->ex && (t->ex->cancelled || t->ex->failed)) ? 1 : 0;
+}
+
+// Network writer: drains the target's packet queue so a slow server only ever
+// delays its own output.
+void network_writer(rk_export* ex, MuxTarget* t) {
+    Logger::set_current_phase(RK_PHASE_ENCODE);
+    PacketPtr p;
+    while (t->packets->pop(p)) {
+        if (t->dead) continue;  // drain without writing
+        std::lock_guard lk(t->mu);
+        int r = av_interleaved_write_frame(t->oc, p.get());
+        p.reset();
+        if (r < 0) {
+            if (t->fail_on_error) {
+                ex->fail("Writing to " + t->url + " failed: " + av_err(r));
+                return;
+            }
+            t->dead = true;
+            ex->ctx->log.log(RK_LOG_WARN, "output {} failed ({}); continuing without it", t->url, av_err(r));
+        }
+    }
+}
+
 bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
     for (auto& [t, idx] : c.outs) {
         if (t->dead) continue;
@@ -479,6 +508,17 @@ bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
         p->stream_index = idx;
         AVStream* st = t->oc->streams[idx];
         av_packet_rescale_ts(p.get(), c.enc->time_base, st->time_base);
+        if (t->packets) {
+            if (t->fail_on_error) {
+                // The export depends on this output: wait for it (back-pressure).
+                if (!t->packets->push(std::move(p))) return false;
+            } else if (!t->packets->try_push(std::move(p))) {
+                t->dead = true;
+                t->packets->close();
+                ex->ctx->log.log(RK_LOG_WARN, "output {} can't keep up (send queue full); continuing without it", t->url);
+            }
+            continue;
+        }
         std::lock_guard lk(t->mu);
         int r = av_interleaved_write_frame(t->oc, p.get());
         if (r < 0) {
@@ -583,6 +623,7 @@ bool start_worker(rk_export* ex, ChainRt& c) {
 void close_targets(rk_export* ex, bool write_trailer) {
     PhaseScope ps(RK_PHASE_CLOSE);
     for (auto& t : ex->targets) {
+        t->stop_writer();  // flushes what the network writer still holds
         if (!t->oc) continue;
         if (write_trailer && t->header_written && !t->dead) {
             int r = av_write_trailer(t->oc);
@@ -602,6 +643,30 @@ void delete_partial_files(rk_export* ex) {
         if (t->is_file && t->created_file) {
             if (DeleteFileW(widen(t->url).c_str())) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
         }
+}
+
+// After a successful export: tokens describing the result, then each enabled
+// post-process node in scene order.
+void run_postprocessing(rk_export* ex, int64_t video_frames) {
+    if (ex->graph.postprocess.empty() || (ex->flags & RK_EXPORT_NULL_OUTPUT)) return;
+    TokenContext tc = ex->tokens;
+    std::string first_file;
+    for (auto& t : ex->targets)
+        if (t->is_file && t->created_file) { first_file = t->url; break; }
+    double duration = 0;
+    if (ex->has_video && video_frames > 0) duration = (double)video_frames * ex->video.fps_den / ex->video.fps_num;
+    else if (!ex->audio_in.empty() && ex->audio_in[0].info.sample_rate > 0)
+        duration = (double)ex->audio_in[0].next_pts / ex->audio_in[0].info.sample_rate;
+    std::filesystem::path fp(widen(first_file));
+    std::error_code ec;
+    auto size = first_file.empty() ? 0 : std::filesystem::file_size(fp, ec);
+    tc.extra["output_path"] = first_file;
+    tc.extra["output_dir"] = first_file.empty() ? "" : narrow(fp.parent_path().wstring());
+    tc.extra["output_name"] = first_file.empty() ? "" : narrow(fp.filename().wstring());
+    tc.extra["duration"] = std::format("{:.3f}", duration);
+    tc.extra["size_bytes"] = std::to_string(ec ? 0 : size);
+    tc.extra["frames"] = std::to_string(video_frames);
+    for (auto* n : ex->graph.postprocess) run_postprocess(ex->ctx, *n, tc);
 }
 
 void join_workers(rk_export* ex) {
@@ -724,6 +789,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         tc.height = ex->video.height;
         tc.fps = (double)ex->video.fps_num / ex->video.fps_den;
     }
+    ex->tokens = tc;
     std::set<std::string> used_paths;
     for (auto& rm : ex->graph.muxers) {
         std::vector<std::pair<int, size_t>> streams;  // (pin, rt chain)
@@ -764,6 +830,8 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
                 ex->fail("Cannot create muxer '" + mf + "': " + av_err(r));
                 break;
             }
+            t->ex = ex.get();
+            t->oc->interrupt_callback = {io_interrupt, t.get()};
             for (auto& [pin, ci] : streams) {
                 AVStream* st = avformat_new_stream(t->oc, nullptr);
                 ex->chains[ci]->outs.emplace_back(t.get(), st->index);
@@ -852,8 +920,15 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         }
 
         if (!(t->oc->oformat->flags & AVFMT_NOFILE)) {
-            AVDictionary* popts = t->output->type == NodeType::OutputNetwork ? dict_from(t->output->data.value("protocolOptions", json::object())) : nullptr;
-            int r = avio_open2(&t->oc->pb, t->url.c_str(), AVIO_FLAG_WRITE, nullptr, &popts);
+            AVDictionary* popts = nullptr;
+            if (t->output->type == NodeType::OutputNetwork) {
+                popts = dict_from(t->output->data.value("protocolOptions", json::object()));
+                // A dead server must not hang the export: give up on a stalled read/write
+                // after 10 s unless the scene sets its own timeout.
+                if (!av_dict_get(popts, "rw_timeout", nullptr, 0) && !av_dict_get(popts, "timeout", nullptr, 0))
+                    av_dict_set(&popts, "rw_timeout", "10000000", 0);
+            }
+            int r = avio_open2(&t->oc->pb, t->url.c_str(), AVIO_FLAG_WRITE, &t->oc->interrupt_callback, &popts);
             av_dict_free(&popts);
             if (r < 0) {
                 if (t->fail_on_error) {
@@ -884,6 +959,11 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         }
         t->header_written = true;
         ctx->log.log(RK_LOG_INFO, "output {} ({}, {} streams)", t->url, t->oc->oformat->name, t->oc->nb_streams);
+        if (t->output->type == NodeType::OutputNetwork) {
+            // ~10 s of packets at 60 fps with audio; beyond that a non-fatal output is dropped.
+            t->packets = std::make_unique<BoundedQueue<PacketPtr>>(1500);
+            t->writer = std::thread(network_writer, ex.get(), t.get());
+        }
     }
     if (ex->failed) {
         join_workers(ex.get());
@@ -970,6 +1050,7 @@ rk_result export_finish(rk_export* ex) {
     {
         PhaseScope ps(RK_PHASE_CLOSE);
         ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, ex->final_fps);
+        run_postprocessing(ex, frames);
     }
     return RK_OK;
 }

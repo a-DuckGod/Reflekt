@@ -1,10 +1,12 @@
 // Graph executor: one worker thread per encoder chain (filters + encoder), a
 // bounded queue in front of each (back-pressure), and a mutex per output so
-// several chains can interleave packets into the same file. Each encoder is
+// several chains can interleave packets into the same file. Network outputs
+// are written by a thread of their own behind a packet queue. Each encoder is
 // opened, used and freed on its chain's worker, never on the host's thread.
 #pragma once
 
 #include "context.h"
+#include "tokens.h"
 #include "util.h"
 
 #include <atomic>
@@ -28,6 +30,14 @@ public:
         std::unique_lock lk(m_);
         not_full_.wait(lk, [&] { return q_.size() < cap_ || closed_; });
         if (closed_) return false;
+        q_.push_back(std::move(v));
+        not_empty_.notify_one();
+        return true;
+    }
+    // Never waits: false if full or closed.
+    bool try_push(T&& v) {
+        std::lock_guard lk(m_);
+        if (closed_ || q_.size() >= cap_) return false;
         q_.push_back(std::move(v));
         not_empty_.notify_one();
         return true;
@@ -66,8 +76,18 @@ struct MuxTarget {
     AVFormatContext* oc = nullptr;
     std::mutex mu;
     bool header_written = false;
-    bool dead = false;  // a non-fatal network output that failed
+    std::atomic<bool> dead{false};  // a non-fatal network output that failed or fell behind
     bool created_file = false;
+    // Network targets get their own writer thread, so a slow or stalled server
+    // can't hold up the encoders (and with them every other output).
+    std::unique_ptr<BoundedQueue<PacketPtr>> packets;
+    std::thread writer;
+    rk_export* ex = nullptr;  // for the I/O interrupt callback
+    void stop_writer() {
+        if (packets) packets->close();
+        if (writer.joinable()) writer.join();
+    }
+    ~MuxTarget() { stop_writer(); }
 };
 
 struct ChainRt {
@@ -114,6 +134,7 @@ struct rk_export {
     std::vector<rk_chapter> chapters;
     std::vector<std::string> chapter_titles;
     uint32_t flags = 0;
+    rk::TokenContext tokens;  // filename tokens, reused for post-processing
 
     std::vector<std::unique_ptr<rk::ChainRt>> chains;
     std::vector<std::unique_ptr<rk::MuxTarget>> targets;

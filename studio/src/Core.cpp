@@ -98,6 +98,14 @@ bool Core::saveScene(const QJsonObject& scene, qint64 expectedRevision, qint64* 
     return true;
 }
 
+bool Core::isCommandTrusted(const QString& command, const QString& workingDir) {
+    return ctx_ && rk_store_is_command_trusted(ctx_, command.toUtf8().constData(), workingDir.toUtf8().constData()) == 1;
+}
+
+bool Core::setCommandTrusted(const QString& command, const QString& workingDir, bool trusted) {
+    return ctx_ && rk_store_set_command_trusted(ctx_, command.toUtf8().constData(), workingDir.toUtf8().constData(), trusted ? 1 : 0) == RK_OK;
+}
+
 int Core::syncLibrary() {
     if (!ctx_) return 0;
     return rk_store_sync_library(ctx_, QDir::toNativeSeparators(libraryDir()).toUtf8().constData());

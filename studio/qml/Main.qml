@@ -40,6 +40,7 @@ ApplicationWindow {
         highlightedText: Theme.textOnAccent
         placeholderText: Theme.text3
         mid: Theme.border
+        midlight: Theme.borderStrong  // Basic style: unchecked Switch track
         dark: Theme.accent          // Basic style: checked Switch track, Slider fill
         light: Theme.surfaceRaised
         toolTipBase: Theme.surfaceRaised

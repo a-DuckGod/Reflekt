@@ -1,6 +1,7 @@
 // C ABI facade. Every entry point catches exceptions: nothing C++ crosses the boundary.
 #include "context.h"
 #include "export.h"
+#include "postprocess.h"
 #include "store.h"
 
 #include <reflekt/product_config.h>
@@ -103,6 +104,28 @@ RK_API rk_result RK_CALL rk_store_save_scene_json(rk_context* ctx, const char* j
             return RK_E_IO;
         }
         if (out_revision) *out_revision = rev;
+        return RK_OK;
+    }
+    RK_GUARD(return RK_E_INTERNAL)
+}
+
+RK_API int32_t RK_CALL rk_store_is_command_trusted(rk_context* ctx, const char* command, const char* working_dir) {
+    if (!ctx || !command) return 0;
+    try {
+        return rk::is_command_trusted(ctx->store_dir, command, working_dir ? working_dir : "") ? 1 : 0;
+    }
+    RK_GUARD(return 0)
+}
+
+RK_API rk_result RK_CALL rk_store_set_command_trusted(rk_context* ctx, const char* command, const char* working_dir, int32_t trusted) {
+    if (!ctx || !command) return RK_E_INVALID_ARG;
+    try {
+        std::string err;
+        if (!rk::set_command_trusted(ctx->store_dir, command, working_dir ? working_dir : "", trusted != 0, err)) {
+            std::lock_guard lk(ctx->mu);
+            ctx->last_error = err;
+            return RK_E_IO;
+        }
         return RK_OK;
     }
     RK_GUARD(return RK_E_INTERNAL)

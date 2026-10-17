@@ -9,6 +9,7 @@ set(REFLEKT_CORE_SOURCES
   src/frames.cpp
   src/store.cpp
   src/tokens.cpp
+  src/postprocess.cpp
 )
 
 function(reflekt_core_common target)

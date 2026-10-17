@@ -323,16 +323,67 @@ Rectangle {
             spacing: Theme.s2
             LText { label: qsTr("URL"); mono: true; value: insp.d.url || ""; placeholder: "srt://host:port  rtmp://…  udp://…"; onCommit: v => insp.set("url", v) }
             LSwitch { label: qsTr("Fail the export if this output fails"); checked: !!insp.d.failExportOnError; onCommit: v => insp.set("failExportOnError", v) }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Network outputs run in parallel with file outputs. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Sent by its own thread: a slow server never holds up the file outputs. If it can't keep up (about 10 s behind) or stops responding for 10 s, it's dropped, or the export fails when the switch above is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
+            SectionHeader { text: qsTr("Protocol options") }
+            Repeater {
+                model: Object.keys(insp.d.protocolOptions || {})
+                delegate: RowLayout {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    Text { text: modelData; font.family: Theme.mono; color: Theme.text; Layout.preferredWidth: 110; elide: Text.ElideRight }
+                    TextField { Layout.fillWidth: true; font.family: Theme.mono; text: String(insp.d.protocolOptions[modelData]); onEditingFinished: insp.sub("protocolOptions", modelData, text); Accessible.name: modelData }
+                    PillButton { compact: true; kind: "ghost"; text: "×"; onClicked: insp.sub("protocolOptions", modelData, ""); Accessible.name: qsTr("Remove %1").arg(modelData) }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                TextField { id: poKey; Layout.preferredWidth: 110; placeholderText: "rw_timeout"; font.family: Theme.mono; Accessible.name: qsTr("Option name") }
+                TextField { id: poVal; Layout.fillWidth: true; placeholderText: qsTr("value"); font.family: Theme.mono; Accessible.name: qsTr("Option value") }
+                PillButton { compact: true; text: qsTr("Add"); enabled: poKey.text !== ""; onClicked: { insp.sub("protocolOptions", poKey.text, poVal.text); poKey.text = ""; poVal.text = "" } }
+            }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Examples: rw_timeout (µs), latency and passphrase (SRT), rtmp_live, pkt_size (UDP).") }
         }
     }
     Component {
         id: postC
         ColumnLayout {
+            id: pp
             spacing: Theme.s2
-            LText { label: qsTr("Command"); mono: true; value: insp.d.command || ""; placeholder: "\"C:\\tools\\notify.exe\" {output_path}"; help: qsTr("Tokens: {output_path} {output_dir} {duration} {scene} {size_bytes}. Runs after a successful export (milestone M4)."); onCommit: v => insp.set("command", v) }
-            LText { label: qsTr("Working folder"); value: insp.d.workingDir || ""; onCommit: v => insp.set("workingDir", v) }
-            LSwitch { label: qsTr("Wait for it to finish"); checked: !!insp.d.waitForExit; onCommit: v => insp.set("waitForExit", v) }
+            // Re-read on every doc change (approvals live outside the scene).
+            readonly property bool trusted: { const dep = insp.doc.nodes; return insp.doc.isCommandTrusted(insp.n.id) }
+            // What the user types here is theirs: approve it on this PC right away.
+            function commit(key, v) { insp.set(key, v); if ((key === "command" ? v : insp.d.command)) insp.doc.setCommandTrusted(insp.n.id, true) }
+            LText { label: qsTr("Command"); mono: true; value: insp.d.command || ""; placeholder: "\"C:\\tools\\notify.exe\" \"{output_path}\""; help: qsTr("Runs after a successful export. Tokens: {output_path} {output_dir} {output_name} {duration} {frames} {size_bytes} {scene} {date} {time}. Put quotes around paths."); onCommit: v => pp.commit("command", v) }
+            LText { label: qsTr("Working folder"); value: insp.d.workingDir || ""; onCommit: v => pp.commit("workingDir", v) }
+            LSwitch { label: qsTr("Wait for it to finish (output goes to the log)"); checked: insp.d.waitForExit !== false; onCommit: v => insp.set("waitForExit", v) }
+            Rectangle {
+                visible: !!insp.d.command
+                Layout.fillWidth: true
+                implicitHeight: trustCol.implicitHeight + 16
+                radius: Theme.radiusControl
+                readonly property color tone: pp.trusted ? Theme.ok : Theme.warn
+                color: Qt.rgba(tone.r, tone.g, tone.b, 0.10)
+                border.width: 1
+                border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.4)
+                ColumnLayout {
+                    id: trustCol
+                    x: 8; y: 8
+                    width: parent.width - 16
+                    spacing: Theme.s1
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.text
+                        text: pp.trusted ? qsTr("✓ Approved on this PC: Reflekt will run this command after exports.")
+                                         : qsTr("⚠ Not approved on this PC, so it won't run. A scene from someone else can contain any command: only approve one you recognise.")
+                    }
+                    Text { visible: !pp.trusted; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: insp.d.command || "" }
+                    RowLayout {
+                        PillButton { compact: true; visible: !pp.trusted; kind: "primary"; text: qsTr("Approve"); onClicked: insp.doc.setCommandTrusted(insp.n.id, true) }
+                        PillButton { compact: true; visible: pp.trusted; text: qsTr("Revoke"); onClicked: insp.doc.setCommandTrusted(insp.n.id, false) }
+                    }
+                }
+            }
         }
     }
     Component {

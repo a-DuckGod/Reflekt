@@ -92,6 +92,9 @@ public:
     Q_INVOKABLE bool connectNodes(const QString& fromId, const QString& toId);
     Q_INVOKABLE void disconnectInput(const QString& toId, const QString& toPin);
     Q_INVOKABLE void allowFinding(const QString& code, const QString& nodeId);  // adds a validationOverride
+    // Post-process commands run only when approved on this PC (see core postprocess.h).
+    Q_INVOKABLE bool isCommandTrusted(const QString& nodeId) const;
+    Q_INVOKABLE void setCommandTrusted(const QString& nodeId, bool trusted);
 
     // ---- modes ----
     Q_INVOKABLE void applyQuick(const QVariantMap& settings);  // regenerates the graph (undoable)

@@ -1,6 +1,7 @@
 // Semantic validation shared by every host: the editor shows these findings on
 // nodes, the plug-in refuses to export while errors remain, the CLI prints them.
 #include "context.h"
+#include "postprocess.h"
 #include "util.h"
 
 #include <algorithm>
@@ -198,13 +199,31 @@ std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_st
         for (auto* o : rm.outputs) {
             if (o->type == NodeType::OutputNetwork) {
                 std::string url = o->str("url");
-                if (!avio_find_protocol_name(url.c_str()))
+                const char* proto = avio_find_protocol_name(url.c_str());
+                if (!proto) {
                     out.push_back({Severity::Error, o->id, "E_PROTOCOL_UNAVAILABLE", "This FFmpeg build cannot open '" + url + "'."});
+                    continue;
+                }
+                std::string pr = proto;
+                if (pr.starts_with("rtmp") && fmt != "flv")
+                    out.push_back({Severity::Warning, o->id, "W_NETWORK_CONTAINER", "RTMP servers expect FLV; this output uses " + fmt + "."});
+                else if ((pr == "srt" || pr == "udp" || pr == "rtp") && fmt != "mpegts" && fmt != "rtp_mpegts")
+                    out.push_back({Severity::Warning, o->id, "W_NETWORK_CONTAINER",
+                                   pr + " carries a continuous stream; use MPEG-TS (this output uses " + fmt + ")."});
+                if (!o->data.value("failExportOnError", false) && g.muxers.size() == 1 && rm.outputs.size() == 1)
+                    out.push_back({Severity::Info, o->id, "I_NETWORK_ONLY",
+                                   "This scene only streams. If the stream fails the export still succeeds; turn on 'Fail the export if this output fails' to be told."});
             }
         }
     }
-    for (auto* p : g.postprocess)
-        out.push_back({Severity::Warning, p->id, "W_POSTPROCESS_PENDING", "Post-processing is not implemented yet and will be skipped."});
+    for (auto* p : g.postprocess) {
+        std::string cmd = p->str("command");
+        if (cmd.empty())
+            out.push_back({Severity::Warning, p->id, "W_POSTPROCESS_EMPTY", p->label + " has no command; it does nothing."});
+        else if (!is_command_trusted(ctx->store_dir, cmd, p->str("workingDir")))
+            out.push_back({Severity::Warning, p->id, "W_POSTPROCESS_UNTRUSTED",
+                           "This scene runs a command after export that hasn't been approved on this PC, so it will be skipped: " + cmd});
+    }
 
     apply_overrides(s, out);
     return out;

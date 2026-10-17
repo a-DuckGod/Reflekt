@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <winsock2.h>  // before windows.h
 #include <windows.h>
 #include <objbase.h>
 
@@ -322,6 +323,129 @@ TEST_CASE("h264_mf leaves an STA host thread's COM apartment intact (skipped whe
     CHECK(after != RPC_E_CHANGED_MODE);
     CHECK(after != S_OK);
     CHECK(after == S_FALSE);
+}
+
+TEST_CASE("network output: a local TCP receiver gets every frame, alongside the file") {
+    const std::string port = "19431";
+    auto received = out_path("net-received.ts");
+    std::error_code ec;
+    fs::remove(fs::path(std::u8string(received.begin(), received.end())), ec);
+    // FFmpeg as the server; Reflekt connects to it as a client.
+    std::thread receiver([&] {
+        run("\"" REFLEKT_FFMPEG_EXE "\" -v error -y -f mpegts -i \"tcp://127.0.0.1:" + port + "?listen=1&listen_timeout=15000\" -c copy \"" +
+            received + "\"");
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "aac");
+    node(j, "mux2", "muxer", {{"format", "mpegts"}});
+    node(j, "net", "output.network", {{"url", "tcp://127.0.0.1:" + port}, {"failExportOnError", true}});
+    link(j, "venc", "mux2", "in0");
+    link(j, "aenc", "mux2", "in1");
+    link(j, "mux2", "net");
+    auto out = out_path("net-file.mkv");
+    auto r = encode(j, out, {});
+    receiver.join();
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(frames_of(stream(ffprobe(out), 0)) == 30);
+    auto p = ffprobe(received);
+    CHECK(frames_of(stream(p, 0)) == 30);
+    CHECK(p["streams"].size() == 2);
+}
+
+TEST_CASE("network output that can't connect: non-fatal is skipped, fatal fails the export") {
+    auto make = [](bool fatal) {
+        auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+        node(j, "mux2", "muxer", {{"format", "mpegts"}});
+        node(j, "net", "output.network", {{"url", "tcp://127.0.0.1:1"}, {"failExportOnError", fatal}});  // nothing listens on port 1
+        link(j, "venc", "mux2", "in0");
+        link(j, "mux2", "net");
+        return j;
+    };
+    auto out = out_path("net-skip.mkv");
+    auto r = encode(make(false), out, {});
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(frames_of(stream(ffprobe(out), 0)) == 30);
+
+    auto out2 = out_path("net-fatal.mkv");
+    auto r2 = encode(make(true), out2, {});
+    CHECK(r2.begin != RK_OK);
+    CHECK(r2.error.find("tcp://127.0.0.1:1") != std::string::npos);
+    CHECK_FALSE(exists(out2));  // partial file removed
+}
+
+TEST_CASE("network output whose server stops reading doesn't hold up the export") {
+    // A server that accepts and then never reads: once the socket buffers fill,
+    // every write to it blocks.
+    WSADATA wsa;
+    REQUIRE(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    REQUIRE(bind(ls, (sockaddr*)&addr, sizeof addr) == 0);
+    int len = sizeof addr;
+    getsockname(ls, (sockaddr*)&addr, &len);
+    listen(ls, 1);
+    int rcvbuf = 4096;
+    SOCKET conn = INVALID_SOCKET;
+    std::thread acceptor([&] {
+        conn = accept(ls, nullptr, nullptr);
+        setsockopt(conn, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof rcvbuf);
+    });
+
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}, {"crf", "0"}}}}, "matroska");
+    node(j, "mux2", "muxer", {{"format", "mpegts"}});
+    node(j, "net", "output.network",
+         {{"url", "tcp://127.0.0.1:" + std::to_string(ntohs(addr.sin_port))}, {"protocolOptions", {{"rw_timeout", "2000000"}}}});
+    link(j, "venc", "mux2", "in0");
+    link(j, "mux2", "net");
+    auto out = out_path("net-stalled.mkv");
+    EncodeOpts o;
+    o.width = 1280;
+    o.height = 720;
+    o.frames = 120;  // lossless 720p: far more than the socket buffers hold
+    auto t0 = std::chrono::steady_clock::now();
+    auto r = encode(j, out, o);
+    auto secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    acceptor.join();
+    closesocket(conn);
+    closesocket(ls);
+    WSACleanup();
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK(frames_of(stream(ffprobe(out), 0)) == 120);
+    MESSAGE("export with a stalled network output took " << secs << " s");
+    CHECK(secs < 15);  // bounded by the 2 s I/O timeout, not by the server
+}
+
+TEST_CASE("post-process runs only when approved, with the result's tokens") {
+    auto marker = out_path("pp-marker.txt");
+    auto marker_path = fs::path(std::u8string(marker.begin(), marker.end()));
+    std::error_code ec;
+    fs::remove(marker_path, ec);
+    const std::string cmd = "cmd.exe /c echo {output_name}^|{frames}^|{size_bytes}^|{scene}> \"" + marker + "\"";
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    node(j, "pp", "postprocess", {{"command", cmd}, {"waitForExit", true}});
+    auto out = out_path("pp.mkv");
+
+    // Not approved: validation says so and the export succeeds without running it.
+    REQUIRE(rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 0) == RK_OK);
+    CHECK(has_finding(findings(j), "W_POSTPROCESS_UNTRUSTED", "warning"));
+    auto r = encode(j, out, {});
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    CHECK_FALSE(fs::exists(marker_path));
+
+    // Approved: it runs after the file is complete.
+    REQUIRE(rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 1) == RK_OK);
+    CHECK(rk_store_is_command_trusted(ctx(), cmd.c_str(), "") == 1);
+    CHECK_FALSE(has_finding(findings(j), "W_POSTPROCESS_UNTRUSTED"));
+    r = encode(j, out, {});
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    REQUIRE(fs::exists(marker_path));
+    std::string text = th::run("cmd.exe /c type \"" + marker + "\"");
+    auto size = fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    CHECK(text.find("pp.mkv|30|" + std::to_string(size) + "|" + j["name"].get<std::string>()) != std::string::npos);
+    rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 0);
 }
 
 TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PATH") {

@@ -7,7 +7,7 @@ add_executable(reflekt-tests
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
-target_link_libraries(reflekt-tests PRIVATE reflekt_core_static)
+target_link_libraries(reflekt-tests PRIVATE reflekt_core_static ws2_32)
 reflekt_link_ffmpeg(reflekt-tests)
 target_include_directories(reflekt-tests PRIVATE ${CMAKE_SOURCE_DIR}/cli ${CMAKE_SOURCE_DIR}/third_party)
 target_compile_definitions(reflekt-tests PRIVATE

@@ -418,6 +418,21 @@ void SceneDoc::disconnectInput(const QString& toId, const QString& toPin) {
     });
 }
 
+bool SceneDoc::isCommandTrusted(const QString& nodeId) const {
+    QJsonObject data = nodeObj(nodeId)["data"].toObject();
+    QString cmd = data["command"].toString();
+    return !cmd.isEmpty() && Core::instance().isCommandTrusted(cmd, data["workingDir"].toString());
+}
+
+void SceneDoc::setCommandTrusted(const QString& nodeId, bool trusted) {
+    QJsonObject data = nodeObj(nodeId)["data"].toObject();
+    QString cmd = data["command"].toString();
+    if (cmd.isEmpty()) return;
+    Core::instance().setCommandTrusted(cmd, data["workingDir"].toString(), trusted);
+    emit changed();  // the inspector's approval state
+    scheduleValidate();
+}
+
 void SceneDoc::allowFinding(const QString& code, const QString& nodeId) {
     apply(tr("Allow %1").arg(code), [&](QJsonObject& d) {
         QJsonArray ov = d["validationOverrides"].toArray();
