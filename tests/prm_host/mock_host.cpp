@@ -5,6 +5,9 @@
 //
 //   reflekt-prm-harness <Reflekt.prm> <scene.json> <output> [--frames N] [--pull] [--cancel-after N]
 //                       [--audio mono|stereo|5.1|none] [--video none] [--deep]
+//                       [--refuse-vuya] [--deliver-bgra]
+//   --refuse-vuya   the push loop fails when asked for VUYA (as an older host might)
+//   --deliver-bgra  the push loop hands over BGRA whatever was asked for
 #include <PrSDKAudioSuite.h>
 #include <PrSDKErrorSuite.h>
 #include <PrSDKExport.h>
@@ -46,7 +49,7 @@ struct Opts {
     std::wstring prm, out;
     std::string scene_path;
     int frames = 60, cancel_after = -1;
-    bool pull = false, deep = false, video = true;
+    bool pull = false, deep = false, video = true, refuse_vuya = false, deliver_bgra = false;
     std::string audio = "stereo";
     int width = 640, height = 360;
     PrTime tpf = kTicks / 30;
@@ -197,9 +200,16 @@ struct FakePPix {
 
 // Picture: top half red, bottom half blue (+ a frame-dependent stripe). Stored
 // bottom-up, which is what Reflekt.prm assumes Premiere delivers for BGRA.
+// A 64x64 patch at (20, h/2+20) holds a green outside the RGB gamut: Y/U/V 145/54/34,
+// as in a real test clip. In VUYA it is delivered as is (Premiere's own YUV); in RGB
+// formats it arrives clipped, as Premiere would clip it.
+constexpr int kPatchY = 145, kPatchU = 54, kPatchV = 34;
+bool in_patch(int x, int y) { return x >= 20 && x < 84 && y >= g.height / 2 + 20 && y < g.height / 2 + 84; }
+
 PPixHand make_ppix(PrPixelFormat fmt, int frame) {
     auto* p = new FakePPix{{}, g.width, g.height, 0, fmt};
     int bpp = fmt == PrPixelFormat_BGRA_4444_32f ? 16 : fmt == PrPixelFormat_BGRA_4444_16u ? 8 : 4;
+    const bool vuya = fmt == PrPixelFormat_VUYA_4444_8u_709;
     g_last_format = fmt;
     p->rowbytes = g.width * bpp + 64;  // padding, like real PPixes may have
     p->data.assign((size_t)p->rowbytes * g.height, 0);
@@ -209,6 +219,16 @@ PPixHand make_ppix(PrPixelFormat fmt, int frame) {
         for (int x = 0; x < g.width; ++x) {
             float r = y < g.height / 2 ? 1.f : 0.f, gg = 0.f, b = y < g.height / 2 ? 0.f : 1.f;
             if (x == frame % g.width) gg = 1.f;
+            if (in_patch(x, y)) { r = 0.f; gg = 216.f / 255.f; b = 0.f; }  // the patch clipped to RGB
+            if (vuya) {  // Rec.709, video range, bytes V U Y A
+                int Y = (int)std::lround(16 + 219 * (0.2126f * r + 0.7152f * gg + 0.0722f * b));
+                int U = (int)std::lround(128 + 224 * (-0.1146f * r - 0.3854f * gg + 0.5f * b));
+                int V = (int)std::lround(128 + 224 * (0.5f * r - 0.4542f * gg - 0.0458f * b));
+                if (in_patch(x, y)) { Y = kPatchY; U = kPatchU; V = kPatchV; }
+                unsigned char* px = reinterpret_cast<unsigned char*>(row) + x * 4;
+                px[0] = (unsigned char)V; px[1] = (unsigned char)U; px[2] = (unsigned char)Y; px[3] = 255;
+                continue;
+            }
             float px[4] = {b, gg, r, 1.f};
             for (int c = 0; c < 4; ++c) {
                 if (bpp == 4) row[x * 4 + c] = (char)(unsigned char)(px[c] * 255);
@@ -241,12 +261,13 @@ PrSDKExporterUtilitySuite make_util_suite() {
     s.DoMultiPassExportLoop = [](csSDK_uint32, const ExportLoopRenderParams* p, csSDK_uint32, PrSDKMultipassExportLoopFrameCompletionFunction fn,
                                  void* data) -> prSuiteError {
         if (g.pull) return suiteError_NotImplemented;  // force the plug-in's pull fallback
+        if (g.refuse_vuya && p->inFinalPixelFormat == PrPixelFormat_VUYA_4444_8u_709) return suiteError_RenderInvalidPixelFormat;
         int frames = (int)((p->inEndTime - p->inStartTime) / g.tpf);
         for (int f = 0; f < frames; ++f) {
             if (f == g.cancel_after) g_cancel_requested = true;  // user pressed Cancel: renders now report Abort
             // Exercise the repeat path: frame 10 is delivered once with repeat count 2.
             csSDK_uint32 repeat = (f == 10 && frames > 12) ? 2 : 1;
-            PPixHand pix = make_ppix(p->inFinalPixelFormat, f);
+            PPixHand pix = make_ppix(g.deliver_bgra ? PrPixelFormat_BGRA_4444_8u : p->inFinalPixelFormat, f);
             prSuiteError e = fn(0, (csSDK_uint32)f, repeat, pix, data);
             delete as_fake(pix);
             g_frames_rendered += repeat;
@@ -298,6 +319,7 @@ PrSDKSequenceAudioSuite make_audio_suite() {
         return malNoError;
     };
     s.GetMaxBlip = [](csSDK_uint32, PrTime, csSDK_int32* m) -> prSuiteError { *m = 1600; return malNoError; };
+    s.ResetAudioToBeginning = [](csSDK_uint32) -> prSuiteError { g_audio_pos = 0; return malNoError; };
     return s;
 }
 
@@ -425,6 +447,8 @@ int main(int argc, char** argv) {
         else if (a == "--cancel-after") g.cancel_after = atoi(argv[++i]);
         else if (a == "--audio") g.audio = argv[++i];
         else if (a == "--video") g.video = std::string(argv[++i]) != "none";
+        else if (a == "--refuse-vuya") g.refuse_vuya = true;
+        else if (a == "--deliver-bgra") g.deliver_bgra = true;
     }
 
     static auto ps = make_param_suite();
@@ -575,7 +599,10 @@ int main(int argc, char** argv) {
     ex.maximumRenderQuality = g.deep;
     prMALError r = entry(exSelExport2, &std, &ex, nullptr);
     printf("export returned %d, frames rendered by host %d, audio samples %lld\n", (int)r, g_frames_rendered, (long long)g_audio_pos);
-    const char* fmt = g_last_format == PrPixelFormat_BGRA_4444_32f ? "BGRA 32f" : g_last_format == PrPixelFormat_BGRA_4444_16u ? "BGRA 16u" : "BGRA 8u";
+    const char* fmt = g_last_format == PrPixelFormat_BGRA_4444_32f ? "BGRA 32f"
+                      : g_last_format == PrPixelFormat_BGRA_4444_16u ? "BGRA 16u"
+                      : g_last_format == PrPixelFormat_VUYA_4444_8u_709 ? "VUYA 8u"
+                                                                         : "BGRA 8u";
     printf("render format: %s\n", g_frames_rendered ? fmt : "none");
     if (g.cancel_after >= 0) {
         check(r == exportReturn_Abort, "export reports user cancel");

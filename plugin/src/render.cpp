@@ -59,11 +59,22 @@ struct ExportJob {
         return false;
     }
 
-    void set_depth(int bits) {
+    // 8-bit SDR asks for Rec.709 VUYA: Premiere hands over its own YUV, so nothing is
+    // clipped to RGB gamut (saturated or super-white source values survive) and neither
+    // side spends CPU on a YUV->RGB->YUV round trip.
+    void set_depth(int bits, bool yuv = false) {
+        if (bits == 8 && yuv) {
+            pixfmt = PrPixelFormat_VUYA_4444_8u_709;
+            vi.pixel_format = RK_PIX_VUYA8;
+            return;
+        }
         pixfmt = bits == 32 ? PrPixelFormat_BGRA_4444_32f : bits == 16 ? PrPixelFormat_BGRA_4444_16u : PrPixelFormat_BGRA_4444_8u;
         vi.pixel_format = bits == 32 ? RK_PIX_BGRA32F : bits == 16 ? RK_PIX_BGRA16 : RK_PIX_BGRA8;
     }
     int depth() const { return pixfmt == PrPixelFormat_BGRA_4444_32f ? 32 : pixfmt == PrPixelFormat_BGRA_4444_16u ? 16 : 8; }
+    bool yuv() const { return pixfmt == PrPixelFormat_VUYA_4444_8u_709; }
+    const char* format_name() const { return yuv() ? "VUYA 709" : depth() == 32 ? "BGRA float" : depth() == 16 ? "BGRA 16" : "BGRA 8"; }
+    bool format_refused = false;  // Premiere delivered another format than the one requested
 
     // ---- audio ----
     bool pull_audio_until(int64_t target) {
@@ -98,9 +109,11 @@ struct ExportJob {
         if (in.ppix->GetPixels(pix, PrPPixBufferAccess_ReadOnly, &base) != malNoError || !base)
             return fail("Premiere returned an empty frame.");
         PrPixelFormat got = pixfmt;
-        if (in.ppix->GetPixelFormat(pix, &got) == malNoError && got != pixfmt)
+        if (in.ppix->GetPixelFormat(pix, &got) == malNoError && got != pixfmt) {
+            if (frames_sent == 0) format_refused = true;
             return fail("Premiere delivered pixel format " + std::to_string((unsigned)got) + " instead of the requested " +
                         std::to_string((unsigned)pixfmt) + ".");
+        }
         in.ppix->GetRowBytes(pix, &row_bytes);
         prRect bounds{};
         in.ppix->GetBounds(pix, &bounds);
@@ -253,7 +266,10 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         vi.timebase_num = vi.fps_den;
         vi.timebase_den = vi.fps_num;
         vi.field_order = field.value.intValue == prFieldsUpperFirst ? RK_FIELD_TFF : field.value.intValue == prFieldsLowerFirst ? RK_FIELD_BFF : RK_FIELD_PROGRESSIVE;
-        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32);
+        // REFLEKT_PR_RGB=1 forces the previous BGRA path (for comparisons).
+        wchar_t rgb_env[4];
+        const bool force_rgb = GetEnvironmentVariableW(L"REFLEKT_PR_RGB", rgb_env, 4) > 0 && rgb_env[0] == L'1';
+        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32, !deep && hdr == "none" && !force_rgb);
         // Colour of the RGB frames we asked Premiere for (see query_color_space).
         vi.color_space = hdr == "none" ? 1 : 9;       // bt709 / bt2020nc: matrix the core converts with
         vi.color_primaries = hdr == "none" ? 1 : 9;   // bt709 / bt2020
@@ -318,7 +334,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
     d.chapters = chapters.data();
     d.chapter_count = (uint32_t)chapters.size();
     c.log(RK_LOG_INFO, "export '" + si.name + "' -> " + out + " (" + std::to_string(job.vi.width) + "x" + std::to_string(job.vi.height) +
-                           ", " + std::to_string(job.total_frames) + " frames, " + (job.video ? std::to_string(job.depth()) + "-bit" : std::string("no video")) + ", hdr=" + hdr +
+                           ", " + std::to_string(job.total_frames) + " frames, " + (job.video ? std::string(job.format_name()) + " frames" : std::string("no video")) + ", hdr=" + hdr +
                            ", audio " + (job.audio ? layout : "off") + ", " + std::to_string(chapters.size()) + " chapters)");
     rk_result r = c.api.rk_export_begin(c.ctx, &d, &job.ex);
     if (r != RK_OK) {
@@ -366,10 +382,16 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             p.inReservedProgressPreRender = 0;
             p.inReservedProgressPostRender = 0;
             prSuiteError e = in.util->DoMultiPassExportLoop(exID, &p, 1, push_callback, &job);
-            if (e != malNoError && job.frames_sent == 0 && !job.aborted && job.error.empty() && job.depth() == 16) {
-                // 16-bit refused: retry with float, which every Premiere render path supports.
-                c.log(RK_LOG_WARN, "push render loop refused 16-bit frames (" + std::to_string(e) + "); retrying with 32-bit float");
-                job.set_depth(32);
+            const bool refused = job.frames_sent == 0 && !job.aborted && (e != malNoError || job.format_refused) &&
+                                 (job.error.empty() || job.format_refused);
+            if (refused && (job.depth() == 16 || job.yuv())) {
+                // 16-bit or VUYA refused: retry with float / 8-bit BGRA, which every Premiere render path supports.
+                const bool was_yuv = job.yuv();
+                c.log(RK_LOG_WARN, std::string("push render loop refused ") + job.format_name() + " frames (" + std::to_string(e) +
+                                       (job.error.empty() ? "" : ": " + job.error) + "); retrying with " + (was_yuv ? "8-bit BGRA" : "32-bit float"));
+                job.error.clear();
+                job.format_refused = false;
+                job.set_depth(was_yuv ? 8 : 32);
                 c.api.rk_export_cancel(job.ex);
                 c.api.rk_export_destroy(job.ex);
                 job.ex = nullptr;
@@ -377,8 +399,8 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 if (c.api.rk_export_begin(c.ctx, &d, &job.ex) != RK_OK) {
                     job.fail(job.ex ? c.api.rk_export_last_error(job.ex) : c.api.rk_context_last_error(c.ctx));
                 } else {
+                    if (job.audio_open && job.samples_sent > 0) in.audio->ResetAudioToBeginning(job.audio_id);
                     job.samples_sent = 0;
-                    if (job.audio_open) in.audio->ResetAudioToBeginning(job.audio_id);
                     p.inFinalPixelFormat = job.pixfmt;
                     e = in.util->DoMultiPassExportLoop(exID, &p, 1, push_callback, &job);
                 }

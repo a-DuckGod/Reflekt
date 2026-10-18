@@ -2,7 +2,26 @@
 
 FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt Studio scene editor and the Reflekt Transcode batch tool. Licence: GPL-3 (see [docs/M0-plan.md §9](docs/M0-plan.md)).
 
-**Status: M4 done: network outputs, post-processing, Reflekt Transcode, Inno Setup installer and signed auto-updates. Still to test by hand: the installer's exporter step with Premiere closed, and a real update from your server** — see [docs/M4-report.md](docs/M4-report.md). Earlier: [M3](docs/M3-report.md) (Studio, hand-tested in [M3-hand-test-results](docs/M3-hand-test-results.md)), [M2](docs/M2-report.md) (plug-in, tested in real Premiere Pro 26.5 and Media Encoder), [M1](docs/M1-report.md) (core). Licence: GPL-3 ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)).
+**Status: M5 done.** In Media Encoder on the same Premiere sequence:
+- **Quality:** Reflekt matches Premiere's built-in H.264/HEVC export (VMAF 86.0 for all).
+- **Software H.264:** Reflekt is 24 % faster.
+- **HEVC NVENC:** within 10 %.
+- **H.264 NVENC:** still slower.
+
+Also done:
+- leak checks: a 900-iteration soak and AddressSanitizer;
+- an error-handling pass;
+- a fix for colours that were clipped on the way through RGB.
+
+See [docs/M5-report.md](docs/M5-report.md).
+
+Earlier milestones:
+- [M4](docs/M4-report.md): network outputs, post-processing, Reflekt Transcode, installer, signed updates.
+- [M3](docs/M3-report.md): Studio, hand-tested in [M3-hand-test-results](docs/M3-hand-test-results.md).
+- [M2](docs/M2-report.md): plug-in, tested in real Premiere Pro 26.5 and Media Encoder.
+- [M1](docs/M1-report.md): core.
+
+Licence: GPL-3 ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)).
 
 ## Layout
 | Path | What |
@@ -16,7 +35,7 @@ FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt S
 | [installer/](installer) · [scripts/release/](scripts/release) | Inno Setup installer; update signing and publishing ([docs/updates.md](docs/updates.md)) |
 | [scripts/install-dev.ps1](scripts/install-dev.ps1) | Install/uninstall a dev build (UAC) |
 | [cli/](cli) | `reflekt-cli` test harness, synthetic sources |
-| [tests/](tests) | doctest unit + end-to-end tests (checked with ffprobe) |
+| [tests/](tests) | doctest unit, end-to-end and failure tests (checked with ffprobe); `reflekt-soak` leak check; [tests/bench](tests/bench) benchmarks |
 | [schema/](schema) · [library/](library) | Scene schema v1 and built-in presets |
 | [docs/](docs) | Plan, design spec, wireframes, milestone reports |
 | [cmake/Product.cmake](cmake/Product.cmake) | Product naming in one place |
@@ -80,4 +99,44 @@ build\bin\ReflektStudio.exe --scene 6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11 --page 
 build\bin\ReflektStudio.exe --self-test build\shots
 ```
 
-The last one renders 13 screens to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
+The last one renders 16 screens to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
+
+## Reflekt Transcode
+```bash
+build\bin\ReflektTranscode.exe
+```
+
+This is the batch queue and watch folders, using the same scenes and engine as the exporter.
+
+To transcode a single file from the command line:
+
+```bash
+build\bin\reflekt-cli.exe transcode library\youtube-1080p60-nvenc-hevc.json -i in.mov -o out.mp4
+```
+
+## Quality checks
+To run every test suite:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+For the leak check, run `reflekt-soak`. It repeats exports and transcodes in one process and fails if memory, handles or threads keep growing.
+
+```bash
+build\bin\reflekt-soak.exe 900
+```
+
+For the AddressSanitizer build of the core and tests, configure a separate build folder, then build and run it from a VS developer prompt:
+
+```bash
+cmake -S . -B build-asan -G Ninja -DREFLEKT_ASAN=ON -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF
+```
+
+To compare Reflekt with the ffmpeg command line on the same source:
+
+```bash
+tests\bench\engine-bench.ps1
+```
+
+Results go to `build\bench\engine.md`.

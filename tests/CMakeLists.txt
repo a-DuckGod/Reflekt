@@ -5,6 +5,7 @@ add_executable(reflekt-tests
   test_validate.cpp
   test_encode.cpp
   test_transcode.cpp
+  test_errors.cpp
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
@@ -27,3 +28,15 @@ add_dependencies(reflekt-clash-test reflekt_core)
 set(REFLEKT_FOREIGN_FFMPEG "C:/Program Files/FFmpeg 8" CACHE PATH "Another FFmpeg 8 shared build for the clash test")
 add_test(NAME reflekt-clash-test COMMAND reflekt-clash-test "$<TARGET_FILE_DIR:reflekt_core>" "${REFLEKT_FOREIGN_FFMPEG}")
 set_tests_properties(reflekt-clash-test PROPERTIES SKIP_RETURN_CODE 77)
+
+# M5 soak / leak check (not part of ctest: it runs for minutes). reflekt-soak [iterations]
+add_executable(reflekt-soak soak.cpp helpers.cpp ${CMAKE_SOURCE_DIR}/cli/synth.cpp)
+target_link_libraries(reflekt-soak PRIVATE reflekt_core_static ws2_32 psapi)
+reflekt_link_ffmpeg(reflekt-soak)
+target_include_directories(reflekt-soak PRIVATE ${CMAKE_SOURCE_DIR}/cli ${CMAKE_SOURCE_DIR}/third_party ${CMAKE_SOURCE_DIR}/tests)
+target_compile_definitions(reflekt-soak PRIVATE
+  REFLEKT_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  REFLEKT_FFPROBE="${REFLEKT_FFMPEG_DIR}/bin/ffprobe.exe"
+  REFLEKT_FFMPEG_EXE="${REFLEKT_FFMPEG_DIR}/bin/ffmpeg.exe"
+  REFLEKT_TEST_OUT="${CMAKE_BINARY_DIR}/test-out")
+add_dependencies(reflekt-soak reflekt_core)

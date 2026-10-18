@@ -444,6 +444,31 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     return true;
 }
 
+// After an encoder refused to open: find the scene option it can't take (FFmpeg only
+// says "Invalid argument") by setting each one alone on a scratch context.
+std::string explain_bad_option(const AVCodec* codec, const json& options) {
+    if (!options.is_object()) return {};
+    for (auto& [k, v] : options.items()) {
+        if (!v.is_string()) continue;
+        CodecCtxPtr probe(avcodec_alloc_context3(codec));
+        if (!probe) return {};
+        if (av_opt_set(probe.get(), k.c_str(), v.get<std::string>().c_str(), AV_OPT_SEARCH_CHILDREN) >= 0) continue;
+        std::string hint;
+        if (const AVOption* o = av_opt_find(probe.get(), k.c_str(), nullptr, 0, AV_OPT_SEARCH_CHILDREN)) {
+            if (o->type == AV_OPT_TYPE_INT || o->type == AV_OPT_TYPE_INT64 || o->type == AV_OPT_TYPE_FLOAT || o->type == AV_OPT_TYPE_DOUBLE)
+                hint = std::format(" (expects a number from {} to {})", o->min, o->max);
+            else if (o->unit) {
+                std::string names;
+                for (const AVOption* c = o; (c = av_opt_next(probe.get(), c));)
+                    if (c->type == AV_OPT_TYPE_CONST && c->unit && strcmp(c->unit, o->unit) == 0) names += (names.empty() ? "" : ", ") + std::string(c->name);
+                if (!names.empty()) hint = " (one of: " + names + ")";
+            }
+        }
+        return std::format(". Option {} = \"{}\" isn't valid for {}{}", k, v.get<std::string>(), codec->name, hint);
+    }
+    return {};
+}
+
 // Runs on the chain's worker. Media Foundation encoders (h264_mf, ...) call
 // CoInitializeEx/MFStartup in open and MFShutdown/CoUninitialize in close on the
 // calling thread; on an STA host thread the init fails but the uninit still
@@ -460,7 +485,8 @@ bool open_encoder(rk_export* ex, ChainRt& c) {
         av_dict_free(&opts);
     }
     if (r < 0) {
-        ex->fail("Cannot open encoder " + std::string(codec->name) + " for " + enc_node.label + ": " + av_err(r));
+        ex->fail("Cannot open encoder " + std::string(codec->name) + " for " + enc_node.label + ": " + av_err(r) +
+                 explain_bad_option(codec, enc_node.data.value("options", json::object())));
         return false;
     }
     if (c.video)

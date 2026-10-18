@@ -12,6 +12,13 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 option(REFLEKT_BUILD_TESTS "Build unit and integration tests" ON)
 option(REFLEKT_BUILD_CLI "Build reflekt-cli" ON)
+# AddressSanitizer build for M5 leak/memory checks (use a separate build folder:
+#   cmake -S . -B build-asan -G Ninja -DREFLEKT_ASAN=ON -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF)
+option(REFLEKT_ASAN "Build with AddressSanitizer (MSVC /fsanitize=address)" OFF)
+if(REFLEKT_ASAN)
+  add_compile_options(/fsanitize=address /Zi)
+  add_link_options(/INCREMENTAL:NO /DEBUG)
+endif()
 if(REFLEKT_BUILD_TESTS)
   enable_testing()  # before any add_subdirectory that registers tests (studio/)
 endif()

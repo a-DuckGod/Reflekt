@@ -39,12 +39,31 @@ $f = run "push / x264 / stereo / chapters" "x264.json" "push.mkv" @('--frames', 
 $p = probe $f 'stream=codec_name,width,height,nb_read_frames,channel_layout:chapter=start_time:chapter_tags=title'
 expect ($p -match 'codec_name=h264\|width=640\|height=360.*nb_read_frames=60') "60 H.264 frames at 640x360 (incl. a repeated frame)"
 expect ($p -match 'codec_name=aac.*channel_layout=stereo') "AAC stereo"
-expect ($lastFormat -eq 'BGRA 8u') "8-bit scene renders 8-bit frames (got $lastFormat)"
+expect ($lastFormat -eq 'VUYA 8u') "8-bit SDR scene renders Premiere's own YUV (VUYA 709) frames (got $lastFormat)"
 expect (($p | Select-String 'chapter\|').Count -eq 2 -and ($p -match 'title=Intro') -and ($p -match 'title=Second')) "2 chapters from markers (Intro, Second)"
 # Average colour of an 8x8 patch near the top, written to a file (PowerShell pipes mangle binary).
 & "$ff\ffmpeg.exe" -v error -y -i $f -vf "crop=8:8:300:20,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 "$out\top.rgb"
 $rgb = [IO.File]::ReadAllBytes("$out\top.rgb")
 expect ($rgb[0] -gt 200 -and $rgb[2] -lt 40) "picture not upside down (top of frame is red: $($rgb -join ','))"
+# The out-of-gamut green patch (Y/U/V 145/54/34) must keep its values: no RGB clipping.
+function patch_yuv($file) {
+    & "$ff\ffmpeg.exe" -v error -y -i $file -vf "crop=32:32:36:216,format=yuv444p,scale=1:1:flags=area" -frames:v 1 -f rawvideo -pix_fmt yuv444p "$out\patch.yuv"
+    return [IO.File]::ReadAllBytes("$out\patch.yuv")
+}
+$yuv = patch_yuv $f
+expect ([math]::Abs($yuv[0] - 145) -le 2 -and [math]::Abs($yuv[1] - 54) -le 2 -and [math]::Abs($yuv[2] - 34) -le 2) "out-of-gamut colour kept exactly (Y/U/V $($yuv -join '/'), source 145/54/34)"
+
+# 1b) fallbacks to 8-bit BGRA: forced, refused by the host, or another format delivered
+$env:REFLEKT_PR_RGB = '1'
+$f = run "push / BGRA forced (REFLEKT_PR_RGB=1)" "x264.json" "rgb.mkv" @('--frames', '30')
+Remove-Item Env:REFLEKT_PR_RGB
+expect ($lastFormat -eq 'BGRA 8u') "REFLEKT_PR_RGB=1 renders BGRA (got $lastFormat)"
+$yuv = patch_yuv $f
+expect ([math]::Abs($yuv[2] - 34) -gt 4) "BGRA path clips that colour, as expected (Y/U/V $($yuv -join '/'))"
+$f = run "push / host refuses VUYA" "x264.json" "refuse-vuya.mkv" @('--frames', '30', '--refuse-vuya')
+expect ($lastFormat -eq 'BGRA 8u' -and ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=30')) "retried with BGRA, 30 frames (got $lastFormat)"
+$f = run "push / host delivers BGRA" "x264.json" "deliver-bgra.mkv" @('--frames', '30', '--deliver-bgra')
+expect ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=30') "retried after an unexpected format, 30 frames"
 
 # 2) colour-managed pull renderer, 32-bit float frames
 $f = run "pull / x264 / max render quality" "x264.json" "pull.mkv" @('--frames', '30', '--pull', '--deep')

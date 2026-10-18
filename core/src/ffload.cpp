@@ -82,7 +82,8 @@ std::string load_ffmpeg(const std::string& explicit_dir, FfmpegInfo& out) {
     std::lock_guard lk(g_mu);
     if (g_info.loaded) {
         if (!explicit_dir.empty() && std::filesystem::path(widen(explicit_dir)) != std::filesystem::path(widen(g_info.dir)))
-            return "FFmpeg is already loaded from '" + g_info.dir + "' in this process; restart to switch folders.";
+            return "FFmpeg is already loaded from '" + g_info.dir + "' in this process, so '" + explicit_dir +
+                   "' can't be used until the application restarts.";
         out = g_info;
         return {};
     }

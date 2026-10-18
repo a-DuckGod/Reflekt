@@ -5,6 +5,8 @@
 //   reflekt-cli hw
 //   reflekt-cli validate <scene.json>
 //   reflekt-cli encode <scene.json> -o <output> [options]   (see --help)
+//   reflekt-cli probe <media file>
+//   reflekt-cli transcode <scene.json> -i <media file> -o <output>   (the Reflekt Transcode engine)
 //   reflekt-cli store-save <scene.json>
 //   reflekt-cli store-list
 #include "synth.h"
@@ -48,6 +50,8 @@ const char* kUsage = R"(usage:
       --ffmpeg-dir DIR      load FFmpeg from DIR
       --log-file            also write a log file into the store's logs folder
       -v                    debug logging
+  reflekt-cli probe <media file>
+  reflekt-cli transcode <scene.json> -i <media file> -o <output>   (the Reflekt Transcode engine)
   reflekt-cli store-save <scene.json>
   reflekt-cli store-list
 )";
@@ -73,7 +77,7 @@ std::string read_file(const std::string& path) {
 }
 
 struct Args {
-    std::string cmd, scene, out, ffmpeg_dir, out_json;
+    std::string cmd, scene, out, ffmpeg_dir, out_json, input;
     int frames = 120, w = 1920, h = 1080, fps_n = 60000, fps_d = 1001, rate = 48000, chapters = 0, tracks = 0;
     long long cancel_after = -1;
     rk_pixel_format pix = RK_PIX_BGRA8;
@@ -112,6 +116,7 @@ Args parse(int argc, char** argv) {
             return argv[++i];
         };
         if (s == "-o") a.out = next();
+        else if (s == "-i") a.input = next();
         else if (s == "--out") a.out_json = next();
         else if (s == "--frames") a.frames = std::stoi(next());
         else if (s == "--size") { auto v = next(); sscanf(v.c_str(), "%dx%d", &a.w, &a.h); }
@@ -348,6 +353,47 @@ int main(int argc, char** argv) {
             rc = 2;
         } else {
             rc = encode(ctx, a);
+        }
+    } else if (a.cmd == "probe") {
+        const char* j = rk_media_probe_json(ctx, a.scene.c_str());
+        if (!j) {
+            fprintf(stderr, "probe: %s\n", rk_context_last_error(ctx));
+            rc = 3;
+        } else {
+            printf("%s\n", j);
+        }
+    } else if (a.cmd == "transcode") {
+        rk_scene* s = nullptr;
+        if (a.scene.empty() || a.input.empty() || a.out.empty()) {
+            fputs(kUsage, stderr);
+            rc = 2;
+        } else if (rk_scene_load_json(ctx, read_file(a.scene).c_str(), &s) != RK_OK) {
+            fprintf(stderr, "scene: %s\n", rk_context_last_error(ctx));
+            rc = 3;
+        } else {
+            rk_transcode_desc d{sizeof d};
+            d.scene = s;
+            d.input_path = a.input.c_str();
+            d.output_path = a.out.c_str();
+            d.flags = a.null_out ? RK_EXPORT_NULL_OUTPUT : 0;
+            rk_transcode* t = nullptr;
+            auto t0 = std::chrono::steady_clock::now();
+            if (rk_transcode_start(ctx, &d, &t) != RK_OK) {
+                rc = 3;
+            } else {
+                rk_result r = rk_transcode_wait(t);
+                double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                rk_transcode_status st{sizeof st};
+                rk_transcode_get_status(t, &st);
+                if (r == RK_OK)
+                    printf("transcoded %lld frames in %.2f s (%.1f fps wall clock), %lld bytes\n", (long long)st.frames_encoded, secs,
+                           secs > 0 ? st.frames_encoded / secs : 0.0, (long long)st.bytes_written);
+                else
+                    fprintf(stderr, "transcode failed: %s\n", rk_transcode_last_error(t));
+                rc = r == RK_OK ? 0 : 4;
+                rk_transcode_destroy(t);
+            }
+            rk_scene_destroy(s);
         }
     } else if (a.cmd == "store-save") {
         int64_t rev = 0;

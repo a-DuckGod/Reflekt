@@ -1,0 +1,130 @@
+# M5: Benchmarks, leak checks, error handling, README (report, 2026-10-18)
+
+**Status:**
+- **Done and measured:**
+  - the comparison with Premiere's built-in export in Media Encoder, run twice;
+  - leak checks;
+  - the error-handling pass;
+  - the engine-overhead benchmark.
+- **Fixed on the way: Reflekt clipped colours outside the RGB gamut.** Since this fix the plug-in takes Premiere's own YUV frames, which also made it 15–31 % faster (see below).
+- **Open:** a clean re-run of the engine benchmark and the x264 check, on an idle machine.
+
+## What was built
+| Piece | Where |
+|---|---|
+| **Benchmark scenes:**<ul><li>H.264 NVENC, HEVC NVENC and x264, all VBR 20/30 Mb/s, GOP 60, AAC 320k, MP4</li><li>an FFV1 + FLAC reference, so outputs can be scored against the exact frames Premiere rendered</li></ul>Not shipped: they are installed only for the benchmark. | [tests/bench/make-bench-scenes.py](../tests/bench/make-bench-scenes.py), `tests/bench/scenes/` |
+| **Engine benchmark:**<ul><li>A 30 s 1080p60 ProRes 422 HQ 10-bit source with noise.</li><li>Encoded by `reflekt-cli transcode` and by the ffmpeg command line with the same settings; best of 2 runs.</li><li>Reports fps, size and VMAF.</li><li>Before VMAF, both files get the same BT.709 tags. Reflekt tags its output and the source is untagged, which otherwise makes ffmpeg convert one side's matrix and score bit-identical pixels as 56.</li></ul> | [tests/bench/engine-bench.ps1](../tests/bench/engine-bench.ps1) |
+| `reflekt-cli probe <file>` and `reflekt-cli transcode <scene> -i <in> -o <out>` | [cli/main.cpp](../cli/main.cpp) |
+| **Soak test `reflekt-soak [iterations]`:**<ul><li>Each iteration runs, in one process: an export (cycling x264 MKV, ProRes MOV and x265 MP4, with every 7th cancelled mid-way), a file transcode, then validate, summary, hints and probe.</li><li>Samples private memory, handles and threads every 25 iterations.</li><li>Fails if the second half grows by 10 MB or more, by 20 or more handles, or by more than 2 threads.</li></ul> | [tests/soak.cpp](../tests/soak.cpp) |
+| **AddressSanitizer build:** `-DREFLEKT_ASAN=ON` (MSVC `/fsanitize=address`) in its own build folder. | [CMakeLists.txt](../CMakeLists.txt) |
+| **Error-handling tests:** 9 failure cases (below). | [tests/test_errors.cpp](../tests/test_errors.cpp) |
+| **Readable encoder-option errors:** when an encoder won't open, each scene option is tried on a scratch context and the bad one is named, for example `Option crf = "not-a-number" isn't valid for libx264 (expects a number from …)`, with the encoder's own range, or the list of allowed values. | [core/src/export.cpp](../core/src/export.cpp) |
+| **FFmpeg already loaded from another folder:** the message now names both folders and says a restart is needed. | [core/src/ffload.cpp](../core/src/ffload.cpp) |
+| **YUV frames from Premiere:**<ul><li>8-bit SDR exports ask Premiere for `VUYA_4444_8u_709` instead of 8-bit BGRA. Before, YUV values outside the RGB gamut were clipped on the way through RGB; now they pass through unchanged.</li><li>If Premiere refuses VUYA or delivers another format, the plug-in retries with BGRA, as the 16-bit path already falls back to float.</li><li>`REFLEKT_PR_RGB=1` forces the old path for comparisons.</li><li>10-bit and HDR still use 16-bit or float BGRA.</li></ul> | [plugin/src/render.cpp](../plugin/src/render.cpp) |
+| **Harness, new cases:**<ul><li>a 64×64 out-of-gamut patch (Y/U/V 145/54/34) must survive exactly; forcing RGB must clip it, which proves the check works;</li><li>the host refuses VUYA;</li><li>the host delivers BGRA anyway.</li></ul>The mock now implements `ResetAudioToBeginning`. | [tests/prm_host/](../tests/prm_host) |
+| `tests/bench/ame-vmaf.ps1`: scores the Media Encoder outputs against the lossless reference | [tests/bench/ame-vmaf.ps1](../tests/bench/ame-vmaf.ps1) |
+
+## Measured
+
+### Reflekt vs Premiere's built-in export (Media Encoder 26, real Premiere project)
+**Setup:**
+- Sequence "Bench 1080p60": 60 s, 1920×1080 at 60 fps, Rec.709, stereo, no effects.
+- Premiere's presets: H.264 and HEVC hardware, H.264 software. Reflekt's scenes: h264_nvenc, hevc_nvenc and libx264 medium.
+- All at 20 Mb/s VBR (max 30), GOP 60.
+- Max Render Quality, Max Depth and Use Previews were off.
+- Times are AME's own "Encoding Time" for 3,600 frames, queued one after another.
+- Run 1 used the old RGB plug-in, at 8:01 PM. Run 2 used the YUV plug-in, at 8:48 PM, with Discord and Codex closed.
+
+| Job | Run 1 | Run 2 | Run 2 repeat | VMAF (run 2) | PSNR-Y | Mb/s |
+|---|---|---|---|---|---|---|
+| Premiere H.264, hardware | 14 s | 16 s | **9 s** | 86.10 | 45.39 | 21.16 |
+| Premiere HEVC, hardware | 17 s | 19 s | – | 86.02 | 44.99 | 21.50 |
+| Premiere H.264, software | 61 s | 70 s | – | 86.01 | 44.90 | 20.31 |
+| Reflekt h264_nvenc | 33 s | 28 s | **16 s** | 86.03 | 45.22 | 20.29 |
+| Reflekt hevc_nvenc | 26 s | **21 s** | – | 85.98 | 44.90 | 20.70 |
+| Reflekt libx264 medium | 73 s | **53 s** | – | 85.99 | 44.93 | 20.28 |
+| Reflekt FFV1 (reference) | 117 s | 81 s | – | – | – | 64 |
+
+- **Quality is the same.** Every output scores VMAF 86.0 ± 0.1, measured against the run-2 FFV1 file, which holds Premiere's own YUV frames losslessly.
+  - Premiere's hardware encoders spend 4–6 % more bits for it: they overshoot the 20 Mb/s target more.
+  - The 1 %-low VMAF is about 52 for every encoder, the same content limit for all: noisy test footage at 20 Mb/s.
+- **Speed:**
+  - **Software H.264:** Reflekt's x264 is 24 % faster than Premiere's (53 s vs 70 s).
+  - **HEVC NVENC:** Reflekt is within 10 % (21 s vs 19 s).
+  - **H.264 NVENC:** Premiere is still faster (9 s vs 16 s on the warm repeat).
+    - During Reflekt's repeat, NVENC was at 97 % and the CPU at 73 %. With frames now handed over without a conversion, the GPU encoder is the limit.
+    - Premiere's encoder probably uses different NVENC settings. Not investigated: preset, B-frames and lookahead are candidates.
+- **Run 1 vs run 2, Reflekt only:** 15–31 % faster with YUV frames. Run 1's CPU was pegged at 99 % on the Reflekt NVENC job; run 2's was 73 %.
+- Premiere's H.264 came out as Main profile in run 1 and High in run 2 (preset default), so its run-1/run-2 times aren't like for like.
+- Background load wasn't zero: about 20 % CPU between runs in run 2.
+- Raw data: AME log excerpts and load samples in `Videos\reflekt-bench-2\load-samples.csv`; VMAF in `build/bench/ame-vmaf.md`.
+
+### Colour bug found by the comparison
+- **Symptom:** the first run's VMAF scored every Premiere output about 10 dB PSNR below Reflekt's. Premiere's three encoders scored nearly identically, so the gap couldn't be compression.
+- **Diagnosis:** sampling the raw YUV of a saturated green bar (frame 300) gave:
+  - the source clip and Premiere's outputs: 145/54/34;
+  - Reflekt's outputs: 149/55/42.
+- **Cause:**
+  - That green lies outside the RGB gamut.
+  - Reflekt asked Premiere for 8-bit BGRA, so the colour was clipped on the way to RGB and converted back to a different YUV value.
+  - Premiere's own encoders never leave YUV.
+  - Any real footage with super-whites or very saturated colours was affected the same way.
+- **Fix:** see "YUV frames from Premiere" above.
+- **Verified in real Premiere (run 2):** every Reflekt job logged "VUYA 709 frames", and every output, Premiere's and Reflekt's, now has 145/54/34.
+- **Run 1's VMAF numbers are invalid** and are kept only as `build/bench/ame-vmaf-run1-invalid.md`. Its reference had gone through Reflekt's RGB conversion.
+
+### Engine overhead vs the ffmpeg command line
+Same source, same encoder settings, same FFmpeg 8.1 build; 1800 frames.
+
+| Encoder | Reflekt fps | ffmpeg CLI fps | Reflekt ÷ ffmpeg | Size (both) | Pixels |
+|---|---|---|---|---|---|
+| h264_nvenc | 150.9 | 146.4 | 1.03 | 72.8 MB | identical (PSNR ∞) |
+| hevc_nvenc | 138.9 | 145.5 | 0.95 | 74.5 MB | identical (PSNR ∞) |
+| libx264 medium | 17.1 | 20.3 | **0.84** | 72.7 MB | sizes within 0.01 % |
+
+- **NVENC:** Reflekt is within ±5 % of ffmpeg, which is run-to-run noise.
+- **x264 is 16 % slower and not explained yet.**
+  - Suspect: Reflekt's `scale` filter asks swscale for its own slice threads, which compete with x264's threads.
+  - An interleaved A/B with ffmpeg and Reflekt's exact filter chain was inconclusive: it ran at the same time as the Media Encoder benchmark queue (my own mistake), so the same variant ranged from 7 to 14 fps.
+  - Re-run on an idle machine before changing anything.
+
+### Leaks and memory errors
+- **Soak, 900 iterations** (about 2,700 exports and transcodes):
+  - **Second half: −1.5 MB private memory, +0 handles, −2 threads, 0 failures.**
+  - Memory settles at about 90–95 MB after about 150 iterations.
+  - Handles stay at 319.
+  - Threads return to 1 between jobs, so no encoder, writer or transcode thread is left behind.
+  - The occasional low readings (25–60 MB) are the heap returning memory, not a reset.
+  - Raw output: `build/bench/soak-900.txt`.
+- **AddressSanitizer:** the full core suite (63 test cases, 303 assertions) is clean.
+  - The one report it made was in a test: it passed `out_path("store").c_str()`, a temporary, as the store folder. Fixed.
+  - No core bug was found.
+  - On Windows, ASan finds use-after-free, overflows and double frees, but not leaks. The soak covers leaks.
+
+### Error-handling pass
+Every case must give a readable reason, must not crash, and must not leave a partial file. All pass.
+
+| Case | Result |
+|---|---|
+| Output on a drive that doesn't exist | Refused at start; the message names the path |
+| Output file held open by another program | Refused; that program's file is untouched |
+| Invalid characters (`: * ?`) from file-name tokens | Replaced; export succeeds |
+| Frame size the encoder refuses | Readable error; no file left |
+| Unknown encoder option | Logged as a warning; export continues |
+| Bad option value (`crf=not-a-number`) | Refused, naming the option and its valid range |
+| Broken scene JSON, wrong node types, wrong ABI version | Refused with a reason |
+| FFmpeg folder with no FFmpeg in it | `RK_E_FFMPEG_MISSING` naming the folder (or the already-loaded message) |
+| Null handles and arguments on every export, transcode and probe call | Refused, no crash |
+| Push after cancel, finish twice, destroy mid-export | `RK_E_CANCELLED`, the same answer again, threads joined, partial file removed |
+
+### Regression
+- CTest 4/4 on the normal build: `reflekt-tests` 63, `studio-tests`, `transcode-tests` and `reflekt-clash-test`.
+- Plug-in harness: all checks pass, including the 3 new YUV cases.
+- The installed `Reflekt.prm` and `reflekt_core.dll` are byte-identical to the tested build.
+
+## Not verified yet
+- **Why Premiere's H.264 NVENC is faster than Reflekt's** (9 s vs 16 s): see above.
+- **10-bit SDR still uses 16-bit BGRA**, so it can still clip out-of-gamut values. Premiere could supply 10-bit YUV directly, but the core doesn't accept VUYA 32f yet.
+- **x264 16 % gap in the engine benchmark:** see above. In Premiere, Reflekt's x264 is already faster than Premiere's own software H.264.
+- **Engine benchmark re-run with the fixed VMAF step:** the earlier VMAF column was wrong (56 vs 97) because of the colour tags. Pixel equality was confirmed directly, but the table above still needs a clean re-run.
+- **Leak checks inside Premiere itself** (a long session with many exports). The soak runs the same core in a test process, not in Premiere's.
