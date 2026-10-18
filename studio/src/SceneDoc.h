@@ -129,6 +129,9 @@ private:
     QString nextId(const QString& base) const;
 
     QJsonObject doc_, saved_;
+    // The file on disk exactly as this document last loaded or wrote it. Any other
+    // content means someone else changed it, even if they left the revision alone.
+    QJsonObject diskBase_;
     QVector<Step> history_;
     int pos_ = 0;
     QTimer validateTimer_;

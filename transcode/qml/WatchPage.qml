@@ -82,20 +82,20 @@ Item {
                                 PillButton { compact: true; kind: "ghost"; text: qsTr("Remove"); onClicked: app.watch.remove(card.modelData.id) }
                             }
                             Text { text: qsTr("Scene"); color: Theme.text2 }
-                            ComboBox {
+                            BoundComboBox {
                                 Layout.fillWidth: true
                                 model: [qsTr("Default scene (from the Queue page)")].concat(app.scenes.map(s => s.name))
-                                currentIndex: card.modelData.sceneId === "" ? 0 : app.scenes.findIndex(s => s.id === card.modelData.sceneId) + 1
+                                boundIndex: card.modelData.sceneId === "" ? 0 : app.scenes.findIndex(s => s.id === card.modelData.sceneId) + 1
                                 onActivated: i => card.set("sceneId", i === 0 ? "" : app.scenes[i - 1].id)
                                 Accessible.name: qsTr("Scene")
                             }
                             Text { text: qsTr("Save to"); color: Theme.text2 }
                             RowLayout {
                                 Layout.fillWidth: true
-                                ComboBox {
+                                BoundComboBox {
                                     Layout.preferredWidth: 200
                                     model: [qsTr("Next to each source"), qsTr("A folder…")]
-                                    currentIndex: card.modelData.outputMode === "folder" ? 1 : 0
+                                    boundIndex: card.modelData.outputMode === "folder" ? 1 : 0
                                     onActivated: i => card.set("outputMode", i === 1 ? "folder" : "source")
                                     Accessible.name: qsTr("Where outputs go")
                                 }

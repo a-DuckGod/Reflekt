@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: (app.running && app.jobs.running > 0 ? qsTr("%1 running").arg(app.jobs.running) + " — " : "") + "Reflekt Transcode"
-    color: app.micaActive ? "transparent" : Theme.bg
+    color: Theme.bg  // solid: Mica is on the title bar only
     font.family: Theme.fontFamily
     font.pixelSize: Theme.body
 
@@ -19,7 +19,6 @@ ApplicationWindow {
         Theme.dark = Qt.binding(function() {
             return app.theme === "dark" || (app.theme === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         })
-        Theme.translucent = Qt.binding(function() { return app.micaActive })
     }
 
     palette {
@@ -31,12 +30,12 @@ ApplicationWindow {
         button: Theme.surfaceSolid
         buttonText: Theme.text
         highlight: Theme.accent
-        highlightedText: Theme.textOnAccent
+        highlightedText: Theme.text   // ...readable on that soft tint in both themes
         placeholderText: Theme.text3
         mid: Theme.border
         midlight: Theme.borderStrong
         dark: Theme.accent
-        light: Theme.surfaceRaised
+        light: Theme.accentSoft     // Basic style: highlighted list, popup and menu items...
         toolTipBase: Theme.surfaceRaised
         toolTipText: Theme.text
     }
@@ -140,5 +139,12 @@ ApplicationWindow {
         Text { id: toastText; anchors.centerIn: parent; text: app.toast; color: Theme.text }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: app.toast
+    }
+
+    // Keyboard focus ring for every control (only while navigating with the keyboard).
+    FocusOverlay {
+        parent: win.contentItem.parent  // the window's root item (the popup overlay is hidden while no popup is open)
+        target: win.activeFocusItem
+        active: inputMode.keyboard
     }
 }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-00000000000a",
   "name": "Master · ProRes 422 HQ",
-  "description": "Apple ProRes 422 HQ (prores_ks profile 3, 4:2:2 10-bit) with 24-bit PCM in MOV: the usual delivery/intermediate for finishing, colour and broadcast. Roughly 1.1 GB per minute at 1080p60.",
+  "description": "Apple ProRes 422 HQ (prores_ks profile 3, 4:2:2 10-bit) with 24-bit PCM in MOV: the usual delivery/intermediate for finishing, colour and broadcast. About 1.65 GB per minute at 1080p30 and 3.3 GB at 1080p60 (Apple's 220 and 440 Mb/s).",
   "tags": [
     "master",
     "prores",

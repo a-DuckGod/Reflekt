@@ -29,35 +29,35 @@ Item {
             SectionHeader { text: qsTr("Appearance") }
             RowLayout {
                 Text { text: qsTr("Theme"); color: Theme.text; Layout.preferredWidth: 180 }
-                ComboBox {
+                BoundComboBox {
                     Layout.preferredWidth: 220
                     readonly property var v: ["system", "light", "dark"]
                     model: [qsTr("Follow Windows"), qsTr("Light"), qsTr("Dark")]
-                    currentIndex: Math.max(0, v.indexOf(studio.theme))
+                    boundIndex: Math.max(0, v.indexOf(studio.theme))
                     onActivated: i => studio.theme = v[i]
                     Accessible.name: qsTr("Theme")
                 }
             }
             RowLayout {
                 Text { text: qsTr("Language"); color: Theme.text; Layout.preferredWidth: 180 }
-                ComboBox {
+                BoundComboBox {
                     Layout.preferredWidth: 220
                     readonly property var v: ["en", "tr"]
                     model: ["English", "Türkçe"]
-                    currentIndex: Math.max(0, v.indexOf(studio.language))
+                    boundIndex: Math.max(0, v.indexOf(studio.language))
                     onActivated: i => studio.language = v[i]
                     Accessible.name: qsTr("Language")
                 }
             }
-            Text { color: Theme.text3; font.pixelSize: 11; text: studio.micaActive ? qsTr("Mica backdrop active.") : qsTr("Solid background (Mica is unavailable or turned off).") }
+            Text { color: Theme.text3; font.pixelSize: 11; text: studio.micaActive ? qsTr("Mica title bar active; the window content uses solid colours.") : qsTr("Solid background (Mica is unavailable or turned off).") }
 
             SectionHeader { text: qsTr("Logging") }
             RowLayout {
                 Text { text: qsTr("Detail"); color: Theme.text; Layout.preferredWidth: 180 }
-                ComboBox {
+                BoundComboBox {
                     Layout.preferredWidth: 220
                     model: [qsTr("Errors"), qsTr("Warnings"), qsTr("Info"), qsTr("Debug"), qsTr("Trace")]
-                    currentIndex: studio.logLevel
+                    boundIndex: studio.logLevel
                     onActivated: i => studio.logLevel = i
                     Accessible.name: qsTr("Log detail")
                 }

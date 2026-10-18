@@ -14,4 +14,6 @@ qt_add_qml_module(reflekt_ui
     qml/Chip.qml
     qml/Card.qml
     qml/SectionHeader.qml
-    qml/LabeledSlider.qml)
+    qml/LabeledSlider.qml
+    qml/FocusOverlay.qml
+    qml/BoundComboBox.qml)

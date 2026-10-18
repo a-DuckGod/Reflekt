@@ -218,6 +218,46 @@ private slots:
         QVERIFY(mine.overwriteStore());
         QCOMPARE(Core::instance().readScene(s["id"].toString())["name"].toString(), QString("Mine"));
     }
+    // Hand-test B4: an outside edit that leaves "revision" alone (Notepad, scripts, sync
+    // tools) must not be overwritten silently.
+    void docExternalEditSameRevision() {
+        QJsonObject s = loadLibrary("discord-small-nvenc-h264.json");
+        s["id"] = "00000000-0000-4000-8000-0000000000c2";
+        qint64 rev = 0;
+        QString err;
+        QVERIFY2(Core::instance().saveScene(s, 0, &rev, &err), qPrintable(err));
+        QJsonObject stored = Core::instance().readScene(s["id"].toString());
+        auto writeOutside = [&](const QString& desc) {
+            QJsonObject o = Core::instance().readScene(s["id"].toString());
+            o["description"] = desc;  // same revision
+            QFile f(Core::instance().storeDir() + "/scenes/" + s["id"].toString() + ".json");
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(o).toJson());
+        };
+
+        // Unsaved changes + outside edit: the banner comes when the store changes, before any save.
+        SceneDoc doc(stored);
+        doc.setName("Mine");
+        writeOutside("edited in Notepad");
+        doc.onStoreChanged();
+        QVERIFY(doc.changedOnDisk());
+        QVERIFY(!doc.save());
+        QCOMPARE(Core::instance().readScene(s["id"].toString())["description"].toString(), QString("edited in Notepad"));
+
+        // No unsaved changes: Studio simply follows the file.
+        SceneDoc clean(Core::instance().readScene(s["id"].toString()));
+        writeOutside("second outside edit");
+        clean.onStoreChanged();
+        QVERIFY(!clean.changedOnDisk());
+        QCOMPARE(clean.description(), QString("second outside edit"));
+
+        // Outside edit noticed only at save time (watcher not fired yet): still refused.
+        SceneDoc late(Core::instance().readScene(s["id"].toString()));
+        late.setName("Late");
+        writeOutside("third outside edit");
+        QVERIFY(!late.save());
+        QVERIFY(late.changedOnDisk());
+    }
 };
 
 QTEST_GUILESS_MAIN(StudioTests)

@@ -287,7 +287,9 @@ std::string capabilities_json(rk_context* ctx, bool force) {
     it = nullptr;
     while (const AVFilter* f = av_filter_iterate(&it)) {
         if (avfilter_filter_pad_count(f, 0) != 1 || avfilter_filter_pad_count(f, 1) != 1) continue;
-        if (f->flags & (AVFILTER_FLAG_DYNAMIC_INPUTS | AVFILTER_FLAG_DYNAMIC_OUTPUTS | AVFILTER_FLAG_HWDEVICE)) continue;
+        // Dynamic inputs/outputs are fine when the static pads are one in, one out:
+        // FFmpeg 8's scale has an optional "ref" input and must still be offered.
+        if (f->flags & AVFILTER_FLAG_HWDEVICE) continue;
         auto ti = avfilter_pad_get_type(f->inputs, 0), to = avfilter_pad_get_type(f->outputs, 0);
         if (ti != to || (ti != AVMEDIA_TYPE_VIDEO && ti != AVMEDIA_TYPE_AUDIO)) continue;
         if (strstr(f->name, "_cuda") || strstr(f->name, "_vulkan") || strstr(f->name, "_opencl") || strstr(f->name, "_qsv") ||

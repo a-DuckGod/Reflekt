@@ -106,57 +106,57 @@
         <translation>%1 çalışıyor</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="64" />
+        <location filename="../qml/Main.qml" line="63" />
         <source>Queue</source>
         <translation>Kuyruk</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="64" />
+        <location filename="../qml/Main.qml" line="63" />
         <source>Watch folders</source>
         <translation>İzlenen klasörler</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="64" />
+        <location filename="../qml/Main.qml" line="63" />
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="75" />
+        <location filename="../qml/Main.qml" line="74" />
         <source>%1 waiting · %2 running · %3 done · %4 failed</source>
         <translation>%1 bekliyor · %2 çalışıyor · %3 bitti · %4 başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="77" />
+        <location filename="../qml/Main.qml" line="76" />
         <source>Cancel all</source>
         <translation>Tümünü iptal et</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="80" />
+        <location filename="../qml/Main.qml" line="79" />
         <source>Pause</source>
         <translation>Duraklat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="80" />
+        <location filename="../qml/Main.qml" line="79" />
         <source>Start</source>
         <translation>Başlat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="84" />
+        <location filename="../qml/Main.qml" line="83" />
         <source>Finish the running files, start no new ones (Ctrl+Enter)</source>
         <translation>Çalışan dosyaları bitir, yenisini başlatma (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="84" />
+        <location filename="../qml/Main.qml" line="83" />
         <source>Start the queue (Ctrl+Enter)</source>
         <translation>Kuyruğu başlat (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="97" />
+        <location filename="../qml/Main.qml" line="96" />
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/Main.qml" line="122" />
+        <location filename="../qml/Main.qml" line="121" />
         <source>Watching %n folder(s)</source>
         <translation>
             <numerusform>%n klasör izleniyor</numerusform>
@@ -480,7 +480,7 @@
         <translation>Başlatılamadı (hata %1).</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="389" />
+        <location filename="../src/App.cpp" line="393" />
         <source>Queue finished: %1 done, %2 failed.</source>
         <translation>Kuyruk bitti: %1 bitti, %2 başarısız.</translation>
     </message>

@@ -80,9 +80,9 @@ ColumnLayout {
     }
     Component {
         id: choiceC
-        ComboBox {
+        BoundComboBox {
             model: [qsTr("(default)")].concat(f.choices.map(c => c.name))
-            currentIndex: { if (!f.isSet) return 0; const i = f.choices.findIndex(c => c.name === f.value || String(c.value) === f.value); return i >= 0 ? i + 1 : 0 }
+            boundIndex: { if (!f.isSet) return 0; const i = f.choices.findIndex(c => c.name === f.value || String(c.value) === f.value); return i >= 0 ? i + 1 : 0 }
             onActivated: index => f.edited(index === 0 ? "" : f.choices[index - 1].name)
             Accessible.name: f.option.name
         }

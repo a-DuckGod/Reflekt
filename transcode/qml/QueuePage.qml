@@ -55,11 +55,11 @@ Item {
                 rowSpacing: Theme.s2
 
                 Text { text: qsTr("Scene"); color: Theme.text2 }
-                ComboBox {
+                BoundComboBox {
                     id: sceneBox
                     Layout.fillWidth: true
                     model: app.scenes.map(s => s.name)
-                    currentIndex: app.scenes.findIndex(s => s.id === app.defaultScene)
+                    boundIndex: app.scenes.findIndex(s => s.id === app.defaultScene)
                     displayText: app.scenes.length === 0 ? qsTr("No scenes yet: create one in Reflekt Studio") : currentText
                     onActivated: i => app.defaultScene = app.scenes[i].id
                     Accessible.name: qsTr("Scene for new files")
@@ -74,10 +74,10 @@ Item {
                 Text { text: qsTr("Save to"); color: Theme.text2 }
                 RowLayout {
                     Layout.fillWidth: true
-                    ComboBox {
+                    BoundComboBox {
                         Layout.preferredWidth: 200
                         model: [qsTr("Next to each source"), qsTr("A folder…")]
-                        currentIndex: app.outputMode === "folder" ? 1 : 0
+                        boundIndex: app.outputMode === "folder" ? 1 : 0
                         onActivated: i => { if (i === 1) { if (app.outputFolder === "") outFolderDialog.open(); else app.outputMode = "folder" } else app.outputMode = "source" }
                         Accessible.name: qsTr("Where outputs go")
                     }

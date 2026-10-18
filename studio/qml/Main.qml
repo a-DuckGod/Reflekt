@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumHeight: 700
     visible: true
     title: (doc ? doc.name + (doc.dirty ? " •" : "") + " — " : "") + "Reflekt Studio"
-    color: studio.micaActive ? "transparent" : Theme.bg
+    color: Theme.bg  // solid: Mica is on the title bar only
     font.family: Theme.fontFamily
     font.pixelSize: Theme.body
 
@@ -26,7 +26,6 @@ ApplicationWindow {
         Theme.dark = Qt.binding(function() {
             return studio.theme === "dark" || (studio.theme === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         })
-        Theme.translucent = Qt.binding(function() { return studio.micaActive })
     }
 
     palette {
@@ -38,12 +37,12 @@ ApplicationWindow {
         button: Theme.surfaceSolid
         buttonText: Theme.text
         highlight: Theme.accent
-        highlightedText: Theme.textOnAccent
+        highlightedText: Theme.text   // ...readable on that soft tint in both themes
         placeholderText: Theme.text3
         mid: Theme.border
         midlight: Theme.borderStrong  // Basic style: unchecked Switch track
         dark: Theme.accent          // Basic style: checked Switch track, Slider fill
-        light: Theme.surfaceRaised
+        light: Theme.accentSoft     // Basic style: highlighted list, popup and menu items...
         toolTipBase: Theme.surfaceRaised
         toolTipText: Theme.text
     }
@@ -51,7 +50,8 @@ ApplicationWindow {
     // ---- keyboard ----
     Shortcut { sequences: [StandardKey.Save]; enabled: !!win.doc; onActivated: win.doc.save() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !!win.doc && win.doc.canUndo; onActivated: win.doc.undo() }
-    Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; enabled: !!win.doc && win.doc.canRedo; onActivated: win.doc.redo() }
+    // Not StandardKey.Redo: on Windows it already contains Ctrl+Y, and a duplicate makes the shortcut ambiguous (never fires).
+    Shortcut { sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]; enabled: !!win.doc && win.doc.canRedo; onActivated: win.doc.redo() }
     Shortcut { sequence: "Ctrl+W"; enabled: studio.currentIndex >= 0; onActivated: studio.closeDoc(studio.currentIndex) }
     Shortcut { sequence: "Ctrl+N"; onActivated: studio.newScene("quick") }
     Shortcut { sequence: "Ctrl+1"; onActivated: studio.page = "quick" }
@@ -197,5 +197,12 @@ ApplicationWindow {
         Text { id: toastText; anchors.centerIn: parent; text: studio.toast; color: Theme.text }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: studio.toast
+    }
+
+    // Keyboard focus ring for every control (only while navigating with the keyboard).
+    FocusOverlay {
+        parent: win.contentItem.parent  // the window's root item (the popup overlay is hidden while no popup is open)
+        target: win.activeFocusItem
+        active: inputMode.keyboard
     }
 }

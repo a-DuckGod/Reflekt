@@ -36,17 +36,17 @@ Item {
         Text { text: pk.title; color: Theme.text2; font.pixelSize: Theme.caption }
         RowLayout {
             Layout.fillWidth: true
-            ComboBox {
+            BoundComboBox {
                 Layout.fillWidth: true
                 model: studio.scenes.map(s => s.name)
-                currentIndex: studio.scenes.findIndex(s => s.id === pk.sceneId)
+                boundIndex: studio.scenes.findIndex(s => s.id === pk.sceneId)
                 onActivated: i => pk.pickScene(studio.scenes[i].id)
                 Accessible.name: pk.title + " " + qsTr("scene")
             }
-            ComboBox {
+            BoundComboBox {
                 Layout.preferredWidth: 170
                 model: pk.revs.map(r => r.label)
-                currentIndex: Math.max(0, pk.revs.findIndex(r => r.revision === pk.rev))
+                boundIndex: Math.max(0, pk.revs.findIndex(r => r.revision === pk.rev))
                 onActivated: i => pk.pickRev(pk.revs[i].revision)
                 Accessible.name: pk.title + " " + qsTr("revision")
             }

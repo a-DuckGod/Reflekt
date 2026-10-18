@@ -256,6 +256,8 @@ prMALError param_button(Instance& in, exParamButtonRec* rec) {
         std::error_code ec;
         if (std::filesystem::exists(studio, ec)) {
             std::wstring args = L"--scene " + std::filesystem::path(to_u16(si.id)).wstring();
+            // Premiere is in front: let Studio (a new process, or the running one it hands over to) come forward.
+            AllowSetForegroundWindow(ASFW_ANY);
             ShellExecuteW(parent, L"open", studio.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
         } else {
             // Reflekt Studio not installed (e.g. a build without Qt): open the scene file itself.

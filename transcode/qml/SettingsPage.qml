@@ -26,22 +26,22 @@ Item {
         SectionHeader { text: qsTr("Appearance") }
         RowLayout {
             Text { text: qsTr("Theme"); color: Theme.text; Layout.preferredWidth: 220 }
-            ComboBox {
+            BoundComboBox {
                 Layout.preferredWidth: 220
                 readonly property var v: ["system", "light", "dark"]
                 model: [qsTr("Follow Windows"), qsTr("Light"), qsTr("Dark")]
-                currentIndex: Math.max(0, v.indexOf(app.theme))
+                boundIndex: Math.max(0, v.indexOf(app.theme))
                 onActivated: i => app.theme = v[i]
                 Accessible.name: qsTr("Theme")
             }
         }
         RowLayout {
             Text { text: qsTr("Language"); color: Theme.text; Layout.preferredWidth: 220 }
-            ComboBox {
+            BoundComboBox {
                 Layout.preferredWidth: 220
                 readonly property var v: ["en", "tr"]
                 model: ["English", "Türkçe"]
-                currentIndex: Math.max(0, v.indexOf(app.language))
+                boundIndex: Math.max(0, v.indexOf(app.language))
                 onActivated: i => app.language = v[i]
                 Accessible.name: qsTr("Language")
             }

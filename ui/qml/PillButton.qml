@@ -32,14 +32,5 @@ Button {
         border.width: b.kind === "secondary" ? 1 : 0
         border.color: Theme.border
         Behavior on color { enabled: b.hovered || b.down; ColorAnimation { duration: Theme.fast } }  // not on theme switches
-        Rectangle {  // focus ring
-            anchors.fill: parent
-            anchors.margins: -3
-            radius: Theme.radiusControl + 3
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.accent
-            visible: b.visualFocus
-        }
     }
 }

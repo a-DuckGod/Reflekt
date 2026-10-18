@@ -65,6 +65,10 @@ Rectangle {
                     background: Rectangle { radius: 4; color: closeBtn.hovered ? Theme.hover : "transparent" }
                     contentItem: Text { text: closeBtn.text; color: Theme.text2; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font: closeBtn.font }
                 }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: studio.currentIndex = tab.index
+                Keys.onReturnPressed: studio.currentIndex = tab.index
+                Keys.onDeletePressed: studio.closeDoc(tab.index)
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.name
             }

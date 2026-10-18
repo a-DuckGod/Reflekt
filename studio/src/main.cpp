@@ -1,6 +1,7 @@
 // Reflekt Studio entry point.
 //   ReflektStudio.exe [--scene <id>] [--page quick|graph|test|library|diff|settings] [--self-test <dir>]
 #include "CrashHandler.h"
+#include "InputMode.h"
 #include "Mica.h"
 #include "Studio.h"
 
@@ -9,12 +10,14 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QSettings>
 #include <QStyleHints>
@@ -74,6 +77,7 @@ int main(int argc, char* argv[]) {
         QLocalSocket probe;
         probe.connectToServer(serverName());
         if (probe.waitForConnected(300)) {
+            studio::allowOtherProcessToComeForward();  // we were started from the front app: pass that on
             probe.write(("open " + cli.value(sceneOpt)).toUtf8());
             probe.waitForBytesWritten(1000);
             return 0;
@@ -91,6 +95,8 @@ int main(int argc, char* argv[]) {
     Studio studio(&engine);
     qmlRegisterUncreatableType<SceneDoc>("Reflekt.Studio.Backend", 1, 0, "SceneDoc", "from studio");
     qmlRegisterUncreatableType<SceneTest>("Reflekt.Studio.Backend", 1, 0, "SceneTest", "from studio");
+    studio::InputMode inputMode;
+    engine.rootContext()->setContextProperty("inputMode", &inputMode);
     engine.rootContext()->setContextProperty("studio", &studio);
     QObject::connect(&studio, &Studio::languageChangeRequested, &engine, [&](const QString& lang) {
         loadLanguage(translator, lang);
@@ -110,9 +116,9 @@ int main(int argc, char* argv[]) {
         studio.setMicaActive(mica);
     };
     applyBackdrop();
+    QString lastTheme = studio.theme();  // not a function-static: that would capture the theme after it changed
     QObject::connect(&studio, &Studio::settingsChanged, window, [&] {
-        static QString last = studio.theme();
-        if (studio.theme() != last) { last = studio.theme(); applyBackdrop(); }
+        if (studio.theme() != lastTheme) { lastTheme = studio.theme(); applyBackdrop(); }
     });
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, window, applyBackdrop);
 
@@ -128,9 +134,7 @@ int main(int argc, char* argv[]) {
                     QString id = msg.mid(5).trimmed();
                     if (!id.isEmpty()) studio.openScene(id);
                 }
-                window->showNormal();
-                window->raise();
-                window->requestActivate();
+                studio::bringToFront(window);
                 s->deleteLater();
             });
         });
@@ -155,7 +159,8 @@ int main(int argc, char* argv[]) {
                              {"library", "dark", "11-library-dark"}, {"quick", "dark", "12-quick-dark-tr", "", "tr"},
                              {"graph", "light", "13-graph-encoder-light-tr", "venc", "tr"},
                              {"graph", "light", "14-postprocess-light", "+postprocess"},
-                             {"graph", "dark", "15-network-dark", "+output.network"}};
+                             {"graph", "dark", "15-network-dark", "+output.network"},
+                             {"quick", "light", "16-keyboard-focus-light", "!tab"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -176,6 +181,14 @@ int main(int argc, char* argv[]) {
             if (studio.language() != (s.lang.isEmpty() ? "en" : s.lang)) studio.setLanguage(s.lang.isEmpty() ? "en" : s.lang);
             studio.setPage(s.page);
             QString node = s.node;
+            if (node == "!tab") {  // keyboard navigation: the focus ring should follow
+                node.clear();
+                for (int t = 0; t < 7; ++t) {
+                    QKeyEvent press(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier), release(QEvent::KeyRelease, Qt::Key_Tab, Qt::NoModifier);
+                    QGuiApplication::sendEvent(window, &press);
+                    QGuiApplication::sendEvent(window, &release);
+                }
+            }
             if (node.startsWith('+') && studio.current()) {  // add a node of that type and select it
                 const QString type = node.mid(1);
                 QVariantMap data = type == "postprocess"

@@ -51,10 +51,10 @@ Rectangle {
         Layout.fillWidth: true
         spacing: 2
         Text { text: lc.label; color: Theme.text2; font.pixelSize: Theme.caption }
-        ComboBox {
+        BoundComboBox {
             Layout.fillWidth: true
             model: lc.items.map(i => i.t)
-            currentIndex: Math.max(0, lc.items.findIndex(i => i.v === lc.value))
+            boundIndex: Math.max(0, lc.items.findIndex(i => i.v === lc.value))
             onActivated: index => lc.commit(lc.items[index].v)
             Accessible.name: lc.label
         }
@@ -74,6 +74,8 @@ Rectangle {
     readonly property var spaceItems: autoItem.concat([{ v: "bt709", t: "BT.709" }, { v: "bt2020nc", t: "BT.2020 NCL" }, { v: "smpte170m", t: "BT.601 (SMPTE 170M)" }])
     readonly property var primItems: autoItem.concat([{ v: "bt709", t: "BT.709" }, { v: "bt2020", t: "BT.2020" }, { v: "smpte432", t: "Display P3" }])
     readonly property var trcItems: autoItem.concat([{ v: "bt709", t: "BT.709 (SDR)" }, { v: "smpte2084", t: "PQ / ST 2084 (HDR10)" }, { v: "arib-std-b67", t: "HLG" }, { v: "iec61966-2-1", t: "sRGB" }])
+
+    onNodeIdChanged: scroll.contentItem.contentY = 0  // each node's form starts at the top
 
     ScrollView {
         id: scroll
@@ -121,6 +123,9 @@ Rectangle {
                         text: insp.doc ? insp.doc.description : ""
                         onEditingFinished: if (insp.doc && text !== insp.doc.description) insp.doc.description = text
                         Accessible.name: qsTr("Description")
+                        // Tab moves on (no keyboard trap, no stray tab characters in the description).
+                        Keys.onTabPressed: e => { nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                        Keys.onBacktabPressed: e => { nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                         background: Rectangle { radius: Theme.radiusControl; color: Theme.surfaceSolid; border.width: 1; border.color: Theme.border }
                     }
                 }
@@ -456,7 +461,7 @@ Rectangle {
                 Layout.fillWidth: true
                 LText { label: qsTr("Threads"); value: insp.g("threads"); placeholder: qsTr("auto"); onCommit: v => insp.sub("global", "threads", v === "" ? null : parseInt(v)) }
                 LText { visible: !!enc.info.sliceThreads; label: qsTr("Slices"); value: insp.g("slices"); placeholder: qsTr("auto"); onCommit: v => insp.sub("global", "slices", v === "" ? null : parseInt(v)) }
-                LText { visible: enc.video; label: qsTr("Codec tag"); value: insp.g("codecTag"); placeholder: "hvc1"; onCommit: v => insp.sub("global", "codecTag", v) }
+                LText { visible: enc.video; label: qsTr("Codec tag"); value: insp.g("codecTag"); placeholder: { const e = insp.d.encoder || ""; return e.indexOf("hevc") >= 0 || e.indexOf("265") >= 0 ? "hvc1" : e.indexOf("264") >= 0 ? "avc1" : "" } onCommit: v => insp.sub("global", "codecTag", v) }
             }
             LSwitch { visible: !!enc.info.experimental; label: qsTr("Allow experimental encoder"); checked: !!insp.d.allowExperimental; onCommit: v => insp.set("allowExperimental", v ? true : null) }
 

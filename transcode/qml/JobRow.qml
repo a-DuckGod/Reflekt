@@ -59,11 +59,11 @@ Rectangle {
             Text { Layout.fillWidth: true; text: row.fileName; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle
                    ToolTip.visible: nameHover.hovered; ToolTip.text: row.source; HoverHandler { id: nameHover } }
             Chip { visible: row.origin !== ""; text: qsTr("watch folder"); tone: Theme.data }
-            ComboBox {
+            BoundComboBox {
                 Layout.preferredWidth: 280
                 enabled: row.editable
                 model: app.scenes.map(s => s.name)
-                currentIndex: app.scenes.findIndex(s => s.id === row.sceneId)
+                boundIndex: app.scenes.findIndex(s => s.id === row.sceneId)
                 displayText: currentIndex >= 0 ? currentText : qsTr("(scene missing)")
                 onActivated: i => app.setJobScene(row.jobId, app.scenes[i].id)
                 Accessible.name: qsTr("Scene for %1").arg(row.fileName)

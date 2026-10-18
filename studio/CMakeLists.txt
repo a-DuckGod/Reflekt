@@ -15,6 +15,7 @@ add_library(studio_backend STATIC
   src/Studio.cpp src/Studio.h
   src/Mica.cpp src/Mica.h
   src/CrashHandler.cpp src/CrashHandler.h
+  src/InputMode.cpp src/InputMode.h
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
 target_include_directories(studio_backend PUBLIC src ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/cli ${CMAKE_BINARY_DIR}/generated)

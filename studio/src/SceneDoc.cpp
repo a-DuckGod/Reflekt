@@ -36,7 +36,7 @@ QString shortOptions(const QJsonObject& data, int max = 3) {
 
 }  // namespace
 
-SceneDoc::SceneDoc(const QJsonObject& scene, QObject* parent) : QObject(parent), doc_(scene), saved_(scene) {
+SceneDoc::SceneDoc(const QJsonObject& scene, QObject* parent) : QObject(parent), doc_(scene), saved_(scene), diskBase_(scene) {
     validateTimer_.setSingleShot(true);
     validateTimer_.setInterval(150);
     connect(&validateTimer_, &QTimer::timeout, this, &SceneDoc::validateNow);
@@ -466,6 +466,13 @@ bool SceneDoc::save() {
         emit changed();
         return false;
     }
+    // Changed on disk since we loaded it (another app, Notepad, a sync tool)? Don't overwrite it silently.
+    QJsonObject disk = Core::instance().readScene(sceneId());
+    if (!disk.isEmpty() && !diskBase_.isEmpty() && disk != diskBase_) {
+        changedOnDisk_ = true;
+        emit changed();
+        return false;
+    }
     qint64 rev = 0;
     QString err;
     if (!Core::instance().saveScene(doc_, saved_["revision"].toInteger(), &rev, &err)) {
@@ -476,6 +483,7 @@ bool SceneDoc::save() {
     }
     doc_["revision"] = rev;
     saved_ = doc_;
+    diskBase_ = Core::instance().readScene(sceneId());  // as written (the store adds modifiedAt)
     saveError_.clear();
     changedOnDisk_ = false;
     emit changed();
@@ -489,6 +497,7 @@ void SceneDoc::reloadFromStore() {
     history_.clear();
     pos_ = 0;
     saved_ = disk;
+    diskBase_ = disk;
     changedOnDisk_ = false;
     saveError_.clear();
     setDoc(disk);
@@ -496,8 +505,7 @@ void SceneDoc::reloadFromStore() {
 
 void SceneDoc::onStoreChanged() {
     QJsonObject disk = Core::instance().readScene(sceneId());
-    qint64 diskRev = disk["revision"].toInteger();
-    if (disk.isEmpty() || diskRev == saved_["revision"].toInteger()) return;  // our own save, or nothing new
+    if (disk.isEmpty() || disk == diskBase_) return;  // our own save, or nothing new
     if (!dirty()) {
         reloadFromStore();  // someone else (Premiere, another Studio) saved: follow it
     } else {
@@ -519,6 +527,7 @@ namespace studio {
 bool SceneDoc::overwriteStore() {
     QJsonObject disk = Core::instance().readScene(sceneId());
     saved_["revision"] = disk.isEmpty() ? 0 : disk["revision"].toInteger();
+    diskBase_ = disk;  // the user chose to replace what's there
     return save();
 }
 }  // namespace studio

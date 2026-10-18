@@ -46,6 +46,9 @@ void ffmpeg_log_cb(void* avcl, int level, const char* fmt, va_list vl) {
                    : level <= AV_LOG_WARNING ? RK_LOG_WARN
                    : level <= AV_LOG_INFO ? RK_LOG_DEBUG
                                           : RK_LOG_TRACE;
+    // While a hardware encoder is test-opened (FfmpegCapture), its complaints are the
+    // expected answer to "is this usable here?", not errors; the probe logs its own result.
+    if (t_capture && l < RK_LOG_DEBUG) l = RK_LOG_DEBUG;
     if (l > lg->level()) return;
     lg->write(l, Logger::current_phase(), std::string("[ffmpeg] ").append(s));
 }

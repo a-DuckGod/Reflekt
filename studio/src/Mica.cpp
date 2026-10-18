@@ -26,14 +26,27 @@ void setDarkTitleBar(QWindow* window, bool dark) {
     DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()), kDwmaUseImmersiveDarkMode, &v, sizeof v);
 }
 
+void allowOtherProcessToComeForward() { AllowSetForegroundWindow(ASFW_ANY); }
+
+void bringToFront(QWindow* window) {
+    if (!window) return;
+    HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    else ShowWindow(hwnd, SW_SHOW);
+    SetForegroundWindow(hwnd);  // allowed because the sender called AllowSetForegroundWindow
+    window->requestActivate();
+}
+
 bool enableMica(QWindow* window, bool dark) {
     if (!window || windowsBuild() < 22621) return false;
     HWND hwnd = reinterpret_cast<HWND>(window->winId());
     setDarkTitleBar(window, dark);
     int type = kBackdropMainWindow;
     if (FAILED(DwmSetWindowAttribute(hwnd, kDwmaSystemBackdropType, &type, sizeof type))) return false;
-    MARGINS m{-1, -1, -1, -1};  // let the backdrop show through the whole client area
-    return SUCCEEDED(DwmExtendFrameIntoClientArea(hwnd, &m));
+    // Mica on the title bar only. Extending it into the client area doesn't composite
+    // with Qt Quick's Direct3D swap chain (content showed black, then white), so the
+    // window content uses solid theme colours.
+    return true;
 }
 
 }  // namespace studio

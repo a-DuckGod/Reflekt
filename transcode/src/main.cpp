@@ -3,6 +3,7 @@
 // A second launch hands its files to the running window (e.g. Explorer "Send to").
 #include "App.h"
 #include "CrashHandler.h"
+#include "InputMode.h"
 #include "Mica.h"
 
 #include <reflekt/product_config.h>
@@ -80,6 +81,7 @@ int main(int argc, char* argv[]) {
         probe.connectToServer(serverName());
         if (probe.waitForConnected(300)) {
             QJsonObject msg{{"files", QJsonArray::fromStringList(files)}, {"scene", cli.value(sceneOpt)}, {"start", cli.isSet(startOpt)}};
+            studio::allowOtherProcessToComeForward();  // we were started from the front app: pass that on
             probe.write(QJsonDocument(msg).toJson(QJsonDocument::Compact));
             probe.waitForBytesWritten(1000);
             return 0;
@@ -95,6 +97,8 @@ int main(int argc, char* argv[]) {
     App appCtl;
     qmlRegisterUncreatableType<JobModel>("Reflekt.Transcode.Backend", 1, 0, "JobModel", "from app");
     qmlRegisterUncreatableType<WatchFolders>("Reflekt.Transcode.Backend", 1, 0, "WatchFolders", "from app");
+    studio::InputMode inputMode;
+    engine.rootContext()->setContextProperty("inputMode", &inputMode);
     engine.rootContext()->setContextProperty("app", &appCtl);
     QObject::connect(&appCtl, &App::languageChangeRequested, &engine, [&](const QString& lang) {
         loadLanguage(translator, lang);
@@ -113,9 +117,9 @@ int main(int argc, char* argv[]) {
         appCtl.setMicaActive(mica);
     };
     applyBackdrop();
+    QString lastTheme = appCtl.theme();  // not a function-static: that would capture the theme after it changed
     QObject::connect(&appCtl, &App::settingsChanged, window, [&] {
-        static QString last = appCtl.theme();
-        if (appCtl.theme() != last) { last = appCtl.theme(); applyBackdrop(); }
+        if (appCtl.theme() != lastTheme) { lastTheme = appCtl.theme(); applyBackdrop(); }
     });
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, window, applyBackdrop);
 
@@ -131,9 +135,7 @@ int main(int argc, char* argv[]) {
                 for (const auto& v : msg["files"].toArray()) f << v.toString();
                 if (!f.isEmpty()) appCtl.addPaths(f, msg["scene"].toString());
                 if (msg["start"].toBool()) appCtl.setRunning(true);
-                window->showNormal();
-                window->raise();
-                window->requestActivate();
+                studio::bringToFront(window);
                 s->deleteLater();
             });
         });

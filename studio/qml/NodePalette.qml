@@ -38,7 +38,17 @@ Popup {
     readonly property var shown: {
         const q = search.text.toLowerCase().trim()
         if (q === "") return items.filter(i => i.type !== "encoder" || i.usable !== false).slice(0, 60)
-        return items.filter(i => (i.title + " " + i.detail + " " + i.group).toLowerCase().indexOf(q) >= 0).slice(0, 200)
+        // Rank: exact name, name prefix, name contains, then description/group only.
+        const rank = i => {
+            const t = i.title.toLowerCase()
+            if (t === q) return 0
+            if (t.startsWith(q)) return 1
+            if (t.indexOf(q) >= 0) return 2
+            return (i.detail + " " + i.group).toLowerCase().indexOf(q) >= 0 ? 3 : -1
+        }
+        return items.map(i => ({ i: i, r: rank(i) })).filter(x => x.r >= 0)
+                    .sort((a, b) => a.r - b.r || (a.i.usable === false) - (b.i.usable === false) || a.i.title.length - b.i.title.length)
+                    .map(x => x.i).slice(0, 200)
     }
 
     onOpened: { search.text = ""; search.forceActiveFocus(); listView.currentIndex = 0 }

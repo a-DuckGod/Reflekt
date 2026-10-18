@@ -47,55 +47,55 @@ Item {
                     SpinBox { Layout.fillWidth: true; from: 16; to: 8192; stepSize: 2; editable: true; value: page.t.width; onValueModified: page.t.width = value; Accessible.name: qsTr("Width") }
                     SpinBox { Layout.fillWidth: true; from: 16; to: 8192; stepSize: 2; editable: true; value: page.t.height; onValueModified: page.t.height = value; Accessible.name: qsTr("Height") }
                 }
-                ComboBox {
+                BoundComboBox {
                     id: fpsBox
                     Layout.fillWidth: true
                     readonly property var rates: [[24000, 1001, "23.976"], [24, 1, "24"], [25, 1, "25"], [30000, 1001, "29.97"], [30, 1, "30"], [50, 1, "50"], [60000, 1001, "59.94"], [60, 1, "60"], [120, 1, "120"]]
                     model: rates.map(r => r[2] + " fps")
-                    currentIndex: Math.max(0, rates.findIndex(r => r[0] === page.t.fpsNum && r[1] === page.t.fpsDen))
+                    boundIndex: Math.max(0, rates.findIndex(r => r[0] === page.t.fpsNum && r[1] === page.t.fpsDen))
                     onActivated: i => { page.t.fpsNum = rates[i][0]; page.t.fpsDen = rates[i][1] }
                     Accessible.name: qsTr("Frame rate")
                 }
-                ComboBox {
+                BoundComboBox {
                     Layout.fillWidth: true
                     readonly property var v: ["bgra8", "bgra16", "bgra32f", "vuya8", "yuv420p", "yuv420p10", "p010"]
                     readonly property var names: [qsTr("BGRA 8-bit (Premiere SDR)"), qsTr("BGRA 16-bit"), qsTr("BGRA 32-bit float (HDR)"), "VUYA 8-bit", "YUV 4:2:0 8-bit", "YUV 4:2:0 10-bit", "P010"]
                     model: names
-                    currentIndex: Math.max(0, v.indexOf(page.t.pixelFormat))
+                    boundIndex: Math.max(0, v.indexOf(page.t.pixelFormat))
                     onActivated: i => page.t.pixelFormat = v[i]
                     Accessible.name: qsTr("Pixel format")
                 }
-                ComboBox {
+                BoundComboBox {
                     Layout.fillWidth: true
                     readonly property var v: ["progressive", "tff", "bff"]
                     model: [qsTr("Progressive"), qsTr("Interlaced, top field first"), qsTr("Interlaced, bottom field first")]
-                    currentIndex: Math.max(0, v.indexOf(page.t.fieldOrder))
+                    boundIndex: Math.max(0, v.indexOf(page.t.fieldOrder))
                     onActivated: i => page.t.fieldOrder = v[i]
                     Accessible.name: qsTr("Field order")
                 }
-                ComboBox {
+                BoundComboBox {
                     Layout.fillWidth: true
                     readonly property var v: ["auto", "bt709", "smpte2084", "arib-std-b67"]
                     model: [qsTr("Transfer: as the scene says"), "BT.709 (SDR)", "PQ (HDR10)", "HLG"]
-                    currentIndex: Math.max(0, v.indexOf(page.t.transfer))
+                    boundIndex: Math.max(0, v.indexOf(page.t.transfer))
                     onActivated: i => page.t.transfer = v[i]
                     Accessible.name: qsTr("Transfer")
                 }
 
                 SectionHeader { text: qsTr("Audio the host sends") }
-                ComboBox {
+                BoundComboBox {
                     Layout.fillWidth: true
                     readonly property var v: ["none", "mono", "stereo", "5.1"]
                     model: [qsTr("No audio"), qsTr("Mono"), qsTr("Stereo"), "5.1"]
-                    currentIndex: Math.max(0, v.indexOf(page.t.audioLayout))
+                    boundIndex: Math.max(0, v.indexOf(page.t.audioLayout))
                     onActivated: i => page.t.audioLayout = v[i]
                     Accessible.name: qsTr("Audio layout")
                 }
-                ComboBox {
+                BoundComboBox {
                     Layout.fillWidth: true
                     readonly property var v: [44100, 48000, 96000]
                     model: v.map(r => r + " Hz")
-                    currentIndex: Math.max(0, v.indexOf(page.t.sampleRate))
+                    boundIndex: Math.max(0, v.indexOf(page.t.sampleRate))
                     onActivated: i => page.t.sampleRate = v[i]
                     Accessible.name: qsTr("Sample rate")
                 }
