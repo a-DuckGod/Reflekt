@@ -35,7 +35,11 @@ M2 and M3 leftovers were fixed first; they are listed at the end.
 - **Mica:** real screen captures of the window in light and dark (not the self-test's own render).
 
 ## Not verified yet
-- **Installer with the exporter component:** the Adobe hosts page clicked through in the wizard, and the copy into MediaCore. Premiere was open the whole time, which locks the plug-in. Needs one interactive run with Premiere closed.
+- **Installer with the exporter component, done 2026-10-18 with Premiere closed:**
+  - The Adobe hosts page was captured from an unelevated preview build. It found the MediaCore folder (now also naming Premiere Pro 26.0, Premiere Pro (Beta) 27.0 and Media Encoder 2026).
+  - The real installer (`/SILENT`, all components, over the dev install) closed the running Studio through Restart Manager and copied the exporter into `MediaCore\Reflekt`. `plugin-targets.txt` is recorded and the Apps entry reads "Reflekt 0.2.0". The installed `Reflekt.prm` and `reflekt_core.dll` are byte-identical to the tested build.
+  - Premiere Pro 26 then reported "This plugin was recognized by loader" for the installed `Reflekt.prm`.
+  - Still open: an export from Premiere using the installed build. The core only loads when an export dialog opens, so this needs a project.
 - **A real update over the internet:** your Umbrel + Cloudflare Tunnel isn't set up yet. The flow was tested end to end against a local server; the HTTPS path through WinHTTP to a real host is untested.
 - **Network outputs to real services:** RTMP to Twitch/YouTube, SRT to a real receiver. Tested only against local TCP.
 - **Code signing of setup.exe:** none, so SmartScreen warns on first download. Needs a certificate.
