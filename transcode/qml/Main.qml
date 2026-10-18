@@ -88,6 +88,7 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        UpdateBanner { Layout.fillWidth: true; u: updater; onOpenSettings: app.page = "settings" }
         Rectangle {
             Layout.fillWidth: true
             visible: !app.coreOk

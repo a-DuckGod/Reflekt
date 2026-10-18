@@ -791,47 +791,47 @@
 <context>
     <name>Main</name>
     <message>
-        <location filename="../qml/Main.qml" line="93" />
+        <location filename="../qml/Main.qml" line="94" />
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="107" />
+        <location filename="../qml/Main.qml" line="108" />
         <source>This scene was changed elsewhere (Premiere, another window) while you were editing it.</source>
         <translation>Siz düzenlerken bu sahne başka bir yerde (Premiere, başka bir pencere) değiştirildi.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="108" />
+        <location filename="../qml/Main.qml" line="109" />
         <source>Not saved: %1</source>
         <translation>Kaydedilmedi: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="110" />
+        <location filename="../qml/Main.qml" line="111" />
         <source>Load their version</source>
         <translation>Diğer sürümü yükle</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="111" />
+        <location filename="../qml/Main.qml" line="112" />
         <source>Keep mine</source>
         <translation>Benimkini koru</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="137" />
+        <location filename="../qml/Main.qml" line="138" />
         <source>No scene open</source>
         <translation>Açık sahne yok</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="143" />
+        <location filename="../qml/Main.qml" line="144" />
         <source>A scene describes how Reflekt encodes: inputs, filters, encoders, container and outputs. Start from a ready-made preset or let Quick mode build one.</source>
         <translation>Sahne, Reflekt'in nasıl kodlayacağını tanımlar: girişler, filtreler, kodlayıcılar, kapsayıcı ve çıkışlar. Hazır bir ayarla başlayın ya da Hızlı modun oluşturmasına izin verin.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="148" />
+        <location filename="../qml/Main.qml" line="149" />
         <source>New Quick scene</source>
         <translation>Yeni Hızlı sahne</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="149" />
+        <location filename="../qml/Main.qml" line="150" />
         <source>Browse presets</source>
         <translation>Hazır ayarlara göz at</translation>
     </message>
@@ -984,6 +984,76 @@
         <location filename="../qml/OptionField.qml" line="115" />
         <source>not set</source>
         <translation>ayarlanmadı</translation>
+    </message>
+</context>
+<context>
+    <name>QObject</name>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="55" />
+        <source>Cannot read %1</source>
+        <translation>Okunamadı: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="75" />
+        <location filename="../src/UpdateCheck.cpp" line="88" />
+        <source>This build has no valid update key.</source>
+        <translation>Bu derlemede geçerli bir güncelleme anahtarı yok.</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="76" />
+        <source>The update signature is missing or malformed.</source>
+        <translation>Güncelleme imzası eksik ya da bozuk.</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="92" />
+        <source>The update is not signed by Reflekt's key; it was ignored.</source>
+        <translation>Güncelleme Reflekt'in anahtarıyla imzalanmamış; yok sayıldı.</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="101" />
+        <source>The update information is not readable.</source>
+        <translation>Güncelleme bilgisi okunamıyor.</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="111" />
+        <source>The update information is incomplete.</source>
+        <translation>Güncelleme bilgisi eksik.</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="115" />
+        <source>The update download must use HTTPS.</source>
+        <translation>Güncelleme indirmesi HTTPS kullanmalı.</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="39" />
+        <source>Only HTTPS update addresses are allowed.</source>
+        <translation>Yalnızca HTTPS güncelleme adreslerine izin verilir.</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="55" />
+        <source>Cannot reach %1 (Windows error %2).</source>
+        <translation>%1 adresine ulaşılamıyor (Windows hatası %2).</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="59" />
+        <source>%1 answered HTTP %2.</source>
+        <translation>%1, HTTP %2 ile yanıt verdi.</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="67" />
+        <location filename="../src/Updater.cpp" line="80" />
+        <source>Cannot write %1</source>
+        <translation>Yazılamadı: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="78" />
+        <source>The update information is too large.</source>
+        <translation>Güncelleme bilgisi çok büyük.</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="82" />
+        <source>Cancelled.</source>
+        <translation>İptal edildi.</translation>
     </message>
 </context>
 <context>
@@ -1679,12 +1749,12 @@
         <translation>Aç</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="119" />
+        <location filename="../qml/SettingsPage.qml" line="121" />
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="120" />
+        <location filename="../qml/SettingsPage.qml" line="122" />
         <source>Reflekt Studio — scene editor for the Reflekt exporter. Free software under the GNU GPL v3. Uses FFmpeg (GPL build) and Qt.</source>
         <translation>Reflekt Studio — Reflekt dışa aktarıcısı için sahne düzenleyici. GNU GPL v3 altında özgür yazılım. FFmpeg (GPL derlemesi) ve Qt kullanır.</translation>
     </message>
@@ -1868,6 +1938,98 @@
         <location filename="../qml/StatusBar.qml" line="40" />
         <source>unsaved</source>
         <translation>kaydedilmedi</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateBanner</name>
+    <message>
+        <location filename="../../ui/qml/UpdateBanner.qml" line="23" />
+        <source>Downloading Reflekt %1… %2%</source>
+        <translation>Reflekt %1 indiriliyor… %%2</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdateBanner.qml" line="24" />
+        <source>Reflekt %1 is available.</source>
+        <translation>Reflekt %1 yayımlandı.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdateBanner.qml" line="26" />
+        <source>What's new</source>
+        <translation>Yenilikler</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdateBanner.qml" line="27" />
+        <source>Install</source>
+        <translation>Kur</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdateBanner.qml" line="28" />
+        <source>Later</source>
+        <translation>Sonra</translation>
+    </message>
+</context>
+<context>
+    <name>UpdatesSection</name>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="13" />
+        <source>Updates</source>
+        <translation>Güncellemeler</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="20" />
+        <source>Version %1. This build has no update address, so it doesn't check for updates.</source>
+        <translation>Sürüm %1. Bu derlemede güncelleme adresi yok, bu yüzden güncelleme denetlemez.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="28" />
+        <location filename="../../ui/qml/UpdatesSection.qml" line="29" />
+        <source>Check for updates automatically</source>
+        <translation>Güncellemeleri otomatik denetle</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="39" />
+        <source>Checking…</source>
+        <translation>Denetleniyor…</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="40" />
+        <source>Reflekt %1 is up to date.</source>
+        <translation>Reflekt %1 güncel.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="41" />
+        <source>Reflekt %1 is available (you have %2).</source>
+        <translation>Reflekt %1 yayımlandı (sizdeki: %2).</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="42" />
+        <source>Downloading… %1%</source>
+        <translation>İndiriliyor… %%1</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="45" />
+        <source>Version %1.</source>
+        <translation>Sürüm %1.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="45" />
+        <source>Last checked %1.</source>
+        <translation>Son denetim: %1.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="48" />
+        <source>Check now</source>
+        <translation>Şimdi denetle</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="49" />
+        <source>Install</source>
+        <translation>Kur</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="65" />
+        <source>Updates are signed; Reflekt installs only what its own key signed. Installing asks for administrator rights once and closes Studio and Transcode; your scenes and settings stay.</source>
+        <translation>Güncellemeler imzalıdır; Reflekt yalnızca kendi anahtarıyla imzalananları kurar. Kurulum bir kez yönetici izni ister ve Studio ile Transcode'u kapatır; sahneleriniz ve ayarlarınız kalır.</translation>
     </message>
 </context>
 <context>
@@ -2196,6 +2358,24 @@
         <location filename="../src/Studio.cpp" line="424" />
         <source>Copied to the clipboard.</source>
         <translation>Panoya kopyalandı.</translation>
+    </message>
+</context>
+<context>
+    <name>studio::Updater</name>
+    <message>
+        <location filename="../src/Updater.cpp" line="160" />
+        <source>Close Premiere Pro and Media Encoder first: they keep the exporter file in use.</source>
+        <translation>Önce Premiere Pro ve Media Encoder'ı kapatın: dışa aktarıcı dosyasını kullanıyorlar.</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="179" />
+        <source>The download doesn't match the signed checksum; it was deleted.</source>
+        <translation>İndirilen dosya imzalı sağlama toplamıyla eşleşmiyor; silindi.</translation>
+    </message>
+    <message>
+        <location filename="../src/Updater.cpp" line="195" />
+        <source>The installer could not be started.</source>
+        <translation>Kurulum programı başlatılamadı.</translation>
     </message>
 </context>
 </TS>

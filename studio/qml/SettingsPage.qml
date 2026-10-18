@@ -116,6 +116,8 @@ Item {
                 PillButton { compact: true; text: qsTr("Open"); onClicked: studio.openFolder(studio.storeDir) }
             }
 
+            UpdatesSection { u: updater }
+
             SectionHeader { text: qsTr("About") }
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text2; text: qsTr("Reflekt Studio — scene editor for the Reflekt exporter. Free software under the GNU GPL v3. Uses FFmpeg (GPL build) and Qt.") }
             Item { height: Theme.s6 }

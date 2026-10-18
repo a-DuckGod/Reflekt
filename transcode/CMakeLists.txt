@@ -31,7 +31,7 @@ qt_add_qml_module(ReflektTranscode
 
 qt_add_translations(ReflektTranscode
   TS_FILES i18n/reflekt_transcode_tr.ts
-  SOURCE_TARGETS ReflektTranscode transcode_backend
+  SOURCE_TARGETS ReflektTranscode transcode_backend studio_backend reflekt_ui
   LUPDATE_OPTIONS -no-obsolete)
 
 add_dependencies(ReflektTranscode reflekt_core)

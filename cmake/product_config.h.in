@@ -10,3 +10,7 @@
 #define REFLEKT_REGISTRY_KEY     "@REFLEKT_REGISTRY_KEY@"
 #define REFLEKT_VERSION          "@REFLEKT_VERSION@"
 #define REFLEKT_SCHEMA_VERSION   1
+// Updates: the signed manifest's URL and the ECDSA P-256 public key that must have
+// signed it (base64 of the raw 64-byte X||Y). Empty = update checks are off.
+#define REFLEKT_UPDATE_URL       "@REFLEKT_UPDATE_URL@"
+#define REFLEKT_UPDATE_PUBKEY    "@REFLEKT_UPDATE_PUBKEY@"

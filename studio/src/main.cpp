@@ -3,6 +3,7 @@
 #include "CrashHandler.h"
 #include "InputMode.h"
 #include "Mica.h"
+#include "Updater.h"
 #include "Studio.h"
 
 #include <reflekt/product_config.h>
@@ -95,6 +96,10 @@ int main(int argc, char* argv[]) {
     Studio studio(&engine);
     qmlRegisterUncreatableType<SceneDoc>("Reflekt.Studio.Backend", 1, 0, "SceneDoc", "from studio");
     qmlRegisterUncreatableType<SceneTest>("Reflekt.Studio.Backend", 1, 0, "SceneTest", "from studio");
+    studio::Updater updater("studio");
+    engine.rootContext()->setContextProperty("updater", &updater);
+    // The installer replaces our files: close (it reopens us when done).
+    QObject::connect(&updater, &studio::Updater::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
     studio::InputMode inputMode;
     engine.rootContext()->setContextProperty("inputMode", &inputMode);
     engine.rootContext()->setContextProperty("studio", &studio);

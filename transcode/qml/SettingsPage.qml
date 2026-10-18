@@ -46,6 +46,7 @@ Item {
                 Accessible.name: qsTr("Language")
             }
         }
+        UpdatesSection { u: updater }
         SectionHeader { text: qsTr("About") }
         Text {
             Layout.fillWidth: true

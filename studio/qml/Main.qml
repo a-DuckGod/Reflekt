@@ -80,6 +80,7 @@ ApplicationWindow {
             }
 
             // ---- banners ----
+            UpdateBanner { Layout.fillWidth: true; u: updater; onOpenSettings: studio.page = "settings" }
             Rectangle {
                 Layout.fillWidth: true
                 visible: !studio.coreOk

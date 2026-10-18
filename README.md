@@ -2,7 +2,7 @@
 
 FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt Studio scene editor and the Reflekt Transcode batch tool. Licence: GPL-3 (see [docs/M0-plan.md §9](docs/M0-plan.md)).
 
-**Status: M3 (Reflekt Studio) built and tested with unit tests and rendered screens; interactive use and live sync with Premiere not yet tested by hand** — see [docs/M3-report.md](docs/M3-report.md). Plug-in: [docs/M2-report.md](docs/M2-report.md) (tested in real Premiere Pro 26.5 and Media Encoder). Core: [docs/M1-report.md](docs/M1-report.md).
+**Status: M4 done: network outputs, post-processing, Reflekt Transcode, Inno Setup installer and signed auto-updates. Still to test by hand: the installer's exporter step with Premiere closed, and a real update from your server** — see [docs/M4-report.md](docs/M4-report.md). Earlier: [M3](docs/M3-report.md) (Studio, hand-tested in [M3-hand-test-results](docs/M3-hand-test-results.md)), [M2](docs/M2-report.md) (plug-in, tested in real Premiere Pro 26.5 and Media Encoder), [M1](docs/M1-report.md) (core). Licence: GPL-3 ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)).
 
 ## Layout
 | Path | What |
@@ -10,7 +10,10 @@ FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt S
 | [include/reflekt/reflekt.h](include/reflekt/reflekt.h) | Stable C ABI of the core |
 | [core/](core) | `reflekt_core.dll`: scenes, validation, probing, export engine, store, logging |
 | [plugin/](plugin) | `Reflekt.prm` exporter for Premiere Pro / Media Encoder |
-| [studio/](studio) | Reflekt Studio scene editor (Qt 6.8 Quick): Quick/Advanced modes, inspectors, Scene Test, library, Compare, EN/TR |
+| [studio/](studio) | Reflekt Studio scene editor (Qt 6.8 Quick): Quick/Advanced modes, inspectors, Scene Test, library, Compare, EN/TR; also the shared backend (core access, updater) |
+| [transcode/](transcode) | Reflekt Transcode: batch queue and watch folders, same scenes and engine as the exporter |
+| [ui/](ui) | `Reflekt.Ui` QML module shared by both apps |
+| [installer/](installer) · [scripts/release/](scripts/release) | Inno Setup installer; update signing and publishing ([docs/updates.md](docs/updates.md)) |
 | [scripts/install-dev.ps1](scripts/install-dev.ps1) | Install/uninstall a dev build (UAC) |
 | [cli/](cli) | `reflekt-cli` test harness, synthetic sources |
 | [tests/](tests) | doctest unit + end-to-end tests (checked with ffprobe) |
@@ -53,6 +56,14 @@ tests\prm_host\run.ps1
 ```
 
 The first installs the built plug-in and Reflekt Studio (close Premiere/AME/Studio first). The second runs the real `Reflekt.prm` against a mock Premiere host.
+
+## Installer and updates
+
+```bash
+scripts\build-installer.ps1
+```
+
+This stages the build and creates `build\installer\Reflekt-<version>-setup.exe` with Inno Setup 6 (`winget install JRSoftware.InnoSetup`). For signed auto-updates (key, hosting, publishing) see [docs/updates.md](docs/updates.md).
 
 ## Reflekt Studio
 Studio builds when Qt 6.8 is in `third_party/qt/6.8.3/msvc2022_64` (or pass `-DREFLEKT_QT_DIR=...`); `windeployqt` puts the Qt runtime next to it.

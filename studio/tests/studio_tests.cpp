@@ -5,6 +5,14 @@
 #include "JsonDiff.h"
 #include "QuickGen.h"
 #include "SceneDoc.h"
+#include "UpdateCheck.h"
+#include "Updater.h"
+
+#include <QTcpServer>
+#include <QTcpSocket>
+
+#include <windows.h>
+#include <bcrypt.h>
 
 #include <QCoreApplication>
 #include <QFile>
@@ -14,6 +22,67 @@
 #include <QtTest>
 
 using namespace studio;
+
+namespace {
+
+// Test signing key (Windows CNG), producing the same format as scripts\release\publish-update.ps1.
+class Signer {
+public:
+    Signer() {
+        BCryptOpenAlgorithmProvider(&alg_, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0);
+        BCryptGenerateKeyPair(alg_, &key_, 256, 0);
+        BCryptFinalizeKeyPair(key_, 0);
+    }
+    ~Signer() {
+        BCryptDestroyKey(key_);
+        BCryptCloseAlgorithmProvider(alg_, 0);
+    }
+    QByteArray publicKey() const {  // base64 of raw X||Y
+        QByteArray blob(sizeof(BCRYPT_ECCKEY_BLOB) + 64, '\0');
+        ULONG n = 0;
+        BCryptExportKey(key_, nullptr, BCRYPT_ECCPUBLIC_BLOB, (PUCHAR)blob.data(), (ULONG)blob.size(), &n, 0);
+        return blob.mid(sizeof(BCRYPT_ECCKEY_BLOB), 64).toBase64();
+    }
+    QByteArray sign(const QByteArray& msg) const {  // base64 of P1363 r||s
+        QByteArray digest = sha256(msg), sig(64, '\0');
+        ULONG n = 0;
+        BCryptSignHash(key_, nullptr, (PUCHAR)digest.data(), 32, (PUCHAR)sig.data(), 64, &n, 0);
+        return sig.toBase64();
+    }
+
+private:
+    BCRYPT_ALG_HANDLE alg_ = nullptr;
+    BCRYPT_KEY_HANDLE key_ = nullptr;
+};
+
+// Minimal HTTP/1.0 file server on 127.0.0.1 for the updater test.
+class FileServer : public QTcpServer {
+public:
+    QHash<QString, QByteArray> files;
+    FileServer() {
+        listen(QHostAddress::LocalHost, 0);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket* s = nextPendingConnection()) {
+                connect(s, &QTcpSocket::readyRead, s, [this, s] {
+                    QByteArray req = s->readAll();
+                    QString path = QString::fromLatin1(req.split(' ').value(1));
+                    if (files.contains(path)) {
+                        const QByteArray& b = files[path];
+                        s->write("HTTP/1.0 200 OK\r\nContent-Length: " + QByteArray::number(b.size()) + "\r\n\r\n");
+                        s->write(b);
+                    } else {
+                        s->write("HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                    }
+                    s->disconnectFromHost();
+                });
+                connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+    }
+    quint16 port() const { return serverPort(); }
+};
+
+}  // namespace
 
 static QJsonObject loadLibrary(const QString& file) {
     QFile f(QStringLiteral(REFLEKT_SOURCE_LIBRARY) + "/" + file);
@@ -218,6 +287,113 @@ private slots:
         QVERIFY(mine.overwriteStore());
         QCOMPARE(Core::instance().readScene(s["id"].toString())["name"].toString(), QString("Mine"));
     }
+    // ---------------- Updates ----------------
+    void updateVersionsAndUrls() {
+        QCOMPARE(compareVersions("0.2.0", "0.1.9"), 1);
+        QCOMPARE(compareVersions("0.10.0", "0.9.3"), 1);
+        QCOMPARE(compareVersions("1.0", "1.0.0"), 0);
+        QCOMPARE(compareVersions("0.2.0", "0.2.1"), -1);
+        QVERIFY(allowedUrl(QUrl("https://updates.example.com/r/latest.json")));
+        QVERIFY(allowedUrl(QUrl("http://127.0.0.1:8080/latest.json")));
+        QVERIFY(!allowedUrl(QUrl("http://updates.example.com/latest.json")));
+        QVERIFY(!allowedUrl(QUrl("ftp://x/latest.json")));
+        const QByteArray plainHttp = QJsonDocument(QJsonObject{{"version", "1.0"}, {"url", "http://evil.example/setup.exe"},
+                                                               {"sha256", QString(64, '0')}}).toJson();
+        QVERIFY(!parseManifest(plainHttp).valid);
+    }
+    void updateSignatures() {
+        Signer good, other;
+        QByteArray msg = "{\"version\":\"9.9.9\"}";
+        QByteArray sig = good.sign(msg);
+        QString err;
+        QVERIFY2(verifySignature(msg, sig, good.publicKey(), &err), qPrintable(err));
+        QByteArray tampered = msg;
+        tampered[3] = 'X';
+        QVERIFY(!verifySignature(tampered, sig, good.publicKey(), &err));
+        QVERIFY(!verifySignature(msg, sig, other.publicKey(), &err));   // someone else's key
+        QVERIFY(!verifySignature(msg, "", good.publicKey(), &err));     // unsigned
+    }
+    // Interop with the real release scripts (.NET ECDsa): run by scripts\release\test-signing.ps1,
+    // which sets RK_INTEROP_DIR (output of publish-update.ps1) and RK_INTEROP_PUBKEY.
+    void updateSignedByReleaseScript() {
+        const QString dir = qEnvironmentVariable("RK_INTEROP_DIR");
+        if (dir.isEmpty()) QSKIP("run scripts\\release\\test-signing.ps1 for this check");
+        QFile m(dir + "/latest.json"), s(dir + "/latest.json.sig");
+        QVERIFY(m.open(QIODevice::ReadOnly) && s.open(QIODevice::ReadOnly));
+        const QByteArray manifest = m.readAll(), sig = s.readAll(), pub = qgetenv("RK_INTEROP_PUBKEY");
+        QString err;
+        QVERIFY2(verifySignature(manifest, sig, pub, &err), qPrintable(err));
+        UpdateManifest um = parseManifest(manifest);
+        QVERIFY2(um.valid, qPrintable(um.error));
+        QByteArray tampered = manifest;
+        tampered.replace("\"notes\":\"", "\"notes\":\"!");
+        QVERIFY(!verifySignature(tampered, sig, pub, &err));
+    }
+    // Full flow against a local web server: signed manifest -> "available" -> download ->
+    // checksum verified. Then a manifest signed by another key, and a swapped installer.
+    void updateEndToEnd() {
+        Signer key, impostor;
+        FileServer server;
+        const QByteArray setup = QByteArray(300000, 'R') + "installer";
+        server.files["/Reflekt-99.0.0-setup.exe"] = setup;
+        const QString base = QString("http://127.0.0.1:%1").arg(server.port());
+        auto publish = [&](Signer& s, const QByteArray& setupBody) {
+            QByteArray m = QJsonDocument(QJsonObject{{"version", "99.0.0"}, {"notes", "Faster."},
+                                                     {"url", base + "/Reflekt-99.0.0-setup.exe"},
+                                                     {"sha256", QString(sha256(setupBody).toHex())}, {"size", setupBody.size()}})
+                               .toJson(QJsonDocument::Compact);
+            server.files["/latest.json"] = m;
+            server.files["/latest.json.sig"] = s.sign(m);
+        };
+
+        publish(key, setup);
+        Updater u("studio", nullptr, base + "/latest.json", key.publicKey());
+        u.hostRunning = [] { return false; };
+        QString launched;
+        u.launchHook = [&](const QString& p) { launched = p; };
+        u.checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("available"), 10000);
+        QCOMPARE(u.latestVersion(), QString("99.0.0"));
+        QCOMPARE(u.notes(), QString("Faster."));
+        u.install();
+        QTRY_VERIFY_WITH_TIMEOUT(!launched.isEmpty(), 10000);
+        QFile f(launched);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), setup);
+        f.close();
+
+        // A manifest signed by anyone else is ignored.
+        publish(impostor, setup);
+        Updater u2("studio", nullptr, base + "/latest.json", key.publicKey());
+        u2.checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(u2.state(), QString("error"), 10000);
+        QVERIFY(u2.latestVersion().isEmpty());
+
+        // A swapped installer (checksum mismatch) is deleted, never started.
+        publish(key, setup);
+        server.files["/Reflekt-99.0.0-setup.exe"] = QByteArray(300000, 'E') + "vil";
+        Updater u3("studio", nullptr, base + "/latest.json", key.publicKey());
+        u3.hostRunning = [] { return false; };
+        bool started = false;
+        u3.launchHook = [&](const QString&) { started = true; };
+        u3.checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(u3.state(), QString("available"), 10000);
+        u3.install();
+        QTRY_COMPARE_WITH_TIMEOUT(u3.state(), QString("error"), 10000);
+        QVERIFY(!started);
+        QVERIFY(u3.error().contains("checksum"));
+
+        // While Premiere/AME run, installing is refused with a clear reason.
+        Updater u4("studio", nullptr, base + "/latest.json", key.publicKey());
+        u4.hostRunning = [] { return true; };
+        publish(key, setup);
+        u4.checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(u4.state(), QString("available"), 10000);
+        u4.install();
+        QCOMPARE(u4.state(), QString("available"));
+        QVERIFY(u4.error().contains("Premiere"));
+    }
+
     // Hand-test B4: an outside edit that leaves "revision" alone (Notepad, scripts, sync
     // tools) must not be overwritten silently.
     void docExternalEditSameRevision() {

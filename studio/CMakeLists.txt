@@ -16,10 +16,12 @@ add_library(studio_backend STATIC
   src/Mica.cpp src/Mica.h
   src/CrashHandler.cpp src/CrashHandler.h
   src/InputMode.cpp src/InputMode.h
+  src/UpdateCheck.cpp src/UpdateCheck.h
+  src/Updater.cpp src/Updater.h
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
 target_include_directories(studio_backend PUBLIC src ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/cli ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(studio_backend PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent reflekt_core dwmapi dbghelp)
+target_link_libraries(studio_backend PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent reflekt_core dwmapi dbghelp winhttp bcrypt)
 target_compile_definitions(studio_backend PUBLIC REFLEKT_SOURCE_LIBRARY="${CMAKE_SOURCE_DIR}/library")
 
 qt_add_executable(ReflektStudio WIN32 src/main.cpp)
@@ -51,7 +53,7 @@ qt_add_qml_module(ReflektStudio
 
 qt_add_translations(ReflektStudio
   TS_FILES i18n/reflekt_studio_tr.ts
-  SOURCE_TARGETS ReflektStudio studio_backend
+  SOURCE_TARGETS ReflektStudio studio_backend reflekt_ui
   LUPDATE_OPTIONS -no-obsolete)
 
 # Ship next to reflekt_core.dll; deploy the Qt runtime there after each build.
@@ -66,7 +68,7 @@ add_custom_command(TARGET ReflektStudio POST_BUILD
 
 if(REFLEKT_BUILD_TESTS)
   add_executable(studio-tests tests/studio_tests.cpp)
-  target_link_libraries(studio-tests PRIVATE studio_backend Qt6::Test)
+  target_link_libraries(studio-tests PRIVATE studio_backend Qt6::Test Qt6::Network bcrypt)
   add_test(NAME studio-tests COMMAND studio-tests)
   set_tests_properties(studio-tests PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qtbin}")
 endif()
