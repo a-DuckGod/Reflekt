@@ -34,7 +34,13 @@ DefaultDirName={autopf}\Reflekt
 DisableDirPage=auto
 DefaultGroupName=Reflekt
 DisableProgramGroupPage=yes
+#ifdef UiPreview
+; Test build only (ISCC /DUiPreview): runs unelevated so a script can walk and capture the
+; wizard pages. Never published; it would fail to install into Program Files.
+PrivilegesRequired=lowest
+#else
 PrivilegesRequired=admin
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
@@ -133,6 +139,7 @@ en.HostsCustom=Another MediaCore folder:
 en.HostsNone=No Adobe video application was found. You can still install into a folder of your choice, or skip the exporter.
 en.HostsFound=found
 en.HostsMissing=not found
+en.HostsUsedBy=· used by %1
 en.HostsPickOne=Choose at least one folder for the exporter, or go back and untick the exporter component.
 en.HostsBadCustom=The custom folder doesn't exist and its parent folder doesn't either:%n%1
 en.AdobeRunning=Please close Adobe Premiere Pro and Adobe Media Encoder: they keep the exporter file in use.%n%nClick Retry when they are closed.
@@ -153,6 +160,7 @@ tr.HostsCustom=Başka bir MediaCore klasörü:
 tr.HostsNone=Adobe video uygulaması bulunamadı. Yine de seçtiğiniz bir klasöre kurabilir ya da dışa aktarıcıyı atlayabilirsiniz.
 tr.HostsFound=bulundu
 tr.HostsMissing=bulunamadı
+tr.HostsUsedBy=· kullanan: %1
 tr.HostsPickOne=Dışa aktarıcı için en az bir klasör seçin ya da geri dönüp dışa aktarıcı bileşeninin işaretini kaldırın.
 tr.HostsBadCustom=Özel klasör de üst klasörü de yok:%n%1
 tr.AdobeRunning=Lütfen Adobe Premiere Pro ve Adobe Media Encoder'ı kapatın: dışa aktarıcı dosyasını kullanıyorlar.%n%nKapattığınızda Yeniden dene'ye tıklayın.
@@ -164,6 +172,7 @@ var
   HostsPage: TWizardPage;
   HostChecks: array of TNewCheckBox;
   HostPaths: array of String;
+  HostApps: array of String;   { which apps load from each folder }
   CustomCheck: TNewCheckBox;
   CustomEdit: TNewEdit;
   CustomBrowse: TNewButton;
@@ -185,7 +194,8 @@ begin
   Result := Code = 0;
 end;
 
-procedure AddHost(const Path: String);
+{ Adds a MediaCore folder (once) and the app that loads from it. }
+procedure AddHost(const Path, App: String);
 var
   I: Integer;
   P: String;
@@ -193,30 +203,66 @@ begin
   P := RemoveBackslashUnlessRoot(Path);
   if P = '' then Exit;
   for I := 0 to GetArrayLength(HostPaths) - 1 do
-    if CompareText(HostPaths[I], P) = 0 then Exit;
+    if CompareText(HostPaths[I], P) = 0 then
+    begin
+      if (App <> '') and (Pos(App, HostApps[I]) = 0) then
+        if HostApps[I] = '' then HostApps[I] := App else HostApps[I] := HostApps[I] + ', ' + App;
+      Exit;
+    end;
   if GetArrayLength(HostPaths) >= MaxHosts then Exit;
   SetArrayLength(HostPaths, GetArrayLength(HostPaths) + 1);
+  SetArrayLength(HostApps, GetArrayLength(HostPaths));
   HostPaths[GetArrayLength(HostPaths) - 1] := P;
+  HostApps[GetArrayLength(HostPaths) - 1] := App;
 end;
 
-{ MediaCore folders of every installed Premiere Pro / Media Encoder version, from the registry. }
-procedure DetectHosts();
+{ Every installed Premiere Pro version (release and Beta) from the registry. A version key may
+  carry its own CommonPluginInstallPath; otherwise CurrentVersion says where MediaCore is. }
+procedure DetectPremiere(const Product: String);
 var
   Keys: TArrayOfString;
   I: Integer;
-  V: String;
+  Base, V, Fallback: String;
+begin
+  Base := 'SOFTWARE\Adobe\' + Product;
+  Fallback := '';
+  if not RegQueryStringValue(HKLM64, Base + '\CurrentVersion', 'CommonPluginInstallPath', Fallback) then
+    RegQueryStringValue(HKLM64, Base + '\CurrentVersion', 'Plug-InsDir', Fallback);
+  if RegGetSubkeyNames(HKLM64, Base, Keys) then
+    for I := 0 to GetArrayLength(Keys) - 1 do
+      if CompareText(Keys[I], 'CurrentVersion') <> 0 then
+      begin
+        if not RegQueryStringValue(HKLM64, Base + '\' + Keys[I], 'CommonPluginInstallPath', V) then V := Fallback;
+        AddHost(V, Product + ' ' + Keys[I]);
+      end;
+end;
+
+{ Media Encoder (no registry key of its own on current versions) loads from the shared MediaCore folder. }
+procedure DetectMediaEncoder();
+var
+  F: TFindRec;
+begin
+  if FindFirst(ExpandConstant('{commonpf64}\Adobe\Adobe Media Encoder*'), F) then
+  try
+    repeat
+      if F.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+        AddHost(ExpandConstant('{commonpf64}\Adobe\Common\Plug-ins\7.0\MediaCore'), Copy(F.Name, 7, 100));  { drop "Adobe " }
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+procedure DetectHosts();
 begin
   SetArrayLength(HostPaths, 0);
-  if RegGetSubkeyNames(HKLM64, 'SOFTWARE\Adobe\Premiere Pro', Keys) then
-    for I := 0 to GetArrayLength(Keys) - 1 do
-      if RegQueryStringValue(HKLM64, 'SOFTWARE\Adobe\Premiere Pro\' + Keys[I], 'CommonPluginInstallPath', V) then AddHost(V);
-  if RegQueryStringValue(HKLM64, 'SOFTWARE\Adobe\Premiere Pro\CurrentVersion', 'Plug-InsDir', V) then AddHost(V);
-  if RegGetSubkeyNames(HKLM64, 'SOFTWARE\Adobe\Adobe Media Encoder', Keys) then
-    for I := 0 to GetArrayLength(Keys) - 1 do
-      if RegQueryStringValue(HKLM64, 'SOFTWARE\Adobe\Adobe Media Encoder\' + Keys[I], 'CommonPluginInstallPath', V) then AddHost(V);
-  { The standard location, when it exists but no registry value pointed to it }
+  SetArrayLength(HostApps, 0);
+  DetectPremiere('Premiere Pro');
+  DetectPremiere('Premiere Pro (Beta)');
+  DetectMediaEncoder();
+  { The standard location, when it exists but nothing pointed to it }
   if DirExists(ExpandConstant('{commonpf64}\Adobe\Common\Plug-ins\7.0\MediaCore')) then
-    AddHost(ExpandConstant('{commonpf64}\Adobe\Common\Plug-ins\7.0\MediaCore'));
+    AddHost(ExpandConstant('{commonpf64}\Adobe\Common\Plug-ins\7.0\MediaCore'), '');
 end;
 
 function TargetsFile(): String;
@@ -263,6 +309,7 @@ begin
     HostChecks[I].Top := Y;
     HostChecks[I].Width := HostsPage.SurfaceWidth;
     HostChecks[I].Caption := HostPaths[I] + '   (' + Status + ')';
+    if HostApps[I] <> '' then HostChecks[I].Caption := HostChecks[I].Caption + ' ' + FmtMessage(CustomMessage('HostsUsedBy'), [HostApps[I]]);
     HostChecks[I].Checked := DirExists(HostPaths[I]) and ((PrevTargets = '') or (Pos(Lowercase(HostPaths[I]) + ';', Lowercase(PrevTargets)) > 0));
     HostChecks[I].Enabled := DirExists(HostPaths[I]) or DirExists(ExtractFileDir(HostPaths[I]));
     Y := Y + ScaleY(24);
