@@ -120,6 +120,27 @@ TEST_CASE("transcode: cancel stops it and removes the partial file") {
     CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
 }
 
+TEST_CASE("transcode: a few damaged packets are skipped, the rest is encoded") {
+    // H.264 elementary stream with bytes zeroed in the middle: the demuxer still reads it,
+    // the decoder reports damaged data for some packets.
+    auto src = make_source("tc-damaged-src.h264", "-f lavfi -i testsrc2=size=320x180:rate=25 -t 8 -c:v libx264 -preset ultrafast -g 25 -bsf:v h264_mp4toannexb");
+    auto path = fs::path(std::u8string(src.begin(), src.end()));
+    auto size = fs::file_size(path);
+    FILE* f = _wfopen(path.c_str(), L"r+b");
+    REQUIRE(f);
+    std::vector<char> zeros(400, 0);
+    for (double at : {0.35, 0.6}) {
+        fseek(f, (long)(size * at), SEEK_SET);
+        fwrite(zeros.data(), 1, zeros.size(), f);
+    }
+    fclose(f);
+    auto out = out_path("tc-damaged-out.mkv");
+    auto r = transcode(simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska"), src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    auto frames = std::stoll(ffprobe(out)["streams"][0]["nb_read_frames"].get<std::string>());
+    CHECK(frames > 150);  // most of the 200 frames survive
+}
+
 TEST_CASE("transcode: a file that isn't media fails with a readable reason") {
     auto bogus = out_path("tc-bogus.mkv");
     FILE* f = _wfopen(fs::path(std::u8string(bogus.begin(), bogus.end())).c_str(), L"wb");

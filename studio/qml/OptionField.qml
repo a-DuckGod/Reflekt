@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // One AVOption as a typed control. Values are strings (exactly what FFmpeg gets);
 // an empty string means "not set" (FFmpeg's default applies).

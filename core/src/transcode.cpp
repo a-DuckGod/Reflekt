@@ -63,8 +63,13 @@ AVRational video_rate(AVFormatContext* ic, AVStream* st) {
 }
 
 std::string layout_name(const AVChannelLayout& l) {
+    AVChannelLayout named{};
+    // Files without a channel map (plain WAV): name it by channel count ("mono", "stereo", "5.1").
+    if (l.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&named, l.nb_channels);
+    else av_channel_layout_copy(&named, &l);
     char buf[128] = {};
-    av_channel_layout_describe(&l, buf, sizeof buf);
+    av_channel_layout_describe(&named, buf, sizeof buf);
+    av_channel_layout_uninit(&named);
     return buf;
 }
 
@@ -266,12 +271,26 @@ void run(rk_transcode* t) {
             conv->format = native;
             conv->width = vinfo.width;
             conv->height = vinfo.height;
-            if (!sws || av_frame_get_buffer(conv.get(), 0) < 0) return false;
-            sws_scale(sws.get(), f->data, f->linesize, 0, f->height, conv->data, conv->linesize);
+            if (!sws) {
+                err = "Cannot create a video conversion context.";
+                return false;
+            }
+            if (int r = av_frame_get_buffer(conv.get(), 0); r < 0) {
+                err = "Cannot allocate a converted video frame: " + av_err(r);
+                return false;
+            }
+            if (sws_scale(sws.get(), f->data, f->linesize, 0, f->height, conv->data, conv->linesize) <= 0) {
+                err = "Cannot convert a video frame.";
+                return false;
+            }
             av_frame_copy_props(conv.get(), f);
             out.reset(av_frame_clone(conv.get()));
         } else {
             out.reset(av_frame_clone(f));
+        }
+        if (!out) {
+            err = "Cannot copy a decoded video frame.";
+            return false;
         }
         out->pts = idx;
         out->duration = 1;
@@ -279,31 +298,64 @@ void run(rk_transcode* t) {
         video_seconds = secs;
         return export_push_frame(ex.get(), std::move(out)) == RK_OK;
     };
-    auto drain_video = [&]() -> bool {
-        while (avcodec_receive_frame(vdec.get(), frame.get()) == 0) {
-            bool r = push_video(frame.get());
-            av_frame_unref(frame.get());
-            if (!r) return false;
-        }
+    // Damaged data in an otherwise readable file (a bad packet from a camera or a
+    // recording cut short) is skipped, as ffmpeg does; only a lot of it fails the job.
+    int bad_data = 0;
+    auto tolerable = [&](int r, const char* where) {
+        if (r != AVERROR_INVALIDDATA || ++bad_data > 100) return false;
+        if (bad_data <= 5) t->ctx->log.log(RK_LOG_WARN, "transcode: damaged data in the {} stream skipped ({})", where, av_err(r));
         return true;
     };
+    auto drain_video = [&]() -> bool {
+        for (;;) {
+            int r = avcodec_receive_frame(vdec.get(), frame.get());
+            if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+            if (r < 0) {
+                if (tolerable(r, "video")) continue;
+                err = "Video decoder failed: " + av_err(r);
+                return false;
+            }
+            bool pushed = push_video(frame.get());
+            av_frame_unref(frame.get());
+            if (!pushed) return false;
+        }
+    };
     auto drain_audio = [&](AudioRt& a) -> bool {
-        while (avcodec_receive_frame(a.dec.get(), frame.get()) == 0) {
+        for (;;) {
+            int r = avcodec_receive_frame(a.dec.get(), frame.get());
+            if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+            if (r < 0) {
+                if (tolerable(r, "audio")) continue;
+                err = "Audio decoder failed: " + av_err(r);
+                return false;
+            }
             int out_n = swr_get_out_samples(a.swr.get(), frame->nb_samples);
+            if (out_n < 0) {
+                err = "Cannot size converted audio samples: " + av_err(out_n);
+                av_frame_unref(frame.get());
+                return false;
+            }
             FramePtr fl = make_frame();
             fl->format = AV_SAMPLE_FMT_FLTP;
             fl->nb_samples = out_n;
             av_channel_layout_copy(&fl->ch_layout, &a.layout);
             fl->sample_rate = a.dec->sample_rate;
-            if (av_frame_get_buffer(fl.get(), 0) < 0) return false;
+            if (int ar = av_frame_get_buffer(fl.get(), 0); ar < 0) {
+                err = "Cannot allocate converted audio samples: " + av_err(ar);
+                av_frame_unref(frame.get());
+                return false;
+            }
             int n = swr_convert(a.swr.get(), fl->data, out_n, (const uint8_t**)frame->extended_data, frame->nb_samples);
             a.seconds += (double)frame->nb_samples / a.dec->sample_rate;
             av_frame_unref(frame.get());
-            if (n <= 0) continue;
+            if (n < 0) {
+                err = "Cannot convert audio samples: " + av_err(n);
+                return false;
+            }
+            if (n == 0) continue;
             for (uint32_t idx : a.export_inputs)
                 if (export_push_audio(ex.get(), idx, (const float* const*)fl->extended_data, n) != RK_OK) return false;
         }
-        return true;
     };
     auto report = [&] {
         double pos = video_seconds;
@@ -322,26 +374,36 @@ void run(rk_transcode* t) {
         int r = av_read_frame(ic.get(), pkt.get());
         if (r == AVERROR_EOF) break;
         if (r < 0) {
-            t->ctx->log.log(RK_LOG_WARN, "read error ({}); stopping at what was decoded", av_err(r));
+            err = "Cannot read the input: " + av_err(r);
+            ok = false;
             break;
         }
         // A decoder that is full (EAGAIN) is drained, then given the packet again.
         if (pkt->stream_index == vs) {
             int s = avcodec_send_packet(vdec.get(), pkt.get());
-            ok = drain_video();
-            if (ok && s == AVERROR(EAGAIN)) {
-                avcodec_send_packet(vdec.get(), pkt.get());
+            if (s == AVERROR(EAGAIN)) {
                 ok = drain_video();
+                if (ok) s = avcodec_send_packet(vdec.get(), pkt.get());
             }
+            if (ok && s < 0 && !tolerable(s, "video")) {
+                err = "Video decoder rejected a packet: " + av_err(s);
+                ok = false;
+            }
+            if (ok) ok = drain_video();
         } else {
             for (auto& a : audio)
                 if (a->stream == pkt->stream_index) {
                     int s = avcodec_send_packet(a->dec.get(), pkt.get());
-                    ok = drain_audio(*a);
-                    if (ok && s == AVERROR(EAGAIN)) {
-                        avcodec_send_packet(a->dec.get(), pkt.get());
+                    if (s == AVERROR(EAGAIN)) {
                         ok = drain_audio(*a);
+                        if (ok) s = avcodec_send_packet(a->dec.get(), pkt.get());
                     }
+                    if (ok && s < 0 && !tolerable(s, "audio")) {
+                        err = "Audio decoder rejected a packet: " + av_err(s);
+                        ok = false;
+                    }
+                    if (ok) ok = drain_audio(*a);
+                    break;
                 }
         }
         av_packet_unref(pkt.get());
@@ -350,22 +412,31 @@ void run(rk_transcode* t) {
     // Flush decoders.
     if (ok && !t->cancel) {
         if (vdec) {
-            avcodec_send_packet(vdec.get(), nullptr);
-            ok = drain_video();
+            int r = avcodec_send_packet(vdec.get(), nullptr);
+            if (r < 0 && r != AVERROR_EOF) {
+                err = "Cannot flush the video decoder: " + av_err(r);
+                ok = false;
+            }
+            if (ok) ok = drain_video();
         }
         for (auto& a : audio) {
             if (!ok) break;
-            avcodec_send_packet(a->dec.get(), nullptr);
-            ok = drain_audio(*a);
+            int r = avcodec_send_packet(a->dec.get(), nullptr);
+            if (r < 0 && r != AVERROR_EOF) {
+                err = "Cannot flush an audio decoder: " + av_err(r);
+                ok = false;
+            }
+            if (ok) ok = drain_audio(*a);
         }
     }
-    if (t->cancel) export_cancel(ex.get());
+    const bool decode_failed = !ok && !t->cancel;
+    if (t->cancel || decode_failed) export_cancel(ex.get());
     rk_result fr = export_finish(ex.get());
     report();
-    if (t->cancel || fr == RK_E_CANCELLED) return finish_with(RK_E_CANCELLED, RK_TRANSCODE_CANCELLED, "cancelled");
-    if (fr != RK_OK || !ok) {
-        std::string msg = ex->error.empty() ? "The export failed." : ex->error;
-        return finish_with(fr != RK_OK ? fr : RK_E_IO, RK_TRANSCODE_FAILED, msg);
+    if (t->cancel) return finish_with(RK_E_CANCELLED, RK_TRANSCODE_CANCELLED, "cancelled");
+    if (decode_failed || fr != RK_OK) {
+        std::string msg = !err.empty() ? err : (ex->error.empty() ? "The export failed." : ex->error);
+        return finish_with(decode_failed ? RK_E_IO : fr, RK_TRANSCODE_FAILED, msg);
     }
     t->fraction = 1;
     finish_with(RK_OK, RK_TRANSCODE_DONE, "");

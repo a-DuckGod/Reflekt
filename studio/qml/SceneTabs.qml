@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Open scenes as tabs + Quick/Advanced switch + undo/redo/save.
 Rectangle {

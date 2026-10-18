@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Built-in presets. "Use" copies one into your scenes (with a new id) and opens it.
 Item {

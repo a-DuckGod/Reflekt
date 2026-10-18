@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Compare two scenes, or two revisions of one scene.
 Item {

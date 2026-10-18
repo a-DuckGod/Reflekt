@@ -3,49 +3,49 @@
 <context>
     <name>DiffPage</name>
     <message>
-        <location filename="../qml/DiffPage.qml" line="43" />
+        <location filename="../qml/DiffPage.qml" line="44" />
         <source>scene</source>
         <translation>sahne</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="50" />
+        <location filename="../qml/DiffPage.qml" line="51" />
         <source>revision</source>
         <translation>revizyon</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="59" />
+        <location filename="../qml/DiffPage.qml" line="60" />
         <source>Compare</source>
         <translation>Karşılaştır</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="60" />
+        <location filename="../qml/DiffPage.qml" line="61" />
         <source>Every save keeps the previous revision. Pick two scenes or two revisions to see what changed.</source>
         <translation>Her kayıt bir önceki revizyonu saklar. Neyin değiştiğini görmek için iki sahne ya da iki revizyon seçin.</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="64" />
+        <location filename="../qml/DiffPage.qml" line="65" />
         <source>Before (A)</source>
         <translation>Önce (A)</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="67" />
+        <location filename="../qml/DiffPage.qml" line="68" />
         <source>After (B)</source>
         <translation>Sonra (B)</translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="71" />
+        <location filename="../qml/DiffPage.qml" line="72" />
         <source>No differences.</source>
         <translation>Fark yok.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/DiffPage.qml" line="71" />
+        <location filename="../qml/DiffPage.qml" line="72" />
         <source>%n difference(s)</source>
         <translation>
             <numerusform>%n fark</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../qml/DiffPage.qml" line="87" />
+        <location filename="../qml/DiffPage.qml" line="88" />
         <source>Differences</source>
         <translation>Farklar</translation>
     </message>
@@ -53,37 +53,37 @@
 <context>
     <name>GraphPage</name>
     <message>
-        <location filename="../qml/GraphPage.qml" line="244" />
+        <location filename="../qml/GraphPage.qml" line="245" />
         <source>Empty scene</source>
         <translation>Boş sahne</translation>
     </message>
     <message>
-        <location filename="../qml/GraphPage.qml" line="245" />
+        <location filename="../qml/GraphPage.qml" line="246" />
         <source>Right-click anywhere to add inputs, filters, encoders, a container and an output.</source>
         <translation>Giriş, filtre, kodlayıcı, kapsayıcı ve çıkış eklemek için herhangi bir yere sağ tıklayın.</translation>
     </message>
     <message>
-        <location filename="../qml/GraphPage.qml" line="252" />
+        <location filename="../qml/GraphPage.qml" line="253" />
         <source>Add node…</source>
         <translation>Düğüm ekle…</translation>
     </message>
     <message>
-        <location filename="../qml/GraphPage.qml" line="253" />
+        <location filename="../qml/GraphPage.qml" line="254" />
         <source>Fit</source>
         <translation>Sığdır</translation>
     </message>
     <message>
-        <location filename="../qml/GraphPage.qml" line="254" />
+        <location filename="../qml/GraphPage.qml" line="255" />
         <source>Zoom out</source>
         <translation>Uzaklaştır</translation>
     </message>
     <message>
-        <location filename="../qml/GraphPage.qml" line="257" />
+        <location filename="../qml/GraphPage.qml" line="258" />
         <source>Zoom in</source>
         <translation>Yakınlaştır</translation>
     </message>
     <message>
-        <location filename="../qml/GraphPage.qml" line="258" />
+        <location filename="../qml/GraphPage.qml" line="259" />
         <source>Snap</source>
         <translation>Hizala</translation>
     </message>
@@ -91,651 +91,651 @@
 <context>
     <name>Inspector</name>
     <message>
-        <location filename="../qml/Inspector.qml" line="71" />
+        <location filename="../qml/Inspector.qml" line="72" />
         <source>Auto (from host)</source>
         <translation>Otomatik (sunucudan)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="72" />
+        <location filename="../qml/Inspector.qml" line="73" />
         <source>Limited (TV)</source>
         <translation>Sınırlı (TV)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="72" />
+        <location filename="../qml/Inspector.qml" line="73" />
         <source>Full (PC)</source>
         <translation>Tam (PC)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="95" />
+        <location filename="../qml/Inspector.qml" line="96" />
         <source>Scene</source>
         <translation>Sahne</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="102" />
+        <location filename="../qml/Inspector.qml" line="103" />
         <source>Close</source>
         <translation>Kapat</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="111" />
+        <location filename="../qml/Inspector.qml" line="112" />
         <source>Name</source>
         <translation>Ad</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="115" />
+        <location filename="../qml/Inspector.qml" line="116" />
         <source>Description (shown as the tooltip in Premiere's list and the library)</source>
         <translation>Açıklama (Premiere'deki listede ve kitaplıkta ipucu olarak gösterilir)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="122" />
+        <location filename="../qml/Inspector.qml" line="123" />
         <source>Description</source>
         <translation>Açıklama</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="126" />
+        <location filename="../qml/Inspector.qml" line="127" />
         <source>Checks</source>
         <translation>Denetimler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="127" />
+        <location filename="../qml/Inspector.qml" line="128" />
         <source>No problems found</source>
         <translation>Sorun bulunamadı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="143" />
+        <location filename="../qml/Inspector.qml" line="144" />
         <source>Allow anyway</source>
         <translation>Yine de izin ver</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="146" />
+        <location filename="../qml/Inspector.qml" line="147" />
         <source>For valid edge cases (e.g. ProRes in MXF). The export still fails if the container really can't hold it.</source>
         <translation>Geçerli uç durumlar için (ör. MXF içinde ProRes). Kapsayıcı gerçekten taşıyamıyorsa dışa aktarma yine başarısız olur.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="150" />
+        <location filename="../qml/Inspector.qml" line="151" />
         <source>Estimated size</source>
         <translation>Tahmini boyut</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="156" />
+        <location filename="../qml/Inspector.qml" line="157" />
         <source>≈ %1 MB/min (%2–%3) · video %4 Mb/s · audio %5 kb/s
 %6</source>
         <translation>≈ %1 MB/dk (%2–%3) · video %4 Mb/sn · ses %5 kb/sn
 %6</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="156" />
+        <location filename="../qml/Inspector.qml" line="157" />
         <source>–</source>
         <translation>–</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="158" />
+        <location filename="../qml/Inspector.qml" line="159" />
         <source>Scene JSON</source>
         <translation>Sahne JSON</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="160" />
+        <location filename="../qml/Inspector.qml" line="161" />
         <source>Copy JSON</source>
         <translation>JSON'u kopyala</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="177" />
+        <location filename="../qml/Inspector.qml" line="178" />
         <source>Label</source>
         <translation>Etiket</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="178" />
+        <location filename="../qml/Inspector.qml" line="179" />
         <source>Enabled (disabled nodes and their paths are skipped)</source>
         <translation>Etkin (devre dışı düğümler ve yolları atlanır)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="199" />
+        <location filename="../qml/Inspector.qml" line="200" />
         <source>Delete node</source>
         <translation>Düğümü sil</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="213" />
+        <location filename="../qml/Inspector.qml" line="214" />
         <source>Colour (overrides what the host reports)</source>
         <translation>Renk (sunucunun bildirdiğini geçersiz kılar)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="214" />
+        <location filename="../qml/Inspector.qml" line="215" />
         <source>Range</source>
         <translation>Aralık</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="215" />
+        <location filename="../qml/Inspector.qml" line="216" />
         <source>Matrix</source>
         <translation>Matris</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="216" />
+        <location filename="../qml/Inspector.qml" line="217" />
         <source>Primaries</source>
         <translation>Ana renkler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="217" />
+        <location filename="../qml/Inspector.qml" line="218" />
         <source>Transfer</source>
         <translation>Aktarım</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="218" />
+        <location filename="../qml/Inspector.qml" line="219" />
         <source>PQ or HLG here makes Premiere render in BT.2100 and the encoder write HDR tags.</source>
         <translation>Burada PQ veya HLG seçmek Premiere'in BT.2100'de işlemesini ve kodlayıcının HDR etiketlerini yazmasını sağlar.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="219" />
+        <location filename="../qml/Inspector.qml" line="220" />
         <source>Alpha and track</source>
         <translation>Alfa ve iz</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="220" />
+        <location filename="../qml/Inspector.qml" line="221" />
         <source>Alpha</source>
         <translation>Alfa</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="220" />
-        <location filename="../qml/Inspector.qml" line="425" />
+        <location filename="../qml/Inspector.qml" line="221" />
+        <location filename="../qml/Inspector.qml" line="426" />
         <source>Auto</source>
         <translation>Otomatik</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="220" />
+        <location filename="../qml/Inspector.qml" line="221" />
         <source>Keep (if the codec can)</source>
         <translation>Koru (codec destekliyorsa)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="220" />
+        <location filename="../qml/Inspector.qml" line="221" />
         <source>Drop</source>
         <translation>At</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="221" />
+        <location filename="../qml/Inspector.qml" line="222" />
         <source>Host video track</source>
         <translation>Sunucu video izi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="229" />
+        <location filename="../qml/Inspector.qml" line="230" />
         <source>Source</source>
         <translation>Kaynak</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="230" />
+        <location filename="../qml/Inspector.qml" line="231" />
         <source>Sequence mix (all tracks)</source>
         <translation>Sekans miksi (tüm izler)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="231" />
+        <location filename="../qml/Inspector.qml" line="232" />
         <source>Host audio track number</source>
         <translation>Sunucu ses izi numarası</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="231" />
+        <location filename="../qml/Inspector.qml" line="232" />
         <source>Premiere currently hands exporters the sequence mix only; per-track inputs are skipped there.</source>
         <translation>Premiere şu anda dışa aktarıcılara yalnızca sekans miksini veriyor; iz başına girişler orada atlanır.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="232" />
+        <location filename="../qml/Inspector.qml" line="233" />
         <source>5.1 speaker labels</source>
         <translation>5.1 hoparlör etiketleri</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="232" />
+        <location filename="../qml/Inspector.qml" line="233" />
         <source>5.1 (back surrounds)</source>
         <translation>5.1 (arka surround)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="232" />
+        <location filename="../qml/Inspector.qml" line="233" />
         <source>5.1 (side surrounds)</source>
         <translation>5.1 (yan surround)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="233" />
+        <location filename="../qml/Inspector.qml" line="234" />
         <source>Stream metadata</source>
         <translation>Akış meta verisi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="234" />
+        <location filename="../qml/Inspector.qml" line="235" />
         <source>Language (ISO 639-2, e.g. eng, tur)</source>
         <translation>Dil (ISO 639-2, ör. eng, tur)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="235" />
-        <location filename="../qml/Inspector.qml" line="272" />
+        <location filename="../qml/Inspector.qml" line="236" />
+        <location filename="../qml/Inspector.qml" line="273" />
         <source>Title</source>
         <translation>Başlık</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="244" />
+        <location filename="../qml/Inspector.qml" line="245" />
         <source>Options</source>
         <translation>Seçenekler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="255" />
+        <location filename="../qml/Inspector.qml" line="256" />
         <source>Raw options</source>
         <translation>Ham seçenekler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="255" />
+        <location filename="../qml/Inspector.qml" line="256" />
         <source>Appended verbatim to the filter's options.</source>
         <translation>Filtrenin seçeneklerine olduğu gibi eklenir.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="263" />
+        <location filename="../qml/Inspector.qml" line="264" />
         <source>Attach a file (fonts, cover art…)</source>
         <translation>Dosya ekle (yazı tipleri, kapak görseli…)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="265" />
+        <location filename="../qml/Inspector.qml" line="266" />
         <source>Container</source>
         <translation>Kapsayıcı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="270" />
+        <location filename="../qml/Inspector.qml" line="271" />
         <source>Chapters</source>
         <translation>Bölümler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="270" />
+        <location filename="../qml/Inspector.qml" line="271" />
         <source>From sequence markers</source>
         <translation>Sekans işaretçilerinden</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="270" />
-        <location filename="../qml/Inspector.qml" line="521" />
+        <location filename="../qml/Inspector.qml" line="271" />
         <location filename="../qml/Inspector.qml" line="522" />
+        <location filename="../qml/Inspector.qml" line="523" />
         <source>None</source>
         <translation>Yok</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="271" />
+        <location filename="../qml/Inspector.qml" line="272" />
         <source>Metadata</source>
         <translation>Meta veri</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="273" />
+        <location filename="../qml/Inspector.qml" line="274" />
         <source>Comment</source>
         <translation>Yorum</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="277" />
+        <location filename="../qml/Inspector.qml" line="278" />
         <source>Attachments (MKV)</source>
         <translation>Ekler (MKV)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="288" />
+        <location filename="../qml/Inspector.qml" line="289" />
         <source>Add attachment…</source>
         <translation>Ek ekle…</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="290" />
+        <location filename="../qml/Inspector.qml" line="291" />
         <source>Muxer options</source>
         <translation>Birleştirici seçenekleri</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="307" />
+        <location filename="../qml/Inspector.qml" line="308" />
         <source>File name</source>
         <translation>Dosya adı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="308" />
+        <location filename="../qml/Inspector.qml" line="309" />
         <source>Tokens (click to append)</source>
         <translation>Belirteçler (eklemek için tıklayın)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="317" />
+        <location filename="../qml/Inspector.qml" line="318" />
         <source>If the file exists</source>
         <translation>Dosya varsa</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="317" />
+        <location filename="../qml/Inspector.qml" line="318" />
         <source>Let the host decide</source>
         <translation>Sunucu karar versin</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="317" />
+        <location filename="../qml/Inspector.qml" line="318" />
         <source>Overwrite</source>
         <translation>Üzerine yaz</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="317" />
+        <location filename="../qml/Inspector.qml" line="318" />
         <source>Add a number</source>
         <translation>Numara ekle</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="324" />
+        <location filename="../qml/Inspector.qml" line="325" />
         <source>URL</source>
         <translation>URL</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="325" />
+        <location filename="../qml/Inspector.qml" line="326" />
         <source>Fail the export if this output fails</source>
         <translation>Bu çıkış başarısız olursa dışa aktarmayı durdur</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="356" />
+        <location filename="../qml/Inspector.qml" line="357" />
         <source>Command</source>
         <translation>Komut</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="357" />
+        <location filename="../qml/Inspector.qml" line="358" />
         <source>Working folder</source>
         <translation>Çalışma klasörü</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="409" />
+        <location filename="../qml/Inspector.qml" line="410" />
         <source>GPU ✓</source>
         <translation>GPU ✓</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="409" />
+        <location filename="../qml/Inspector.qml" line="410" />
         <source>GPU unavailable</source>
         <translation>GPU kullanılamıyor</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="410" />
+        <location filename="../qml/Inspector.qml" line="411" />
         <source>experimental</source>
         <translation>deneysel</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="414" />
+        <location filename="../qml/Inspector.qml" line="415" />
         <source>Format</source>
         <translation>Biçim</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="414" />
+        <location filename="../qml/Inspector.qml" line="415" />
         <source>Audio format</source>
         <translation>Ses biçimi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="417" />
+        <location filename="../qml/Inspector.qml" line="418" />
         <source>Pixel format</source>
         <translation>Piksel biçimi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="418" />
+        <location filename="../qml/Inspector.qml" line="419" />
         <source>Auto (deepest the source needs)</source>
         <translation>Otomatik (kaynağın gerektirdiği en yüksek derinlik)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="424" />
+        <location filename="../qml/Inspector.qml" line="425" />
         <source>Sample format</source>
         <translation>Örnek biçimi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="431" />
+        <location filename="../qml/Inspector.qml" line="432" />
         <source>Sample rate</source>
         <translation>Örnekleme hızı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="432" />
-        <location filename="../qml/Inspector.qml" line="439" />
+        <location filename="../qml/Inspector.qml" line="433" />
+        <location filename="../qml/Inspector.qml" line="440" />
         <source>Same as the sequence</source>
         <translation>Sekansla aynı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="438" />
+        <location filename="../qml/Inspector.qml" line="439" />
         <source>Channels</source>
         <translation>Kanallar</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="439" />
+        <location filename="../qml/Inspector.qml" line="440" />
         <source>Mono</source>
         <translation>Mono</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="439" />
+        <location filename="../qml/Inspector.qml" line="440" />
         <source>Stereo</source>
         <translation>Stereo</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="444" />
+        <location filename="../qml/Inspector.qml" line="445" />
         <source>Rate and structure</source>
         <translation>Hız ve yapı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="445" />
+        <location filename="../qml/Inspector.qml" line="446" />
         <source>Bitrate (b)</source>
         <translation>Bit hızı (b)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="445" />
         <location filename="../qml/Inspector.qml" line="446" />
         <location filename="../qml/Inspector.qml" line="447" />
+        <location filename="../qml/Inspector.qml" line="448" />
         <source>e.g. %1</source>
         <translation>ör. %1</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="446" />
+        <location filename="../qml/Inspector.qml" line="447" />
         <source>Max rate (maxrate)</source>
         <translation>Azami hız (maxrate)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="447" />
+        <location filename="../qml/Inspector.qml" line="448" />
         <source>Buffer size (bufsize)</source>
         <translation>Arabellek boyutu (bufsize)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="451" />
+        <location filename="../qml/Inspector.qml" line="452" />
         <source>GOP (g)</source>
         <translation>GOP (g)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="451" />
         <location filename="../qml/Inspector.qml" line="452" />
-        <location filename="../qml/Inspector.qml" line="456" />
+        <location filename="../qml/Inspector.qml" line="453" />
         <location filename="../qml/Inspector.qml" line="457" />
+        <location filename="../qml/Inspector.qml" line="458" />
         <source>auto</source>
         <translation>otomatik</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="452" />
+        <location filename="../qml/Inspector.qml" line="453" />
         <source>B-frames (bf)</source>
         <translation>B-kareleri (bf)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="456" />
+        <location filename="../qml/Inspector.qml" line="457" />
         <source>Threads</source>
         <translation>İş parçacıkları</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="457" />
+        <location filename="../qml/Inspector.qml" line="458" />
         <source>Slices</source>
         <translation>Dilimler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="458" />
+        <location filename="../qml/Inspector.qml" line="459" />
         <source>Codec tag</source>
         <translation>Codec etiketi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="460" />
+        <location filename="../qml/Inspector.qml" line="461" />
         <source>Allow experimental encoder</source>
         <translation>Deneysel kodlayıcıya izin ver</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="462" />
+        <location filename="../qml/Inspector.qml" line="463" />
         <source>Encoder options (%1)</source>
         <translation>Kodlayıcı seçenekleri (%1)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="463" />
+        <location filename="../qml/Inspector.qml" line="464" />
         <source>Filter options…</source>
         <translation>Seçeneklerde ara…</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="463" />
+        <location filename="../qml/Inspector.qml" line="464" />
         <source>Filter options</source>
         <translation>Seçeneklerde ara</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="474" />
+        <location filename="../qml/Inspector.qml" line="475" />
         <source>Showing the first 30 – search to see all.</source>
         <translation>İlk 30 gösteriliyor – tümünü görmek için arayın.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="477" />
+        <location filename="../qml/Inspector.qml" line="478" />
         <source>option</source>
         <translation>seçenek</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="341" />
-        <location filename="../qml/Inspector.qml" line="478" />
+        <location filename="../qml/Inspector.qml" line="342" />
+        <location filename="../qml/Inspector.qml" line="479" />
         <source>value</source>
         <translation>değer</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="326" />
+        <location filename="../qml/Inspector.qml" line="327" />
         <source>Sent by its own thread: a slow server never holds up the file outputs. If it can't keep up (about 10 s behind) or stops responding for 10 s, it's dropped, or the export fails when the switch above is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.</source>
         <translation>Kendi iş parçacığıyla gönderilir: yavaş bir sunucu dosya çıkışlarını asla bekletmez. Yetişemezse (yaklaşık 10 sn geride kalırsa) ya da 10 sn yanıt vermezse bırakılır; yukarıdaki anahtar açıksa dışa aktarma başarısız olur. RTMP için FLV kapsayıcısını, SRT/UDP için MPEG-TS seçin.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="327" />
+        <location filename="../qml/Inspector.qml" line="328" />
         <source>Protocol options</source>
         <translation>Protokol seçenekleri</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="335" />
+        <location filename="../qml/Inspector.qml" line="336" />
         <source>Remove %1</source>
         <translation>Kaldır: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="340" />
+        <location filename="../qml/Inspector.qml" line="341" />
         <source>Option name</source>
         <translation>Seçenek adı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="341" />
+        <location filename="../qml/Inspector.qml" line="342" />
         <source>Option value</source>
         <translation>Seçenek değeri</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="342" />
-        <location filename="../qml/Inspector.qml" line="479" />
+        <location filename="../qml/Inspector.qml" line="343" />
+        <location filename="../qml/Inspector.qml" line="480" />
         <source>Add</source>
         <translation>Ekle</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="344" />
+        <location filename="../qml/Inspector.qml" line="345" />
         <source>Examples: rw_timeout (µs), latency and passphrase (SRT), rtmp_live, pkt_size (UDP).</source>
         <translation>Örnekler: rw_timeout (µs), latency ve passphrase (SRT), rtmp_live, pkt_size (UDP).</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="356" />
+        <location filename="../qml/Inspector.qml" line="357" />
         <source>Runs after a successful export. Tokens: {output_path} {output_dir} {output_name} {duration} {frames} {size_bytes} {scene} {date} {time}. Put quotes around paths.</source>
         <translation>Başarılı bir dışa aktarmadan sonra çalışır. Belirteçler: {output_path} {output_dir} {output_name} {duration} {frames} {size_bytes} {scene} {date} {time}. Yolları tırnak içine alın.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="358" />
+        <location filename="../qml/Inspector.qml" line="359" />
         <source>Wait for it to finish (output goes to the log)</source>
         <translation>Bitmesini bekle (çıktısı günlüğe yazılır)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="377" />
+        <location filename="../qml/Inspector.qml" line="378" />
         <source>✓ Approved on this PC: Reflekt will run this command after exports.</source>
         <translation>✓ Bu bilgisayarda onaylı: Reflekt bu komutu dışa aktarmalardan sonra çalıştırır.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="378" />
+        <location filename="../qml/Inspector.qml" line="379" />
         <source>⚠ Not approved on this PC, so it won't run. A scene from someone else can contain any command: only approve one you recognise.</source>
         <translation>⚠ Bu bilgisayarda onaylı değil, bu yüzden çalışmaz. Başkasından gelen bir sahne herhangi bir komut içerebilir: yalnızca tanıdığınız komutu onaylayın.</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="382" />
+        <location filename="../qml/Inspector.qml" line="383" />
         <source>Approve</source>
         <translation>Onayla</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="383" />
+        <location filename="../qml/Inspector.qml" line="384" />
         <source>Revoke</source>
         <translation>Onayı kaldır</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="492" />
+        <location filename="../qml/Inspector.qml" line="493" />
         <source>HDR and side data</source>
         <translation>HDR ve yan veriler</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="494" />
+        <location filename="../qml/Inspector.qml" line="495" />
         <source>Mastering display (SMPTE ST 2086)</source>
         <translation>Mastering ekranı (SMPTE ST 2086)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="499" />
+        <location filename="../qml/Inspector.qml" line="500" />
         <source>Red</source>
         <translation>Kırmızı</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="499" />
+        <location filename="../qml/Inspector.qml" line="500" />
         <source>Green</source>
         <translation>Yeşil</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="499" />
+        <location filename="../qml/Inspector.qml" line="500" />
         <source>Blue</source>
         <translation>Mavi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="499" />
+        <location filename="../qml/Inspector.qml" line="500" />
         <source>White point</source>
         <translation>Beyaz nokta</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="513" />
+        <location filename="../qml/Inspector.qml" line="514" />
         <source>Min nits</source>
         <translation>En az nit</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="514" />
+        <location filename="../qml/Inspector.qml" line="515" />
         <source>Max nits</source>
         <translation>En çok nit</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="518" />
+        <location filename="../qml/Inspector.qml" line="519" />
         <source>MaxCLL</source>
         <translation>MaxCLL</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="519" />
+        <location filename="../qml/Inspector.qml" line="520" />
         <source>MaxFALL</source>
         <translation>MaxFALL</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="521" />
+        <location filename="../qml/Inspector.qml" line="522" />
         <source>Stereo 3D</source>
         <translation>Stereo 3D</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="521" />
+        <location filename="../qml/Inspector.qml" line="522" />
         <source>Side by side</source>
         <translation>Yan yana</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="521" />
+        <location filename="../qml/Inspector.qml" line="522" />
         <source>Top/bottom</source>
         <translation>Üst/alt</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="521" />
+        <location filename="../qml/Inspector.qml" line="522" />
         <source>Frame sequence</source>
         <translation>Kare dizisi</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="522" />
+        <location filename="../qml/Inspector.qml" line="523" />
         <source>Spherical (360°)</source>
         <translation>Küresel (360°)</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="522" />
+        <location filename="../qml/Inspector.qml" line="523" />
         <source>Equirectangular</source>
         <translation>Eşdikdörtgen</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="522" />
+        <location filename="../qml/Inspector.qml" line="523" />
         <source>Cubemap</source>
         <translation>Küp harita</translation>
     </message>
     <message>
-        <location filename="../qml/Inspector.qml" line="525" />
+        <location filename="../qml/Inspector.qml" line="526" />
         <source>Will send</source>
         <translation>Gönderilecek</translation>
     </message>
@@ -743,47 +743,47 @@
 <context>
     <name>LibraryPage</name>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="27" />
+        <location filename="../qml/LibraryPage.qml" line="28" />
         <source>Preset library</source>
         <translation>Hazır ayar kitaplığı</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="28" />
+        <location filename="../qml/LibraryPage.qml" line="29" />
         <source>Search presets…</source>
         <translation>Hazır ayarlarda ara…</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="28" />
+        <location filename="../qml/LibraryPage.qml" line="29" />
         <source>Search presets</source>
         <translation>Hazır ayarlarda ara</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="33" />
+        <location filename="../qml/LibraryPage.qml" line="34" />
         <source>All</source>
         <translation>Tümü</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="58" />
+        <location filename="../qml/LibraryPage.qml" line="59" />
         <source>Presets</source>
         <translation>Hazır ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="85" />
+        <location filename="../qml/LibraryPage.qml" line="86" />
         <source>needs %1</source>
         <translation>gerekli: %1</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="90" />
+        <location filename="../qml/LibraryPage.qml" line="91" />
         <source>Use</source>
         <translation>Kullan</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="90" />
+        <location filename="../qml/LibraryPage.qml" line="91" />
         <source>Use %1</source>
         <translation>Kullan: %1</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="96" />
+        <location filename="../qml/LibraryPage.qml" line="97" />
         <source>No presets match.</source>
         <translation>Eşleşen hazır ayar yok.</translation>
     </message>
@@ -791,47 +791,47 @@
 <context>
     <name>Main</name>
     <message>
-        <location filename="../qml/Main.qml" line="91" />
+        <location filename="../qml/Main.qml" line="93" />
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="105" />
+        <location filename="../qml/Main.qml" line="107" />
         <source>This scene was changed elsewhere (Premiere, another window) while you were editing it.</source>
         <translation>Siz düzenlerken bu sahne başka bir yerde (Premiere, başka bir pencere) değiştirildi.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="106" />
+        <location filename="../qml/Main.qml" line="108" />
         <source>Not saved: %1</source>
         <translation>Kaydedilmedi: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="108" />
+        <location filename="../qml/Main.qml" line="110" />
         <source>Load their version</source>
         <translation>Diğer sürümü yükle</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="109" />
+        <location filename="../qml/Main.qml" line="111" />
         <source>Keep mine</source>
         <translation>Benimkini koru</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="135" />
+        <location filename="../qml/Main.qml" line="137" />
         <source>No scene open</source>
         <translation>Açık sahne yok</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="141" />
+        <location filename="../qml/Main.qml" line="143" />
         <source>A scene describes how Reflekt encodes: inputs, filters, encoders, container and outputs. Start from a ready-made preset or let Quick mode build one.</source>
         <translation>Sahne, Reflekt'in nasıl kodlayacağını tanımlar: girişler, filtreler, kodlayıcılar, kapsayıcı ve çıkışlar. Hazır bir ayarla başlayın ya da Hızlı modun oluşturmasına izin verin.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="146" />
+        <location filename="../qml/Main.qml" line="148" />
         <source>New Quick scene</source>
         <translation>Yeni Hızlı sahne</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="147" />
+        <location filename="../qml/Main.qml" line="149" />
         <source>Browse presets</source>
         <translation>Hazır ayarlara göz at</translation>
     </message>
@@ -839,7 +839,7 @@
 <context>
     <name>MiniMap</name>
     <message>
-        <location filename="../qml/MiniMap.qml" line="55" />
+        <location filename="../qml/MiniMap.qml" line="56" />
         <source>Graph overview</source>
         <translation>Grafiğe genel bakış</translation>
     </message>
@@ -847,22 +847,22 @@
 <context>
     <name>NodeItem</name>
     <message>
-        <location filename="../qml/NodeItem.qml" line="104" />
+        <location filename="../qml/NodeItem.qml" line="105" />
         <source>%1 – click to disconnect</source>
         <translation>%1 – bağlantıyı kesmek için tıklayın</translation>
     </message>
     <message>
-        <location filename="../qml/NodeItem.qml" line="106" />
+        <location filename="../qml/NodeItem.qml" line="107" />
         <source>Input %1</source>
         <translation>Giriş %1</translation>
     </message>
     <message>
-        <location filename="../qml/NodeItem.qml" line="129" />
+        <location filename="../qml/NodeItem.qml" line="130" />
         <source>Drag to connect</source>
         <translation>Bağlamak için sürükleyin</translation>
     </message>
     <message>
-        <location filename="../qml/NodeItem.qml" line="130" />
+        <location filename="../qml/NodeItem.qml" line="131" />
         <source>Output</source>
         <translation>Çıkış</translation>
     </message>
@@ -870,90 +870,90 @@
 <context>
     <name>NodePalette</name>
     <message>
-        <location filename="../qml/NodePalette.qml" line="20" />
         <location filename="../qml/NodePalette.qml" line="21" />
+        <location filename="../qml/NodePalette.qml" line="22" />
         <source>Inputs</source>
         <translation>Girişler</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="20" />
+        <location filename="../qml/NodePalette.qml" line="21" />
         <source>Video input</source>
         <translation>Video girişi</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="20" />
+        <location filename="../qml/NodePalette.qml" line="21" />
         <source>Frames from the host</source>
         <translation>Sunucudan gelen kareler</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="21" />
+        <location filename="../qml/NodePalette.qml" line="22" />
         <source>Audio input</source>
         <translation>Ses girişi</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="21" />
+        <location filename="../qml/NodePalette.qml" line="22" />
         <source>Sequence mix or a host track</source>
         <translation>Sekans miksi ya da bir sunucu izi</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="22" />
         <location filename="../qml/NodePalette.qml" line="23" />
         <location filename="../qml/NodePalette.qml" line="24" />
+        <location filename="../qml/NodePalette.qml" line="25" />
         <source>Outputs</source>
         <translation>Çıkışlar</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="22" />
+        <location filename="../qml/NodePalette.qml" line="23" />
         <source>File output</source>
         <translation>Dosya çıkışı</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="23" />
+        <location filename="../qml/NodePalette.qml" line="24" />
         <source>Network output</source>
         <translation>Ağ çıkışı</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="24" />
+        <location filename="../qml/NodePalette.qml" line="25" />
         <source>Post-process</source>
         <translation>Son işlem</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="24" />
+        <location filename="../qml/NodePalette.qml" line="25" />
         <source>Command after export</source>
         <translation>Dışa aktarmadan sonra komut</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="27" />
+        <location filename="../qml/NodePalette.qml" line="28" />
         <source>Video encoders</source>
         <translation>Video kodlayıcıları</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="27" />
+        <location filename="../qml/NodePalette.qml" line="28" />
         <source>Audio encoders</source>
         <translation>Ses kodlayıcıları</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="31" />
+        <location filename="../qml/NodePalette.qml" line="32" />
         <source>Video filters</source>
         <translation>Video filtreleri</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="31" />
+        <location filename="../qml/NodePalette.qml" line="32" />
         <source>Audio filters</source>
         <translation>Ses filtreleri</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="34" />
+        <location filename="../qml/NodePalette.qml" line="35" />
         <source>Containers</source>
         <translation>Kapsayıcılar</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="51" />
+        <location filename="../qml/NodePalette.qml" line="52" />
         <source>Search filters, encoders, containers…</source>
         <translation>Filtre, kodlayıcı, kapsayıcı ara…</translation>
     </message>
     <message>
-        <location filename="../qml/NodePalette.qml" line="52" />
+        <location filename="../qml/NodePalette.qml" line="53" />
         <source>Search nodes</source>
         <translation>Düğümlerde ara</translation>
     </message>
@@ -961,27 +961,27 @@
 <context>
     <name>OptionField</name>
     <message>
-        <location filename="../qml/OptionField.qml" line="41" />
+        <location filename="../qml/OptionField.qml" line="42" />
         <source>default %1</source>
         <translation>varsayılan %1</translation>
     </message>
     <message>
-        <location filename="../qml/OptionField.qml" line="48" />
+        <location filename="../qml/OptionField.qml" line="49" />
         <source>Reset to default</source>
         <translation>Varsayılana sıfırla</translation>
     </message>
     <message>
-        <location filename="../qml/OptionField.qml" line="49" />
+        <location filename="../qml/OptionField.qml" line="50" />
         <source>Reset %1</source>
         <translation>Sıfırla: %1</translation>
     </message>
     <message>
-        <location filename="../qml/OptionField.qml" line="83" />
+        <location filename="../qml/OptionField.qml" line="84" />
         <source>(default)</source>
         <translation>(varsayılan)</translation>
     </message>
     <message>
-        <location filename="../qml/OptionField.qml" line="114" />
+        <location filename="../qml/OptionField.qml" line="115" />
         <source>not set</source>
         <translation>ayarlanmadı</translation>
     </message>
@@ -1027,195 +1027,195 @@
 <context>
     <name>QuickPage</name>
     <message>
-        <location filename="../qml/QuickPage.qml" line="34" />
+        <location filename="../qml/QuickPage.qml" line="35" />
         <source>High-bitrate HEVC 10-bit so YouTube's own re-encode starts from a clean source.</source>
         <translation>YouTube'un kendi yeniden kodlaması temiz bir kaynaktan başlasın diye yüksek bit hızlı 10-bit HEVC.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="35" />
+        <location filename="../qml/QuickPage.qml" line="36" />
         <source>H.264 CBR like a live stream: re-uploadable to Twitch, plays everywhere.</source>
         <translation>Canlı yayın gibi H.264 CBR: Twitch'e yeniden yüklenebilir, her yerde oynar.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="36" />
+        <location filename="../qml/QuickPage.qml" line="37" />
         <source>720p H.264 with a low bitrate cap so short clips stay under 10 MB.</source>
         <translation>Kısa klipler 10 MB'ın altında kalsın diye düşük bit hızı sınırlı 720p H.264.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="37" />
+        <location filename="../qml/QuickPage.qml" line="38" />
         <source>Crops 16:9 to 9:16 and scales to 1080×1920 for Shorts, TikTok and Reels.</source>
         <translation>Shorts, TikTok ve Reels için 16:9'u 9:16'ya kırpar ve 1080×1920'ye ölçekler.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="38" />
+        <location filename="../qml/QuickPage.qml" line="39" />
         <source>Near-transparent HEVC for fast motion, in MKV so an interrupted export still plays.</source>
         <translation>Hızlı hareket için neredeyse kayıpsız HEVC; yarıda kalan bir dışa aktarma yine oynasın diye MKV içinde.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="39" />
+        <location filename="../qml/QuickPage.qml" line="40" />
         <source>ProRes with uncompressed audio for finishing, colour and hand-off.</source>
         <translation>Son işlem, renk ve teslim için sıkıştırılmamış sesli ProRes.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="40" />
+        <location filename="../qml/QuickPage.qml" line="41" />
         <source>Lossless FLAC of the sequence mix, no video.</source>
         <translation>Sekans miksinin kayıpsız FLAC hâli, video yok.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="71" />
+        <location filename="../qml/QuickPage.qml" line="72" />
         <source>Custom: this scene was edited in Advanced mode. The settings below are what it was originally built from; re-applying them replaces the graph (you can undo).</source>
         <translation>Özel: bu sahne Gelişmiş modda düzenlendi. Aşağıdaki ayarlar sahnenin ilk oluşturulduğu ayarlardır; yeniden uygulamak grafiği değiştirir (geri alabilirsiniz).</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="72" />
+        <location filename="../qml/QuickPage.qml" line="73" />
         <source>This scene was built in Advanced mode. Choosing Quick settings replaces its graph (you can undo).</source>
         <translation>Bu sahne Gelişmiş modda oluşturuldu. Hızlı ayarları seçmek grafiğini değiştirir (geri alabilirsiniz).</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="76" />
+        <location filename="../qml/QuickPage.qml" line="77" />
         <source>Re-apply Quick settings</source>
         <translation>Hızlı ayarları yeniden uygula</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="76" />
+        <location filename="../qml/QuickPage.qml" line="77" />
         <source>Use Quick settings</source>
         <translation>Hızlı ayarları kullan</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="87" />
+        <location filename="../qml/QuickPage.qml" line="88" />
         <source>Where is this going?</source>
         <translation>Bu nereye gidiyor?</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="126" />
+        <location filename="../qml/QuickPage.qml" line="127" />
         <source>Quality</source>
         <translation>Kalite</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="128" />
-        <location filename="../qml/QuickPage.qml" line="130" />
+        <location filename="../qml/QuickPage.qml" line="129" />
+        <location filename="../qml/QuickPage.qml" line="131" />
         <source>Visually lossless</source>
         <translation>Görsel olarak kayıpsız</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="128" />
+        <location filename="../qml/QuickPage.qml" line="129" />
         <source>High</source>
         <translation>Yüksek</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="128" />
-        <location filename="../qml/QuickPage.qml" line="138" />
+        <location filename="../qml/QuickPage.qml" line="129" />
+        <location filename="../qml/QuickPage.qml" line="139" />
         <source>Balanced</source>
         <translation>Dengeli</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="128" />
+        <location filename="../qml/QuickPage.qml" line="129" />
         <source>Small</source>
         <translation>Küçük</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="129" />
+        <location filename="../qml/QuickPage.qml" line="130" />
         <source>Smaller file</source>
         <translation>Daha küçük dosya</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="136" />
+        <location filename="../qml/QuickPage.qml" line="137" />
         <source>Speed vs size</source>
         <translation>Hız ve boyut</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="138" />
+        <location filename="../qml/QuickPage.qml" line="139" />
         <source>Fast export</source>
         <translation>Hızlı dışa aktarma</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="138" />
-        <location filename="../qml/QuickPage.qml" line="140" />
+        <location filename="../qml/QuickPage.qml" line="139" />
+        <location filename="../qml/QuickPage.qml" line="141" />
         <source>Smallest file</source>
         <translation>En küçük dosya</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="139" />
+        <location filename="../qml/QuickPage.qml" line="140" />
         <source>Fastest export</source>
         <translation>En hızlı dışa aktarma</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="147" />
+        <location filename="../qml/QuickPage.qml" line="148" />
         <source>HDR</source>
         <translation>HDR</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="149" />
+        <location filename="../qml/QuickPage.qml" line="150" />
         <source>Off (SDR)</source>
         <translation>Kapalı (SDR)</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="149" />
+        <location filename="../qml/QuickPage.qml" line="150" />
         <source>HDR10 (PQ)</source>
         <translation>HDR10 (PQ)</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="149" />
+        <location filename="../qml/QuickPage.qml" line="150" />
         <source>HLG</source>
         <translation>HLG</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="163" />
-        <location filename="../qml/QuickPage.qml" line="167" />
+        <location filename="../qml/QuickPage.qml" line="164" />
+        <location filename="../qml/QuickPage.qml" line="168" />
         <source>Use the GPU</source>
         <translation>GPU kullan</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="190" />
+        <location filename="../qml/QuickPage.qml" line="191" />
         <source>Estimated size</source>
         <translation>Tahmini boyut</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="193" />
+        <location filename="../qml/QuickPage.qml" line="194" />
         <source>≈ %1 MB per minute</source>
         <translation>Dakikada ≈ %1 MB</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="193" />
+        <location filename="../qml/QuickPage.qml" line="194" />
         <source>–</source>
         <translation>–</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="202" />
+        <location filename="../qml/QuickPage.qml" line="203" />
         <source>Range %1–%2 MB/min depending on content · %3</source>
         <translation>İçeriğe göre %1–%2 MB/dk · %3</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="213" />
+        <location filename="../qml/QuickPage.qml" line="214" />
         <source>Result</source>
         <translation>Sonuç</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="218" />
+        <location filename="../qml/QuickPage.qml" line="219" />
         <source>Ready</source>
         <translation>Hazır</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/QuickPage.qml" line="219" />
+        <location filename="../qml/QuickPage.qml" line="220" />
         <source>%n error(s)</source>
         <translation>
             <numerusform>%n hata</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/QuickPage.qml" line="220" />
+        <location filename="../qml/QuickPage.qml" line="221" />
         <source>%n warning(s)</source>
         <translation>
             <numerusform>%n uyarı</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="230" />
+        <location filename="../qml/QuickPage.qml" line="231" />
         <source>Choices made for this machine</source>
         <translation>Bu bilgisayar için yapılan seçimler</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="241" />
+        <location filename="../qml/QuickPage.qml" line="242" />
         <source>Checks</source>
         <translation>Denetimler</translation>
     </message>
@@ -1223,52 +1223,52 @@
 <context>
     <name>SceneTabs</name>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="63" />
+        <location filename="../qml/SceneTabs.qml" line="64" />
         <source>Close %1</source>
         <translation>Sekmeyi kapat: %1</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="77" />
+        <location filename="../qml/SceneTabs.qml" line="78" />
         <source>Quick</source>
         <translation>Hızlı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="77" />
+        <location filename="../qml/SceneTabs.qml" line="78" />
         <source>Advanced</source>
         <translation>Gelişmiş</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="104" />
+        <location filename="../qml/SceneTabs.qml" line="105" />
         <source>Undo</source>
         <translation>Geri al</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="106" />
+        <location filename="../qml/SceneTabs.qml" line="107" />
         <source>Undo %1 (Ctrl+Z)</source>
         <translation>Geri al: %1 (Ctrl+Z)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="113" />
+        <location filename="../qml/SceneTabs.qml" line="114" />
         <source>Redo</source>
         <translation>Yinele</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="115" />
+        <location filename="../qml/SceneTabs.qml" line="116" />
         <source>Redo %1 (Ctrl+Y)</source>
         <translation>Yinele: %1 (Ctrl+Y)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="122" />
+        <location filename="../qml/SceneTabs.qml" line="123" />
         <source>Saved</source>
         <translation>Kaydedildi</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="122" />
+        <location filename="../qml/SceneTabs.qml" line="123" />
         <source>Save</source>
         <translation>Kaydet</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="125" />
+        <location filename="../qml/SceneTabs.qml" line="126" />
         <source>Save to the shared scene library (Ctrl+S). Premiere and Media Encoder see it immediately.</source>
         <translation>Paylaşılan sahne kitaplığına kaydet (Ctrl+S). Premiere ve Media Encoder hemen görür.</translation>
     </message>
@@ -1276,219 +1276,219 @@
 <context>
     <name>SceneTestPage</name>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="36" />
+        <location filename="../qml/SceneTestPage.qml" line="37" />
         <source>Scene Test</source>
         <translation>Sahne Testi</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="37" />
+        <location filename="../qml/SceneTestPage.qml" line="38" />
         <source>Runs the real engine on "%1" with generated frames, so you can check a scene without Premiere.</source>
         <translation>Gerçek motoru üretilmiş karelerle "%1" üzerinde çalıştırır; böylece sahneyi Premiere olmadan denetleyebilirsiniz.</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="39" />
+        <location filename="../qml/SceneTestPage.qml" line="40" />
         <source>Video the host sends</source>
         <translation>Sunucunun gönderdiği video</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="44" />
-        <location filename="../qml/SceneTestPage.qml" line="46" />
+        <location filename="../qml/SceneTestPage.qml" line="45" />
+        <location filename="../qml/SceneTestPage.qml" line="47" />
         <source>Width</source>
         <translation>Genişlik</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="45" />
-        <location filename="../qml/SceneTestPage.qml" line="47" />
+        <location filename="../qml/SceneTestPage.qml" line="46" />
+        <location filename="../qml/SceneTestPage.qml" line="48" />
         <source>Height</source>
         <translation>Yükseklik</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="56" />
+        <location filename="../qml/SceneTestPage.qml" line="57" />
         <source>Frame rate</source>
         <translation>Kare hızı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="61" />
+        <location filename="../qml/SceneTestPage.qml" line="62" />
         <source>BGRA 8-bit (Premiere SDR)</source>
         <translation>BGRA 8-bit (Premiere SDR)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="61" />
+        <location filename="../qml/SceneTestPage.qml" line="62" />
         <source>BGRA 16-bit</source>
         <translation>BGRA 16-bit</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="61" />
+        <location filename="../qml/SceneTestPage.qml" line="62" />
         <source>BGRA 32-bit float (HDR)</source>
         <translation>BGRA 32-bit kayan nokta (HDR)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="65" />
+        <location filename="../qml/SceneTestPage.qml" line="66" />
         <source>Pixel format</source>
         <translation>Piksel biçimi</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="70" />
+        <location filename="../qml/SceneTestPage.qml" line="71" />
         <source>Progressive</source>
         <translation>Aşamalı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="70" />
+        <location filename="../qml/SceneTestPage.qml" line="71" />
         <source>Interlaced, top field first</source>
         <translation>Geçmeli, önce üst alan</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="70" />
+        <location filename="../qml/SceneTestPage.qml" line="71" />
         <source>Interlaced, bottom field first</source>
         <translation>Geçmeli, önce alt alan</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="73" />
+        <location filename="../qml/SceneTestPage.qml" line="74" />
         <source>Field order</source>
         <translation>Alan sırası</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="78" />
+        <location filename="../qml/SceneTestPage.qml" line="79" />
         <source>Transfer: as the scene says</source>
         <translation>Aktarım: sahnede belirtildiği gibi</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="81" />
+        <location filename="../qml/SceneTestPage.qml" line="82" />
         <source>Transfer</source>
         <translation>Aktarım</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="84" />
+        <location filename="../qml/SceneTestPage.qml" line="85" />
         <source>Audio the host sends</source>
         <translation>Sunucunun gönderdiği ses</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="88" />
+        <location filename="../qml/SceneTestPage.qml" line="89" />
         <source>No audio</source>
         <translation>Ses yok</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="88" />
+        <location filename="../qml/SceneTestPage.qml" line="89" />
         <source>Mono</source>
         <translation>Mono</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="88" />
+        <location filename="../qml/SceneTestPage.qml" line="89" />
         <source>Stereo</source>
         <translation>Stereo</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="91" />
+        <location filename="../qml/SceneTestPage.qml" line="92" />
         <source>Audio layout</source>
         <translation>Ses düzeni</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="99" />
+        <location filename="../qml/SceneTestPage.qml" line="100" />
         <source>Sample rate</source>
         <translation>Örnekleme hızı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="102" />
+        <location filename="../qml/SceneTestPage.qml" line="103" />
         <source>Run</source>
         <translation>Çalıştır</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="105" />
+        <location filename="../qml/SceneTestPage.qml" line="106" />
         <source>Length</source>
         <translation>Uzunluk</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="108" />
+        <location filename="../qml/SceneTestPage.qml" line="109" />
         <source>%1 frames</source>
         <translation>%1 kare</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="113" />
+        <location filename="../qml/SceneTestPage.qml" line="114" />
         <source>Discard output (measure speed only)</source>
         <translation>Çıktıyı at (yalnızca hızı ölç)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="114" />
+        <location filename="../qml/SceneTestPage.qml" line="115" />
         <source>Discard output</source>
         <translation>Çıktıyı at</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="116" />
+        <location filename="../qml/SceneTestPage.qml" line="117" />
         <source>Files go to Videos › Reflekt Scene Test.</source>
         <translation>Dosyalar Videolar › Reflekt Scene Test klasörüne gider.</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="122" />
+        <location filename="../qml/SceneTestPage.qml" line="123" />
         <source>Running…</source>
         <translation>Çalışıyor…</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="122" />
+        <location filename="../qml/SceneTestPage.qml" line="123" />
         <source>Run test (F5)</source>
         <translation>Testi çalıştır (F5)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="126" />
+        <location filename="../qml/SceneTestPage.qml" line="127" />
         <source>Cancel</source>
         <translation>İptal</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="142" />
+        <location filename="../qml/SceneTestPage.qml" line="143" />
         <source>running</source>
         <translation>çalışıyor</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="142" />
+        <location filename="../qml/SceneTestPage.qml" line="143" />
         <source>passed</source>
         <translation>başarılı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="142" />
+        <location filename="../qml/SceneTestPage.qml" line="143" />
         <source>failed</source>
         <translation>başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="147" />
+        <location filename="../qml/SceneTestPage.qml" line="148" />
         <source>%1 frames · %2 fps</source>
         <translation>%1 kare · %2 fps</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="149" />
+        <location filename="../qml/SceneTestPage.qml" line="150" />
         <source>Copy log</source>
         <translation>Günlüğü kopyala</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="149" />
+        <location filename="../qml/SceneTestPage.qml" line="150" />
         <source>Log copied</source>
         <translation>Günlük kopyalandı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="150" />
+        <location filename="../qml/SceneTestPage.qml" line="151" />
         <source>Clear</source>
         <translation>Temizle</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="151" />
+        <location filename="../qml/SceneTestPage.qml" line="152" />
         <source>Log folder</source>
         <translation>Günlük klasörü</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="152" />
+        <location filename="../qml/SceneTestPage.qml" line="153" />
         <source>Show file</source>
         <translation>Dosyayı göster</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="164" />
+        <location filename="../qml/SceneTestPage.qml" line="165" />
         <source>Filter graph: %1</source>
         <translation>Filtre grafiği: %1</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="183" />
+        <location filename="../qml/SceneTestPage.qml" line="184" />
         <source>Scene Test log</source>
         <translation>Sahne Testi günlüğü</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTestPage.qml" line="204" />
+        <location filename="../qml/SceneTestPage.qml" line="205" />
         <source>Run a test to see the engine's log here.</source>
         <translation>Motorun günlüğünü burada görmek için bir test çalıştırın.</translation>
     </message>
@@ -1496,195 +1496,195 @@
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="11" />
+        <location filename="../qml/SettingsPage.qml" line="12" />
         <source>Folder with Reflekt's FFmpeg DLLs</source>
         <translation>Reflekt'in FFmpeg DLL'lerinin bulunduğu klasör</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="26" />
+        <location filename="../qml/SettingsPage.qml" line="27" />
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="28" />
+        <location filename="../qml/SettingsPage.qml" line="29" />
         <source>Appearance</source>
         <translation>Görünüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="30" />
-        <location filename="../qml/SettingsPage.qml" line="37" />
+        <location filename="../qml/SettingsPage.qml" line="31" />
+        <location filename="../qml/SettingsPage.qml" line="38" />
         <source>Theme</source>
         <translation>Tema</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="34" />
+        <location filename="../qml/SettingsPage.qml" line="35" />
         <source>Follow Windows</source>
         <translation>Windows'u izle</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="34" />
+        <location filename="../qml/SettingsPage.qml" line="35" />
         <source>Light</source>
         <translation>Açık</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="34" />
+        <location filename="../qml/SettingsPage.qml" line="35" />
         <source>Dark</source>
         <translation>Koyu</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="41" />
-        <location filename="../qml/SettingsPage.qml" line="48" />
+        <location filename="../qml/SettingsPage.qml" line="42" />
+        <location filename="../qml/SettingsPage.qml" line="49" />
         <source>Language</source>
         <translation>Dil</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="51" />
+        <location filename="../qml/SettingsPage.qml" line="52" />
         <source>Mica backdrop active.</source>
         <translation>Mica arka planı etkin.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="51" />
+        <location filename="../qml/SettingsPage.qml" line="52" />
         <source>Solid background (Mica is unavailable or turned off).</source>
         <translation>Düz arka plan (Mica kullanılamıyor ya da kapalı).</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="53" />
+        <location filename="../qml/SettingsPage.qml" line="54" />
         <source>Logging</source>
         <translation>Günlük kaydı</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="55" />
+        <location filename="../qml/SettingsPage.qml" line="56" />
         <source>Detail</source>
         <translation>Ayrıntı</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="58" />
+        <location filename="../qml/SettingsPage.qml" line="59" />
         <source>Errors</source>
         <translation>Hatalar</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="58" />
+        <location filename="../qml/SettingsPage.qml" line="59" />
         <source>Warnings</source>
         <translation>Uyarılar</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="58" />
+        <location filename="../qml/SettingsPage.qml" line="59" />
         <source>Info</source>
         <translation>Bilgi</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="58" />
+        <location filename="../qml/SettingsPage.qml" line="59" />
         <source>Debug</source>
         <translation>Hata ayıklama</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="58" />
+        <location filename="../qml/SettingsPage.qml" line="59" />
         <source>Trace</source>
         <translation>İzleme</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="61" />
+        <location filename="../qml/SettingsPage.qml" line="62" />
         <source>Log detail</source>
         <translation>Günlük ayrıntısı</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="65" />
         <location filename="../qml/SettingsPage.qml" line="66" />
+        <location filename="../qml/SettingsPage.qml" line="67" />
         <source>Write log files</source>
         <translation>Günlük dosyaları yaz</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="69" />
+        <location filename="../qml/SettingsPage.qml" line="70" />
         <source>Keep logs for</source>
         <translation>Günlükleri sakla</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="70" />
+        <location filename="../qml/SettingsPage.qml" line="71" />
         <source>Days to keep logs</source>
         <translation>Günlüklerin saklanacağı gün</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="71" />
+        <location filename="../qml/SettingsPage.qml" line="72" />
         <source>days</source>
         <translation>gün</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="73" />
+        <location filename="../qml/SettingsPage.qml" line="74" />
         <source>Open log folder</source>
         <translation>Günlük klasörünü aç</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="76" />
+        <location filename="../qml/SettingsPage.qml" line="77" />
         <source>FFmpeg</source>
         <translation>FFmpeg</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="81" />
+        <location filename="../qml/SettingsPage.qml" line="82" />
         <source>Version</source>
         <translation>Sürüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="83" />
+        <location filename="../qml/SettingsPage.qml" line="84" />
         <source>Licence</source>
         <translation>Lisans</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="85" />
+        <location filename="../qml/SettingsPage.qml" line="86" />
         <source>Loaded from</source>
         <translation>Yüklendiği yer</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="90" />
+        <location filename="../qml/SettingsPage.qml" line="91" />
         <source>Default (next to reflekt_core.dll)</source>
         <translation>Varsayılan (reflekt_core.dll yanında)</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="90" />
+        <location filename="../qml/SettingsPage.qml" line="91" />
         <source>FFmpeg folder</source>
         <translation>FFmpeg klasörü</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="91" />
+        <location filename="../qml/SettingsPage.qml" line="92" />
         <source>Browse…</source>
         <translation>Gözat…</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="92" />
+        <location filename="../qml/SettingsPage.qml" line="93" />
         <source>Default</source>
         <translation>Varsayılan</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="94" />
+        <location filename="../qml/SettingsPage.qml" line="95" />
         <source>Takes effect after Studio and Premiere restart. The folder must hold Reflekt's renamed DLLs (rkcodec-62.dll and friends).</source>
         <translation>Studio ve Premiere yeniden başlatıldıktan sonra geçerli olur. Klasörde Reflekt'in yeniden adlandırılmış DLL'leri (rkcodec-62.dll vb.) bulunmalıdır.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="96" />
+        <location filename="../qml/SettingsPage.qml" line="97" />
         <source>Hardware</source>
         <translation>Donanım</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="109" />
+        <location filename="../qml/SettingsPage.qml" line="110" />
         <source>Encoders are test-opened at start-up; only the ones that opened are offered as GPU options.</source>
         <translation>Kodlayıcılar başlangıçta deneme amaçlı açılır; yalnızca açılabilenler GPU seçeneği olarak sunulur.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="111" />
+        <location filename="../qml/SettingsPage.qml" line="112" />
         <source>Storage</source>
         <translation>Depolama</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="115" />
+        <location filename="../qml/SettingsPage.qml" line="116" />
         <source>Open</source>
         <translation>Aç</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="118" />
+        <location filename="../qml/SettingsPage.qml" line="119" />
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="119" />
+        <location filename="../qml/SettingsPage.qml" line="120" />
         <source>Reflekt Studio — scene editor for the Reflekt exporter. Free software under the GNU GPL v3. Uses FFmpeg (GPL build) and Qt.</source>
         <translation>Reflekt Studio — Reflekt dışa aktarıcısı için sahne düzenleyici. GNU GPL v3 altında özgür yazılım. FFmpeg (GPL derlemesi) ve Qt kullanır.</translation>
     </message>
@@ -1692,143 +1692,143 @@
 <context>
     <name>Sidebar</name>
     <message>
-        <location filename="../qml/Sidebar.qml" line="15" />
+        <location filename="../qml/Sidebar.qml" line="16" />
         <source>Import a scene</source>
         <translation>Sahne içe aktar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="16" />
+        <location filename="../qml/Sidebar.qml" line="17" />
         <source>Reflekt scenes (*.json *.reflekt-scene)</source>
         <translation>Reflekt sahneleri (*.json *.reflekt-scene)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="16" />
+        <location filename="../qml/Sidebar.qml" line="17" />
         <source>All files (*)</source>
         <translation>Tüm dosyalar (*)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="22" />
+        <location filename="../qml/Sidebar.qml" line="23" />
         <source>Export scene</source>
         <translation>Sahneyi dışa aktar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="24" />
+        <location filename="../qml/Sidebar.qml" line="25" />
         <source>Reflekt scene (*.json)</source>
         <translation>Reflekt sahnesi (*.json)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="34" />
+        <location filename="../qml/Sidebar.qml" line="35" />
         <source>Delete scene</source>
         <translation>Sahneyi sil</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="36" />
+        <location filename="../qml/Sidebar.qml" line="37" />
         <source>Move "%1" to the Recycle Bin? Exports already queued in Media Encoder keep their own copy.</source>
         <translation>"%1" Geri Dönüşüm Kutusu'na taşınsın mı? Media Encoder'da sıraya alınmış dışa aktarmalar kendi kopyalarını korur.</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="58" />
+        <location filename="../qml/Sidebar.qml" line="59" />
         <source>New scene</source>
         <translation>Yeni sahne</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="64" />
+        <location filename="../qml/Sidebar.qml" line="65" />
         <source>Quick (plain-language settings)</source>
         <translation>Hızlı (sade ayarlar)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="65" />
+        <location filename="../qml/Sidebar.qml" line="66" />
         <source>Simple: one video + one audio path</source>
         <translation>Basit: bir video + bir ses yolu</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="66" />
+        <location filename="../qml/Sidebar.qml" line="67" />
         <source>With filters</source>
         <translation>Filtreli</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="67" />
+        <location filename="../qml/Sidebar.qml" line="68" />
         <source>Blank</source>
         <translation>Boş</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="69" />
+        <location filename="../qml/Sidebar.qml" line="70" />
         <source>Import from file…</source>
         <translation>Dosyadan içe aktar…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="76" />
-        <location filename="../qml/Sidebar.qml" line="78" />
+        <location filename="../qml/Sidebar.qml" line="77" />
+        <location filename="../qml/Sidebar.qml" line="79" />
         <source>Search scenes</source>
         <translation>Sahnelerde ara</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="81" />
+        <location filename="../qml/Sidebar.qml" line="82" />
         <source>Scenes</source>
         <translation>Sahneler</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="126" />
+        <location filename="../qml/Sidebar.qml" line="127" />
         <source>Open</source>
         <translation>Aç</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="127" />
+        <location filename="../qml/Sidebar.qml" line="128" />
         <source>Rename</source>
         <translation>Yeniden adlandır</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="128" />
+        <location filename="../qml/Sidebar.qml" line="129" />
         <source>Duplicate</source>
         <translation>Çoğalt</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="129" />
+        <location filename="../qml/Sidebar.qml" line="130" />
         <source>Export…</source>
         <translation>Dışa aktar…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="130" />
+        <location filename="../qml/Sidebar.qml" line="131" />
         <source>Compare with…</source>
         <translation>Şununla karşılaştır…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="132" />
+        <location filename="../qml/Sidebar.qml" line="133" />
         <source>Delete…</source>
         <translation>Sil…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="139" />
+        <location filename="../qml/Sidebar.qml" line="140" />
         <source>No scenes yet</source>
         <translation>Henüz sahne yok</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="139" />
+        <location filename="../qml/Sidebar.qml" line="140" />
         <source>No match</source>
         <translation>Eşleşme yok</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="144" />
+        <location filename="../qml/Sidebar.qml" line="145" />
         <source>Tools</source>
         <translation>Araçlar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="147" />
+        <location filename="../qml/Sidebar.qml" line="148" />
         <source>Preset library</source>
         <translation>Hazır ayar kitaplığı</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="148" />
+        <location filename="../qml/Sidebar.qml" line="149" />
         <source>Scene Test</source>
         <translation>Sahne Testi</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="149" />
+        <location filename="../qml/Sidebar.qml" line="150" />
         <source>Compare scenes</source>
         <translation>Sahneleri karşılaştır</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="150" />
+        <location filename="../qml/Sidebar.qml" line="151" />
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
@@ -1836,36 +1836,36 @@
 <context>
     <name>StatusBar</name>
     <message numerus="yes">
-        <location filename="../qml/StatusBar.qml" line="32" />
+        <location filename="../qml/StatusBar.qml" line="33" />
         <source>✖ %n error(s)</source>
         <translation>
             <numerusform>✖ %n hata</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/StatusBar.qml" line="33" />
+        <location filename="../qml/StatusBar.qml" line="34" />
         <source>⚠ %n warning(s)</source>
         <translation>
             <numerusform>⚠ %n uyarı</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="33" />
+        <location filename="../qml/StatusBar.qml" line="34" />
         <source>✓ no problems</source>
         <translation>✓ sorun yok</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="37" />
+        <location filename="../qml/StatusBar.qml" line="38" />
         <source>≈ %1 MB/min</source>
         <translation>≈ %1 MB/dk</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="39" />
+        <location filename="../qml/StatusBar.qml" line="40" />
         <source>rev %1</source>
         <translation>rev %1</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="39" />
+        <location filename="../qml/StatusBar.qml" line="40" />
         <source>unsaved</source>
         <translation>kaydedilmedi</translation>
     </message>

@@ -20,7 +20,10 @@ Core::Core() {
     rk_context_desc d{};
     d.struct_size = sizeof d;
     d.abi_version = RK_ABI_VERSION;
-    d.host_name = REFLEKT_EDITOR_NAME;
+    // Studio or Transcode: the log file and lines are named after the app.
+    static const QByteArray hostName = QCoreApplication::applicationName().isEmpty()
+        ? QByteArray(REFLEKT_EDITOR_NAME) : QCoreApplication::applicationName().toUtf8();
+    d.host_name = hostName.constData();
     QByteArray ffdir = s.value("ffmpegDir").toString().toUtf8();
     d.ffmpeg_dir = ffdir.isEmpty() ? nullptr : ffdir.constData();
     QByteArray store = qEnvironmentVariable("REFLEKT_STORE_DIR").toUtf8();

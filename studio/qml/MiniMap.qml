@@ -1,4 +1,5 @@
 import QtQuick
+import Reflekt.Ui
 
 // Overview of the whole graph with the visible area; click or drag to move there.
 Rectangle {

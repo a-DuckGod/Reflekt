@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Quick mode: plain-language settings that write a complete scene graph.
 // Hand edits in Advanced mode "detach" the graph; nothing is ever thrown away silently.

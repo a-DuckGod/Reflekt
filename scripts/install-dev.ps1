@@ -56,7 +56,7 @@ foreach ($f in 'Reflekt.prm', 'reflekt_core.dll', 'ffmpeg\rkcodec-62.dll') {
 }
 
 $studio = Test-Path "$bin\ReflektStudio.exe"
-if ($studio -and (Get-Process ReflektStudio -ErrorAction SilentlyContinue)) { throw "Close Reflekt Studio first." }
+if ($studio -and (Get-Process ReflektStudio, ReflektTranscode -ErrorAction SilentlyContinue)) { throw "Close Reflekt Studio and Reflekt Transcode first." }
 
 # Old FFmpeg DLLs (e.g. standard names from an earlier build) and old Qt files must not linger next to the new ones.
 Remove-Item "$installDir\bin\ffmpeg", "$installDir\bin\qml", "$installDir\bin\platforms", "$installDir\bin\imageformats" -Recurse -Force -ErrorAction SilentlyContinue
@@ -72,6 +72,7 @@ if ($studio) {
     # "Open in Reflekt Studio" button starts bin\ReflektStudio.exe --scene <id>. Premiere never
     # loads these DLLs: the core is loaded by full path with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR.
     Copy-Item "$bin\ReflektStudio.exe", "$bin\Qt6*.dll", "$bin\dxcompiler.dll", "$bin\dxil.dll" "$installDir\bin" -Force
+    Copy-Item "$bin\ReflektTranscode.exe" "$installDir\bin" -Force -ErrorAction SilentlyContinue
     foreach ($d in 'qml', 'platforms', 'imageformats') { Copy-Item "$bin\$d" "$installDir\bin" -Recurse -Force }
 }
 # Optional: the plug-in falls back to %ProgramFiles%\Reflekt\bin when this key is missing.

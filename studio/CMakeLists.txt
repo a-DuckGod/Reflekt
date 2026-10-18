@@ -13,19 +13,20 @@ add_library(studio_backend STATIC
   src/JsonDiff.cpp src/JsonDiff.h
   src/SceneTest.cpp src/SceneTest.h
   src/Studio.cpp src/Studio.h
+  src/Mica.cpp src/Mica.h
+  src/CrashHandler.cpp src/CrashHandler.h
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
 target_include_directories(studio_backend PUBLIC src ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/cli ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(studio_backend PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent reflekt_core)
+target_link_libraries(studio_backend PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent reflekt_core dwmapi dbghelp)
 target_compile_definitions(studio_backend PUBLIC REFLEKT_SOURCE_LIBRARY="${CMAKE_SOURCE_DIR}/library")
 
-qt_add_executable(ReflektStudio WIN32 src/main.cpp src/Mica.cpp src/Mica.h)
+qt_add_executable(ReflektStudio WIN32 src/main.cpp)
 set_target_properties(ReflektStudio PROPERTIES OUTPUT_NAME "ReflektStudio")
-target_link_libraries(ReflektStudio PRIVATE studio_backend Qt6::Quick Qt6::QuickControls2 dwmapi dbghelp)
+target_link_libraries(ReflektStudio PRIVATE studio_backend reflekt_uiplugin Qt6::Quick Qt6::QuickControls2 dwmapi dbghelp)
 
 set(QML_FILES
   qml/Main.qml
-  qml/Theme.qml
   qml/Sidebar.qml
   qml/SceneTabs.qml
   qml/QuickPage.qml
@@ -40,13 +41,7 @@ set(QML_FILES
   qml/DiffPage.qml
   qml/SettingsPage.qml
   qml/StatusBar.qml
-  qml/Chip.qml
-  qml/Card.qml
-  qml/PillButton.qml
-  qml/SectionHeader.qml
-  qml/LabeledSlider.qml
 )
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(ReflektStudio
   URI Reflekt.Studio
   VERSION 1.0

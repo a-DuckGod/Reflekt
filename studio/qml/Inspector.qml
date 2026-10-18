@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import Reflekt.Ui
 
 // Right-hand inspector. No node selected: scene properties, checks and JSON.
 // A node selected: a typed form for that node (never a modal dialog).

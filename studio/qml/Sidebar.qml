@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import Reflekt.Ui
 
 // Left column: scene list (open / rename / duplicate / export / delete) and tools.
 Rectangle {

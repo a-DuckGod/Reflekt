@@ -1,0 +1,114 @@
+// Unit tests for Reflekt Transcode's pure logic: media detection, output naming,
+// watch-folder stability.
+#include "Naming.h"
+#include "WatchFolders.h"
+
+#include <QSet>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace transcode;
+
+class TranscodeTests : public QObject {
+    Q_OBJECT
+    const QDateTime now = QDateTime(QDate(2026, 10, 18), QTime(14, 5, 9));
+    static bool none(const QString&) { return false; }
+
+private slots:
+    void mediaFiles() {
+        QVERIFY(isMediaFile("C:/a/clip.MOV"));
+        QVERIFY(isMediaFile("x.mkv"));
+        QVERIFY(isMediaFile("song.flac"));
+        QVERIFY(!isMediaFile("notes.txt"));
+        QVERIFY(!isMediaFile("download.mp4.part"));
+        QVERIFY(!isMediaFile("noext"));
+    }
+
+    void nextToSource() {
+        OutputRule r;
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mp4", r, now, none), QString("C:/v/clip.mp4"));
+    }
+
+    void neverOverwritesTheSource() {
+        OutputRule r;
+        QCOMPARE(outputPathFor("C:/v/clip.mp4", "S", "mp4", r, now, none), QString("C:/v/clip (Reflekt).mp4"));
+        QCOMPARE(outputPathFor("C:/v/CLIP.mp4", "S", "MP4", r, now, none).toLower(), QString("c:/v/clip (reflekt).mp4"));
+    }
+
+    void numbersWhenTaken() {
+        OutputRule r;
+        QSet<QString> taken{"C:/v/clip.mp4", "C:/v/clip (2).mp4"};
+        auto exists = [&](const QString& p) { return taken.contains(p); };
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mp4", r, now, exists), QString("C:/v/clip (3).mp4"));
+    }
+
+    void folderAndTokens() {
+        OutputRule r{"folder", "D:/out", "{name} - {scene} {date} {time}"};
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "YouTube 1080p", "mp4", r, now, none),
+                 QString("D:/out/clip - YouTube 1080p 2026-10-18 14-05-09.mp4"));
+    }
+
+    void unsafeCharactersReplaced() {
+        OutputRule r{"source", "", "{name} {scene}"};
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "a/b:c*?", "mkv", r, now, none), QString("C:/v/clip a_b_c__.mkv"));
+    }
+
+    void emptyPatternFallsBack() {
+        OutputRule r{"source", "", "   "};
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mkv", r, now, none), QString("C:/v/clip.mkv"));
+    }
+
+    void stability() {
+        StabilityTracker t(3000);
+        QDateTime m1 = now, m2 = now.addSecs(1);
+        QVERIFY(!t.observe("f", 100, m1, 0, true));        // first sight
+        QVERIFY(!t.observe("f", 200, m2, 1000, true));     // still growing
+        QVERIFY(!t.observe("f", 200, m2, 2000, true));     // quiet for 1 s
+        QVERIFY(!t.observe("f", 200, m2, 4500, false));    // quiet long enough, but still open for writing
+        QVERIFY(t.observe("f", 200, m2, 5000, true));      // settled
+        QVERIFY(!t.observe("f", 200, m2, 9000, true));     // reported once only
+        QVERIFY(!t.observe("g", 0, m1, 0, true));
+        QVERIFY(!t.observe("g", 0, m1, 9000, true));       // empty files never count
+    }
+
+    // Real folder, real timers: a file still being written isn't reported; once
+    // closed and quiet it is, exactly once; Reflekt's outputs and non-media are ignored.
+    void watchFolderEndToEnd() {
+        QTemporaryDir store, folder;
+        qputenv("REFLEKT_STORE_DIR", store.path().toUtf8());
+        QCoreApplication::setOrganizationName("Reflekt");
+        QCoreApplication::setApplicationName("Reflekt Transcode Tests");
+        QSettings().remove("watchFolders");
+        WatchFolders w(nullptr, 100, 20);
+        QSignalSpy ready(&w, &WatchFolders::fileReady);
+        w.add(folder.path());
+
+        QFile growing(folder.filePath("recording.mp4"));
+        QVERIFY(growing.open(QIODevice::WriteOnly));
+        growing.write(QByteArray(4096, 'x'));
+        growing.flush();
+        QFile notes(folder.filePath("notes.txt"));
+        QVERIFY(notes.open(QIODevice::WriteOnly));
+        notes.write("not media");
+        notes.close();
+        QFile out(folder.filePath("ours.mkv"));
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(QByteArray(4096, 'y'));
+        out.close();
+        w.ignorePath(out.fileName());
+
+        QTest::qWait(300);  // well past the injected quiet time, but still open for writing
+        QCOMPARE(ready.count(), 0);
+        growing.close();
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 2000);
+        QCOMPARE(QFileInfo(ready.first().at(0).toString()).fileName(), QString("recording.mp4"));
+        w.markHandled(growing.fileName());
+        QTest::qWait(250);
+        QCOMPARE(ready.count(), 1);  // never twice
+    }
+};
+
+QTEST_GUILESS_MAIN(TranscodeTests)  // event loop for the watch-folder timers
+#include "transcode_tests.moc"

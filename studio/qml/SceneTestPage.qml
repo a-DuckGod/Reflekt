@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Scene Test: run the real engine on the open scene with synthetic frames,
 // with host-like inputs chosen here, and read the phase-tagged log.

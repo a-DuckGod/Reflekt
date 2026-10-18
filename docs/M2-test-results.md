@@ -289,3 +289,10 @@ never existed. Evidence:
 
 Cleanup: fixture deleted (from the redirected folder, the only place it existed). Premiere quit normally. AME not
 started.
+
+## M2 leftovers closed (2026-10-18, see M3-hand-test-results.md §C/§D)
+
+| Item | Result | Evidence |
+|------|--------|----------|
+| 8 HDR (real Rec. 2100 PQ sequence, 100-nit white matte, "YouTube 4K60 HDR10 (PQ) · NVENC HEVC") | **PASS** | `hevc Main10 3840x2160 bt2020nc/smpte2084/bt2020` + mastering display + CLL 1000/400; Y = 511 (≈ 102 nits; 100 nits = 509), U = V = 512; pull (colour-managed), 18.6 fps |
+| Mono (x264 + AAC scene with channels = same as sequence, stereo source L 440 / R 660 Hz) | **PASS** | `aac channels=1 mono`; 440 Hz and 660 Hz bands both −27.1 dB; push, 76.2 fps. Note: all library AAC scenes fix stereo, so Mono with them still gives 2 channels |

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Right-click palette: every detected input, filter, encoder, muxer and output, searchable.
 Popup {

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Reflekt.Ui
 
 // One node on the graph. Geometry constants are shared with GraphPage.
 Rectangle {

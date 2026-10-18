@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Reflekt.Ui
 
 // Advanced mode: the scene as a node graph. Pan with the empty canvas (or middle
 // mouse), zoom with the wheel, drag nodes (snapped to an 8-px grid), drag from an
