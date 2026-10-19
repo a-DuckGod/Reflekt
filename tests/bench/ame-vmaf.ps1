@@ -2,6 +2,10 @@
 # Reflekt) against R4, Reflekt's FFV1 render of the same sequence.
 # Both sides get the same BT.709 tags first: Premiere leaves some outputs untagged, and
 # a tag mismatch makes ffmpeg convert one side's matrix and score identical pixels low.
+# Both sides are also renumbered by frame index: R4.mkv has millisecond timestamps
+# (0, 17, 33 ms...) and the MP4s exact 1/60 s ones, and libvmaf pairs frames by timestamp,
+# so without this most frames were scored against the previous reference frame (VMAF ~86
+# even for a QP 12 encode, instead of ~98).
 param([string]$Dir = "$env:USERPROFILE\Videos\reflekt-bench")
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $ff = "$root\third_party\ffmpeg\bin\ffmpeg.exe"
@@ -11,7 +15,7 @@ $rows = @('| File | Encoder | Size MB | Mb/s | VMAF mean | VMAF 1% low | PSNR-Y 
 foreach ($f in 'P1', 'P2', 'P3', 'R1', 'R2', 'R3') {
     $dist = Join-Path $Dir "$f.mp4"
     $log = Join-Path $Dir "$f-vmaf.json"
-    $graph = "[0:v]$tag[d];[1:v]$tag[r];[d][r]libvmaf=log_fmt=json:log_path='$($log -replace '\\','/' -replace ':','\:')':n_threads=${threads}:feature=name=psnr"
+    $graph = "[0:v]setpts=N/(60*TB),$tag[d];[1:v]setpts=N/(60*TB),$tag[r];[d][r]libvmaf=log_fmt=json:log_path='$($log -replace '\\','/' -replace ':','\:')':n_threads=${threads}:feature=name=psnr"
     & $ff -v error -i $dist -i (Join-Path $Dir 'R4.mkv') -filter_complex $graph -f null - 2>&1 | Out-Host
     $j = Get-Content $log -Raw | ConvertFrom-Json
     $scores = $j.frames | ForEach-Object { $_.metrics.vmaf } | Sort-Object

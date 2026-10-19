@@ -4,6 +4,7 @@
 #include "postprocess.h"
 #include "store.h"
 #include "tokens.h"
+#include "vuya420.h"
 
 #include <windows.h>
 
@@ -277,6 +278,28 @@ std::string leftover(AVDictionary* d) {
     return s;
 }
 
+// Physical cores (not SMT threads); 0 (swscale picks) if Windows can't say.
+int physical_cores() {
+    static const int n = [] {
+        DWORD len = 0;
+        GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+        std::vector<char> buf(len);
+        auto* info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data());
+        if (!len || !GetLogicalProcessorInformationEx(RelationProcessorCore, info, &len)) return 0;
+        int cores = 0;
+        for (DWORD off = 0; off < len; ++cores)
+            off += reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off)->Size;
+        return cores;
+    }();
+    return n;
+}
+
+// Threads for vuya_to_yuv420p: half the physical cores, at most 4, so Premiere keeps the
+// rest for rendering. 1080p60 h264_nvenc on an i7-8700K (6 cores): 1 thread 279 fps at
+// 5.8 ms of CPU per frame, 3 threads 407 fps at 7.7 ms, 4 threads 443 fps at 8.5 ms;
+// swscale's path was 304 fps at 17.2 ms.
+int vuya_threads() { return std::clamp(physical_cores() / 2, 1, 4); }
+
 // ---------------------------------------------------------------- per-chain setup
 
 bool build_chain(rk_export* ex, ChainRt& c) {
@@ -311,6 +334,17 @@ bool build_chain(rk_export* ex, ChainRt& c) {
             return false;
         }
         Color col = resolve_color(in_node, v, is_rgb(dst));
+        // Premiere's VUYA 8-bit frames straight into a yuv420p encoder (the usual SDR export):
+        // the filter thread converts them with vuya_to_yuv420p instead of swscale's generic
+        // path, ~2.5 instead of ~9 ms of CPU per 1080p frame, same result within 1 code value.
+        // Only when nothing else touches the frame first and no matrix or range change is due.
+        // REFLEKT_NO_FAST_VUYA=1 turns it off (A/B, or if it ever misbehaves).
+        const AVColorRange host_range = v.color_range ? (AVColorRange)v.color_range : AVCOL_RANGE_MPEG;
+        c.fast_vuya = !native && v.pixel_format == RK_PIX_VUYA8 && dst == AV_PIX_FMT_YUV420P && c.chain->filters.empty() &&
+                      v.field_order == RK_FIELD_PROGRESSIVE && v.width % 2 == 0 && v.height % 2 == 0 &&
+                      v.width >= kVuya420MinSize && v.height >= kVuya420MinSize && host_range == AVCOL_RANGE_MPEG &&
+                      col.range == AVCOL_RANGE_MPEG && !getenv("REFLEKT_NO_FAST_VUYA");
+        if (c.fast_vuya) src_fmt = AV_PIX_FMT_YUV420P;  // the graph's scale step is then a pass-through
 
         c.src = avfilter_graph_alloc_filter(c.graph.get(), avfilter_get_by_name("buffer"), "in");
         AVBufferSrcParameters* par = av_buffersrc_parameters_alloc();
@@ -331,13 +365,17 @@ bool build_chain(rk_export* ex, ChainRt& c) {
             return false;
         }
         // Explicit, never implicit: matrix + range conversion, then the encoder's format.
-        // threads=0: let swscale slice-thread the conversion (its default is 1 thread).
+        // swscale slice-threads the conversion over one thread per physical core (its
+        // default is 1 thread). One per logical core (threads=0) was slower: with the
+        // host's push thread and the encoder busy too, 12 slices on 6 cores (i7-8700K)
+        // made 1080p60 VUYA -> h264_nvenc 370 fps instead of 400.
+        const std::string sws = std::format("scale=threads={}", physical_cores());
         if (!is_rgb(dst))
-            tail = std::string("scale=threads=0:in_color_matrix=") + (is_rgb(src_fmt) ? "auto" : scale_matrix_name(col.space)) +
+            tail = sws + ":in_color_matrix=" + (is_rgb(src_fmt) ? "auto" : scale_matrix_name(col.space)) +
                    ":out_color_matrix=" + scale_matrix_name(col.space) +
                    ":out_range=" + (col.range == AVCOL_RANGE_JPEG ? "pc" : "tv") + ",";
         else
-            tail = "scale=threads=0,";
+            tail = sws + ",";
         tail += std::string("format=pix_fmts=") + av_get_pix_fmt_name(dst);
 
         c.enc.reset(avcodec_alloc_context3(codec));
@@ -379,7 +417,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     std::string desc;
     for (auto* f : c.chain->filters) desc += filter_string(*f) + ",";
     desc += tail;
-    c.graph_desc = c.chain->encoder->id + ": " + desc;
+    c.graph_desc = c.chain->encoder->id + ": " + (c.fast_vuya ? "vuya_to_yuv420p," : "") + desc;
 
     AVFilterInOut* outputs = avfilter_inout_alloc();
     AVFilterInOut* inputs = avfilter_inout_alloc();
@@ -592,10 +630,12 @@ bool encode_frame(rk_export* ex, ChainRt& c, AVFrame* f) {
     return drain_encoder(ex, c);
 }
 
-bool drain_sink(rk_export* ex, ChainRt& c) {
-    FramePtr f = make_frame();
+// Hands every frame the sink has ready to `emit` (the encoder, or the queue in front of it).
+template <class Emit>
+bool drain_sink(rk_export* ex, ChainRt& c, Emit&& emit) {
     AVRational tb = av_buffersink_get_time_base(c.sink);
     while (true) {
+        FramePtr f = make_frame();
         int r = av_buffersink_get_frame(c.sink, f.get());
         if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
         if (r < 0) {
@@ -604,33 +644,80 @@ bool drain_sink(rk_export* ex, ChainRt& c) {
         }
         if (f->pts != AV_NOPTS_VALUE) f->pts = av_rescale_q(f->pts, tb, c.enc->time_base);
         if (c.video) f->pict_type = AV_PICTURE_TYPE_NONE;
-        bool ok = encode_frame(ex, c, f.get());
-        av_frame_unref(f.get());
-        if (!ok) return false;
+        if (!emit(std::move(f))) return false;
     }
+}
+
+// Pops host frames, runs them through the filter graph and flushes it at the end.
+template <class Emit>
+bool filter_loop(rk_export* ex, ChainRt& c, Emit&& emit) {
+    FramePtr f;
+    while (c.queue.pop(f)) {
+        if (ex->cancelled || ex->failed) return false;
+        if (c.fast_vuya && f->format == AV_PIX_FMT_VUYA) {  // not already converted in the push call
+            FramePtr y = make_frame();
+            y->format = AV_PIX_FMT_YUV420P;
+            y->width = f->width;
+            y->height = f->height;
+            if (av_frame_get_buffer(y.get(), 0) < 0) {
+                ex->fail("Out of memory converting a video frame.");
+                return false;
+            }
+            vuya_to_yuv420p(f.get(), y.get(), vuya_threads());
+            av_frame_copy_props(y.get(), f.get());
+            f = std::move(y);
+        }
+        int r = av_buffersrc_add_frame_flags(c.src, f.get(), 0);
+        f.reset();
+        if (r < 0) {
+            ex->fail("Feeding the filter graph failed: " + av_err(r));
+            return false;
+        }
+        if (!drain_sink(ex, c, emit)) return false;
+    }
+    if (ex->cancelled || ex->failed) return false;
+    Logger::set_current_phase(RK_PHASE_PRE_CLOSE);
+    if (int r = av_buffersrc_add_frame_flags(c.src, nullptr, 0); r < 0) {
+        ex->fail("Flushing the filter graph failed: " + av_err(r));
+        return false;
+    }
+    return drain_sink(ex, c, emit);
 }
 
 void encode_loop(rk_export* ex, ChainRt* c) {
     Logger::set_current_phase(RK_PHASE_ENCODE);
-    FramePtr f;
-    while (c->queue.pop(f)) {
-        if (ex->cancelled || ex->failed) return;
-        int r = av_buffersrc_add_frame_flags(c->src, f.get(), 0);
-        f.reset();
-        if (r < 0) {
-            ex->fail("Feeding the filter graph failed: " + av_err(r));
-            return;
-        }
-        if (!drain_sink(ex, *c)) return;
-    }
-    if (ex->cancelled || ex->failed) return;
-    Logger::set_current_phase(RK_PHASE_PRE_CLOSE);
-    if (int r = av_buffersrc_add_frame_flags(c->src, nullptr, 0); r < 0) {
-        ex->fail("Flushing the filter graph failed: " + av_err(r));
+    if (!c->video) {
+        // Audio is cheap to filter: one thread does both.
+        if (filter_loop(ex, *c, [&](FramePtr f) { return encode_frame(ex, *c, f.get()); })) encode_frame(ex, *c, nullptr);
         return;
     }
-    if (!drain_sink(ex, *c)) return;
-    encode_frame(ex, *c, nullptr);
+    // Video: the filter graph (the colour conversion, swscale on the CPU) runs on a
+    // thread of its own, so it overlaps the encoder's send_frame (NVENC's frame upload
+    // and submit) instead of adding to it. Run serially, 1080p60 VUYA -> h264_nvenc
+    // topped out at ~340 fps however fast the NVENC preset was.
+    BoundedQueue<FramePtr> filtered(4);
+    std::atomic<bool> filter_ok{false};
+    std::thread filter([&] {
+        Logger::set_current_phase(RK_PHASE_ENCODE);
+        filter_ok = filter_loop(ex, *c, [&](FramePtr f) { return filtered.push(std::move(f)); });
+        filtered.close();
+    });
+    FramePtr f;
+    bool enc_ok = true;
+    while (filtered.pop(f)) {
+        if (ex->cancelled || ex->failed || !encode_frame(ex, *c, f.get())) {
+            enc_ok = false;
+            break;
+        }
+        f.reset();
+    }
+    if (!enc_ok) {
+        // Unblock the filter thread: a failed encode already called fail(), which
+        // closed c->queue; closing `filtered` releases a push waiting for room.
+        filtered.close();
+    }
+    filter.join();
+    if (enc_ok && filter_ok && !ex->cancelled && !ex->failed) encode_frame(ex, *c, nullptr);
 }
 
 // The encoder's whole lifetime: open (result reported through `opened`), encode
@@ -1008,6 +1095,12 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         return RK_E_IO;
     }
 
+    // Every video chain takes the fast VUYA path: convert in the push call, straight from
+    // the host's buffer, instead of copying the 8 MB frame first and converting the copy.
+    ex->direct_vuya = ex->has_video;
+    for (auto& c : ex->chains)
+        if (c->video && !c->fast_vuya) ex->direct_vuya = false;
+
     ex->started = true;
     ex->t_start = std::chrono::steady_clock::now();
     *out = ex.release();
@@ -1018,6 +1111,34 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
     if (ex->cancelled) return RK_E_CANCELLED;
     if (ex->failed || !ex->started) return RK_E_INTERNAL;
     if (!ex->has_video || !fr) return RK_E_INVALID_ARG;
+    if (ex->direct_vuya) {
+        const rk_stream_info& v = ex->video;
+        if (!fr->planes[0] || std::abs(fr->strides[0]) < 4 * v.width) {
+            if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
+            ex->fail("Bad video frame: missing plane or stride too small");
+            return RK_E_INVALID_ARG;
+        }
+        FramePtr host = make_frame();  // a header over the host's memory, nothing allocated
+        host->format = AV_PIX_FMT_VUYA;
+        host->width = v.width;
+        host->height = v.height;
+        host->data[0] = const_cast<uint8_t*>(fr->planes[0]);
+        host->linesize[0] = fr->strides[0];  // negative for bottom-up: rows are still found by y * stride
+        FramePtr f = make_frame();
+        f->format = AV_PIX_FMT_YUV420P;
+        f->width = v.width;
+        f->height = v.height;
+        const bool ok = av_frame_get_buffer(f.get(), 0) >= 0;
+        if (ok) vuya_to_yuv420p(host.get(), f.get(), vuya_threads());
+        if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
+        if (!ok) {
+            ex->fail("Out of memory converting a video frame.");
+            return RK_E_INTERNAL;
+        }
+        f->pts = fr->pts;
+        f->sample_aspect_ratio = {v.par_num > 0 ? v.par_num : 1, v.par_den > 0 ? v.par_den : 1};
+        return export_push_frame(ex, std::move(f));
+    }
     std::string err;
     FramePtr f = import_video_frame(ex->video, *fr, err);
     if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);

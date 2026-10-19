@@ -75,7 +75,7 @@
           "bufsize": "160M"
         },
         "options": {
-          "preset": "p5",
+          "preset": "p4",
           "tune": "hq",
           "rc": "vbr",
           "cq": "18",

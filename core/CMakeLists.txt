@@ -7,6 +7,7 @@ set(REFLEKT_CORE_SOURCES
   src/probe.cpp
   src/export.cpp
   src/frames.cpp
+  src/vuya420.cpp
   src/store.cpp
   src/tokens.cpp
   src/postprocess.cpp

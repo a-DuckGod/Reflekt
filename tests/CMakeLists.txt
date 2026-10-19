@@ -6,6 +6,7 @@ add_executable(reflekt-tests
   test_encode.cpp
   test_transcode.cpp
   test_errors.cpp
+  test_vuya420.cpp
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )

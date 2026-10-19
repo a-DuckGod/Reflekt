@@ -33,10 +33,15 @@ def scene(n, name, desc, venc, pix, options, extra_global=None, ffv1=False):
     return s
 
 scenes = [
-    scene(1, 'H.264 NVENC 20 Mb/s', 'Benchmark: h264_nvenc VBR 20/30 Mb/s, preset p5, High. Compare with Premiere H.264, Hardware Encoding, VBR 1-pass 20/30.',
-          'h264_nvenc', 'yuv420p', {'preset': 'p5', 'rc': 'vbr', 'profile': 'high'}),
-    scene(2, 'HEVC NVENC 20 Mb/s', 'Benchmark: hevc_nvenc VBR 20/30 Mb/s, preset p5, Main. Compare with Premiere HEVC, Hardware Encoding, VBR 1-pass 20/30.',
-          'hevc_nvenc', 'yuv420p', {'preset': 'p5', 'rc': 'vbr', 'profile': 'main'}),
+    # p4 without B-frames (like Premiere's own H.264 HW export): 447 fps vs 237 for p5
+    # with FFmpeg's default 3 B-frames on the 1080p60 bench sequence (NVENC-bound),
+    # VMAF 97.87 vs 97.82 and PSNR-Y 53.45 vs 53.06 dB at the same 20 Mb/s.
+    scene(1, 'H.264 NVENC 20 Mb/s', 'Benchmark: h264_nvenc VBR 20/30 Mb/s, preset p4, no B-frames, High. Compare with Premiere H.264, Hardware Encoding, VBR 1-pass 20/30.',
+          'h264_nvenc', 'yuv420p', {'preset': 'p4', 'rc': 'vbr', 'profile': 'high'}, extra_global={'bf': 0}),
+    # p5 without B-frames (like Premiere's HEVC HW export): 347 vs 312 fps, VMAF 97.74 vs
+    # 97.71, PSNR-Y 52.70 vs 52.58 dB. p4 is faster still but loses a little (PSNR-Y 52.52).
+    scene(2, 'HEVC NVENC 20 Mb/s', 'Benchmark: hevc_nvenc VBR 20/30 Mb/s, preset p5, no B-frames, Main. Compare with Premiere HEVC, Hardware Encoding, VBR 1-pass 20/30.',
+          'hevc_nvenc', 'yuv420p', {'preset': 'p5', 'rc': 'vbr', 'profile': 'main'}, extra_global={'bf': 0}),
     scene(3, 'H.264 x264 20 Mb/s', 'Benchmark: libx264 medium, 20/30 Mb/s. Compare with Premiere H.264, Software Encoding, VBR 1-pass 20/30.',
           'libx264', 'yuv420p', {'preset': 'medium', 'profile': 'high'}),
     scene(4, 'FFV1 reference', 'Benchmark: lossless reference export for VMAF.', 'ffv1', 'yuv420p', {}, ffv1=True),

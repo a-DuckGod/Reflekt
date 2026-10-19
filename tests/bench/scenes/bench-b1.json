@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-0000000000b1",
   "name": "Benchmark · H.264 NVENC 20 Mb/s",
-  "description": "Benchmark: h264_nvenc VBR 20/30 Mb/s, preset p5, High. Compare with Premiere H.264, Hardware Encoding, VBR 1-pass 20/30.",
+  "description": "Benchmark: h264_nvenc VBR 20/30 Mb/s, preset p4, no B-frames, High. Compare with Premiere H.264, Hardware Encoding, VBR 1-pass 20/30.",
   "tags": [
     "benchmark"
   ],
@@ -43,10 +43,11 @@
           "bitrate": "20M",
           "maxrate": "30M",
           "bufsize": "40M",
-          "g": 60
+          "g": 60,
+          "bf": 0
         },
         "options": {
-          "preset": "p5",
+          "preset": "p4",
           "rc": "vbr",
           "profile": "high"
         }

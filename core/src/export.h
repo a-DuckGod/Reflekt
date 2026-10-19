@@ -1,4 +1,5 @@
-// Graph executor: one worker thread per encoder chain (filters + encoder), a
+// Graph executor: one worker thread per encoder chain (filters + encoder; a video
+// chain's filter graph runs on a second thread of its own, ahead of the encoder), a
 // bounded queue in front of each (back-pressure), and a mutex per output so
 // several chains can interleave packets into the same file. Network outputs
 // are written by a thread of their own behind a packet queue. Each encoder is
@@ -98,6 +99,7 @@ struct ChainRt {
     // Frame properties must match what the buffer source was configured with.
     AVColorSpace src_space = AVCOL_SPC_UNSPECIFIED;
     AVColorRange src_range = AVCOL_RANGE_UNSPECIFIED;
+    bool fast_vuya = false;  // host VUYA -> yuv420p converted by vuya_to_yuv420p, not the graph
     AVChannelLayout src_layout{};  // may differ from the host's by a 5.1 relabel
     // Copies of the encoder's tags for the host thread (the worker owns enc).
     AVColorPrimaries src_prim = AVCOL_PRI_UNSPECIFIED;
@@ -136,6 +138,7 @@ struct rk_export {
     uint32_t flags = 0;
     rk::TokenContext tokens;  // filename tokens, reused for post-processing
     AVPixelFormat native_fmt = AV_PIX_FMT_NONE;  // set for decoded-file input
+    bool direct_vuya = false;  // host VUYA frames converted to yuv420p in the push call
 
     std::vector<std::unique_ptr<rk::ChainRt>> chains;
     std::vector<std::unique_ptr<rk::MuxTarget>> targets;

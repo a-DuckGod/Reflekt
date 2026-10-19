@@ -19,8 +19,8 @@ if (-not (Test-Path $src)) {
 }
 
 $cases = @(
-    @{ id = 'h264_nvenc'; scene = 'bench-b1.json'; ext = 'mp4'; v = '-c:v h264_nvenc -preset p5 -rc vbr -profile:v high -b:v 20M -maxrate 30M -bufsize 40M -g 60 -pix_fmt yuv420p' },
-    @{ id = 'hevc_nvenc'; scene = 'bench-b2.json'; ext = 'mp4'; v = '-c:v hevc_nvenc -preset p5 -rc vbr -profile:v main -b:v 20M -maxrate 30M -bufsize 40M -g 60 -pix_fmt yuv420p' },
+    @{ id = 'h264_nvenc'; scene = 'bench-b1.json'; ext = 'mp4'; v = '-c:v h264_nvenc -preset p4 -bf 0 -rc vbr -profile:v high -b:v 20M -maxrate 30M -bufsize 40M -g 60 -pix_fmt yuv420p' },
+    @{ id = 'hevc_nvenc'; scene = 'bench-b2.json'; ext = 'mp4'; v = '-c:v hevc_nvenc -preset p5 -bf 0 -rc vbr -profile:v main -b:v 20M -maxrate 30M -bufsize 40M -g 60 -pix_fmt yuv420p' },
     @{ id = 'libx264';    scene = 'bench-b3.json'; ext = 'mp4'; v = '-c:v libx264 -preset medium -profile:v high -b:v 20M -maxrate 30M -bufsize 40M -g 60 -pix_fmt yuv420p' }
 )
 $a = '-c:a aac -b:a 320k -ar 48000 -ac 2'

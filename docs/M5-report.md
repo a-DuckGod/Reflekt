@@ -37,27 +37,68 @@
 
 | Job | Run 1 | Run 2 | Run 2 repeat | VMAF (run 2) | PSNR-Y | Mb/s |
 |---|---|---|---|---|---|---|
-| Premiere H.264, hardware | 14 s | 16 s | **9 s** | 86.10 | 45.39 | 21.16 |
-| Premiere HEVC, hardware | 17 s | 19 s | – | 86.02 | 44.99 | 21.50 |
-| Premiere H.264, software | 61 s | 70 s | – | 86.01 | 44.90 | 20.31 |
-| Reflekt h264_nvenc | 33 s | 28 s | **16 s** | 86.03 | 45.22 | 20.29 |
-| Reflekt hevc_nvenc | 26 s | **21 s** | – | 85.98 | 44.90 | 20.70 |
-| Reflekt libx264 medium | 73 s | **53 s** | – | 85.99 | 44.93 | 20.28 |
+| Premiere H.264, hardware | 14 s | 16 s | **9 s** | 97.93 | 53.59 | 21.16 |
+| Premiere HEVC, hardware | 17 s | 19 s | – | 97.78 | 52.98 | 21.50 |
+| Premiere H.264, software | 61 s | 70 s | – | 97.67 | 52.45 | 20.31 |
+| Reflekt h264_nvenc | 33 s | 28 s | **16 s** | 97.82 | 53.33 | 20.29 |
+| Reflekt hevc_nvenc | 26 s | **21 s** | – | 97.71 | 52.83 | 20.70 |
+| Reflekt libx264 medium | 73 s | **53 s** | – | 97.79 | 52.90 | 20.28 |
 | Reflekt FFV1 (reference) | 117 s | 81 s | – | – | – | 64 |
 
-- **Quality is the same.** Every output scores VMAF 86.0 ± 0.1, measured against the run-2 FFV1 file, which holds Premiere's own YUV frames losslessly.
-  - Premiere's hardware encoders spend 4–6 % more bits for it: they overshoot the 20 Mb/s target more.
-  - The 1 %-low VMAF is about 52 for every encoder, the same content limit for all: noisy test footage at 20 Mb/s.
+- **Quality is about the same.** Every output scores VMAF 97.7–97.9, measured against the run-2 FFV1 file, which holds Premiere's own YUV frames losslessly.
+  - Premiere's hardware encoders spend 4–6 % more bits: they overshoot the 20 Mb/s target more.
+  - The 1 %-low VMAF is 96.8–97.3 for every encoder.
+  - The sequence is a synthetic, almost static test pattern, so these scores say little about real footage.
+  - **These figures replace an earlier set that was wrong** (VMAF 86.0 for all). R4.mkv has millisecond timestamps (0, 17, 33 ms…) and the MP4s exact 1/60 s ones. libvmaf pairs frames by timestamp, so most frames were scored against the previous reference frame; even a QP 12 encode scored 86. `ame-vmaf.ps1` now renumbers both inputs by frame index.
 - **Speed:**
   - **Software H.264:** Reflekt's x264 is 24 % faster than Premiere's (53 s vs 70 s).
   - **HEVC NVENC:** Reflekt is within 10 % (21 s vs 19 s).
   - **H.264 NVENC:** Premiere is still faster (9 s vs 16 s on the warm repeat).
-    - During Reflekt's repeat, NVENC was at 97 % and the CPU at 73 %. With frames now handed over without a conversion, the GPU encoder is the limit.
-    - Premiere's encoder probably uses different NVENC settings. Not investigated: preset, B-frames and lookahead are candidates.
+    - During Reflekt's repeat, NVENC was at 97 % and the CPU at 73 %: the GPU encoder was the limit.
+    - Explained and mostly closed since: see "H.264 NVENC gap" below.
 - **Run 1 vs run 2, Reflekt only:** 15–31 % faster with YUV frames. Run 1's CPU was pegged at 99 % on the Reflekt NVENC job; run 2's was 73 %.
 - Premiere's H.264 came out as Main profile in run 1 and High in run 2 (preset default), so its run-1/run-2 times aren't like for like.
 - Background load wasn't zero: about 20 % CPU between runs in run 2.
 - Raw data: AME log excerpts and load samples in `Videos\reflekt-bench-2\load-samples.csv`; VMAF in `build/bench/ame-vmaf.md`.
+
+### H.264 NVENC gap (follow-up)
+- **Cause 1, the scene's settings (the main one):**
+  - Reflekt's bench scene used NVENC preset p5 plus FFmpeg's default 3 B-frames.
+  - Premiere's output has no B-frames and a 30-frame GOP. Otherwise both are High@4.2, CABAC, 8x8 transforms and one slice.
+  - Swept with the ffmpeg CLI on R4:
+
+    | Preset | fps | VMAF | PSNR-Y |
+    |---|---|---|---|
+    | p5 | 237 | 97.82 | 53.06 |
+    | p4 | 415 | 97.81 | 52.91 |
+    | **p4, no B-frames** | **447** | **97.87** | **53.45** |
+
+  - **bench-b1 now uses p4 without B-frames.**
+  - **bench-b2 (HEVC) now uses p5 without B-frames:** 312 → 347 fps, VMAF 97.71 → 97.74, PSNR-Y 52.58 → 52.70. p4 was faster but lost a little.
+- **Cause 2, a CPU limit of about 340 fps on the VUYA path:**
+  - swscale's VUYA → yuv420p conversion costs about 9 ms of CPU per frame (no fast path for packed VUYA).
+  - It ran on the encoder's thread, with one swscale slice per logical core.
+  - **Fix in `export.cpp`:**
+    - the video filter graph now runs on its own thread, ahead of the encoder;
+    - swscale uses one slice thread per physical core.
+  - A/B, p4, static VUYA: serial 370 fps, pipelined 400. Neither change helps on its own (serial with 6 threads: 347).
+- **Before → after, `reflekt-cli`:**
+  - static VUYA source: 243 → 400 fps (15.1 → 9.3 s);
+  - transcode of R4: 15.5 → 10.3 s, VMAF 97.82 → 97.87.
+- **Not yet confirmed in Media Encoder.** Expected for the R1 repeat: about 16 s → 9–10 s, against Premiere's 9 s.
+- **Faster VUYA conversion (`core/src/vuya420.cpp`):**
+  - SSE4.1 code replaces swscale for Premiere's VUYA 8-bit → yuv420p when no user filter or matrix/range change is involved.
+  - It uses the same filter as swscale (bicubic a = −0.6, 8 taps), so luma is identical and chroma within ±1 level.
+  - With a single video chain the frame is converted in the push call, straight from Premiere's buffer, so the 8 MB copy is skipped.
+  - `REFLEKT_NO_FAST_VUYA=1` turns it off.
+  - h264_nvenc p4, static VUYA, with background load:
+
+    | | Median fps | Best fps | CPU per frame |
+    |---|---|---|---|
+    | before | 304 | 327 | 17.2 ms |
+    | after | 407 | 444 | 7.7 ms |
+
+  - Less than half the CPU per frame, which leaves more of the CPU to Premiere's rendering in Media Encoder.
 
 ### Colour bug found by the comparison
 - **Symptom:** the first run's VMAF scored every Premiere output about 10 dB PSNR below Reflekt's. Premiere's three encoders scored nearly identically, so the gap couldn't be compression.
@@ -123,7 +164,7 @@ Every case must give a readable reason, must not crash, and must not leave a par
 - The installed `Reflekt.prm` and `reflekt_core.dll` are byte-identical to the tested build.
 
 ## Not verified yet
-- **Why Premiere's H.264 NVENC is faster than Reflekt's** (9 s vs 16 s): see above.
+- **H.264 NVENC fix in Media Encoder:** measured with `reflekt-cli` only (see "H.264 NVENC gap"); a real-host re-run is still due.
 - **10-bit SDR still uses 16-bit BGRA**, so it can still clip out-of-gamut values. Premiere could supply 10-bit YUV directly, but the core doesn't accept VUYA 32f yet.
 - **x264 16 % gap in the engine benchmark:** see above. In Premiere, Reflekt's x264 is already faster than Premiere's own software H.264.
 - **Engine benchmark re-run with the fixed VMAF step:** the earlier VMAF column was wrong (56 vs 97) because of the colour tags. Pixel equality was confirmed directly, but the table above still needs a clean re-run.

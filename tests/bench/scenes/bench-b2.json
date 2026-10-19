@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-0000000000b2",
   "name": "Benchmark · HEVC NVENC 20 Mb/s",
-  "description": "Benchmark: hevc_nvenc VBR 20/30 Mb/s, preset p5, Main. Compare with Premiere HEVC, Hardware Encoding, VBR 1-pass 20/30.",
+  "description": "Benchmark: hevc_nvenc VBR 20/30 Mb/s, preset p5, no B-frames, Main. Compare with Premiere HEVC, Hardware Encoding, VBR 1-pass 20/30.",
   "tags": [
     "benchmark"
   ],
@@ -43,7 +43,8 @@
           "bitrate": "20M",
           "maxrate": "30M",
           "bufsize": "40M",
-          "g": 60
+          "g": 60,
+          "bf": 0
         },
         "options": {
           "preset": "p5",
