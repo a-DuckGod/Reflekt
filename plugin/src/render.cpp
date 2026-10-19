@@ -14,9 +14,13 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <numeric>
+#include <vector>
 
 namespace rfx {
 
@@ -50,6 +54,19 @@ struct ExportJob {
     std::string error;
     bool aborted = false;
 
+    // Where the time goes in the push loop, logged at the end of the export: time inside
+    // our callback (video push, audio pull) vs time Premiere spends between callbacks.
+    struct Timing {
+        using clock = std::chrono::steady_clock;
+        double video_ms = 0, audio_ms = 0, callback_ms = 0, between_ms = 0, max_callback_ms = 0;
+        int64_t callbacks = 0;
+        clock::time_point last_return{};
+        std::atomic<int> inside{0};
+        int max_inside = 0;
+        std::vector<DWORD> threads;
+        static double ms(clock::time_point a, clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+    } timing;
+
     explicit ExportJob(Instance& i, exDoExportRec2* r, bool lut) : in(i), rec(r), has_lut(lut), c(core()) {}
 
     void log(rk_log_level l, const std::string& m) const { c.log(l, m); }
@@ -62,7 +79,14 @@ struct ExportJob {
     // 8-bit SDR asks for Rec.709 VUYA: Premiere hands over its own YUV, so nothing is
     // clipped to RGB gamut (saturated or super-white source values survive) and neither
     // side spends CPU on a YUV->RGB->YUV round trip.
-    void set_depth(int bits, bool yuv = false) {
+    // When every output is 8-bit 4:2:0 (scene hint chroma420, progressive), ask for planar
+    // 4:2:0 instead: Premiere produces less than half the data and the core only copies it.
+    void set_depth(int bits, bool yuv = false, bool planar420 = false) {
+        if (bits == 8 && planar420) {
+            pixfmt = PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709;
+            vi.pixel_format = RK_PIX_YUV420P8;
+            return;
+        }
         if (bits == 8 && yuv) {
             pixfmt = PrPixelFormat_VUYA_4444_8u_709;
             vi.pixel_format = RK_PIX_VUYA8;
@@ -73,21 +97,45 @@ struct ExportJob {
     }
     int depth() const { return pixfmt == PrPixelFormat_BGRA_4444_32f ? 32 : pixfmt == PrPixelFormat_BGRA_4444_16u ? 16 : 8; }
     bool yuv() const { return pixfmt == PrPixelFormat_VUYA_4444_8u_709; }
-    const char* format_name() const { return yuv() ? "VUYA 709" : depth() == 32 ? "BGRA float" : depth() == 16 ? "BGRA 16" : "BGRA 8"; }
+    bool planar() const { return pixfmt == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709; }
+    const char* format_name() const { return planar() ? "YUV 4:2:0 planar 709" : yuv() ? "VUYA 709" :depth() == 32 ? "BGRA float" : depth() == 16 ? "BGRA 16" : "BGRA 8"; }
     bool format_refused = false;  // Premiere delivered another format than the one requested
 
     // ---- audio ----
+    // Each GetAudio call costs Premiere ~1.7 ms however short it is (measured in AME: one
+    // frame's worth per call was half of the push loop's time). So audio is fetched ahead in
+    // chunks of up to a quarter second, with the largest blip Premiere allows for that span.
+    csSDK_int32 small_blip = 4096;  // the blip for one video frame: the fallback size
+    int64_t audio_calls = 0;
     bool pull_audio_until(int64_t target) {
         if (!audio_open) return true;
         target = std::min(target, total_samples);
+        if (samples_sent >= target) return true;
+        target = std::min(total_samples, std::max(target, samples_sent + (int64_t)max_blip));  // fetch a whole blip ahead
         while (samples_sent < target) {
             int n = (int)std::min<int64_t>(max_blip, target - samples_sent);
             std::vector<float*> ptrs;
             for (auto& ch : abuf) ptrs.push_back(ch.data());
             prSuiteError e = in.audio->GetAudio(audio_id, (csSDK_uint32)n, ptrs.data(), kPrFalse);
+            ++audio_calls;
             if (e == exportReturn_Abort || e == suiteError_CompilerCompileAbort) {  // the user pressed Cancel
                 aborted = true;
                 return false;
+            }
+            if (e != malNoError && max_blip > small_blip && n > small_blip) {
+                log(RK_LOG_WARN, "Premiere refused an audio blip of " + std::to_string(n) + " samples (error " + std::to_string(e) +
+                                     "); using " + std::to_string(small_blip));
+                max_blip = small_blip;
+                // Premiere's read position after a failed call is unknown: rewind and skip to
+                // where we were, so audio cannot drift out of sync.
+                if (in.audio->ResetAudioToBeginning(audio_id) != malNoError) return fail("Premiere could not rewind the audio.");
+                for (int64_t skipped = 0; skipped < samples_sent;) {
+                    int k = (int)std::min<int64_t>(max_blip, samples_sent - skipped);
+                    if (in.audio->GetAudio(audio_id, (csSDK_uint32)k, ptrs.data(), kPrFalse) != malNoError)
+                        return fail("Premiere could not render audio while resyncing.");
+                    skipped += k;
+                }
+                continue;
             }
             if (e != malNoError) return fail("Premiere could not render audio (error " + std::to_string(e) + ").");
             std::vector<const float*> cptrs(ptrs.begin(), ptrs.end());
@@ -106,7 +154,7 @@ struct ExportJob {
     bool push_ppix(PPixHand pix, int64_t frame_index, int repeat) {
         char* base = nullptr;
         csSDK_int32 row_bytes = 0;
-        if (in.ppix->GetPixels(pix, PrPPixBufferAccess_ReadOnly, &base) != malNoError || !base)
+        if (!planar() && (in.ppix->GetPixels(pix, PrPPixBufferAccess_ReadOnly, &base) != malNoError || !base))
             return fail("Premiere returned an empty frame.");
         PrPixelFormat got = pixfmt;
         if (in.ppix->GetPixelFormat(pix, &got) == malNoError && got != pixfmt) {
@@ -123,13 +171,27 @@ struct ExportJob {
 
         rk_video_frame f{};
         f.struct_size = sizeof f;
-        if (bottom_up) {  // first row in memory is the bottom of the picture
+        if (planar()) {
+            // The suite returns each plane's top-left row and its (possibly negative) row step.
+            char* p[3] = {};
+            csSDK_uint32 rb[3] = {};
+            if (!in.ppix2 || in.ppix2->GetYUV420PlanarBuffers(pix, PrPPixBufferAccess_ReadOnly, &p[0], &rb[0], &p[1], &rb[1], &p[2], &rb[2]) != malNoError ||
+                !p[0] || !p[1] || !p[2]) {
+                if (frames_sent == 0) format_refused = true;
+                return fail("Premiere did not return the planes of a 4:2:0 frame.");
+            }
+            for (int i = 0; i < 3; ++i) {
+                f.planes[i] = reinterpret_cast<const uint8_t*>(p[i]);
+                f.strides[i] = (int32_t)(csSDK_int32)rb[i];
+            }
+        } else if (bottom_up) {  // first row in memory is the bottom of the picture
             f.planes[0] = reinterpret_cast<const uint8_t*>(base) + (ptrdiff_t)(h - 1) * row_bytes;
             f.strides[0] = -row_bytes;
         } else {
             f.planes[0] = reinterpret_cast<const uint8_t*>(base);
             f.strides[0] = row_bytes;
         }
+        auto t0 = Timing::clock::now();
         for (int i = 0; i < std::max(1, repeat); ++i) {
             f.pts = frame_index + i;
             rk_result r = c.api.rk_export_push_video(ex, &f);
@@ -140,15 +202,48 @@ struct ExportJob {
             if (r != RK_OK) return fail(c.api.rk_export_last_error(ex));
             ++frames_sent;
         }
-        return pull_audio_until(samples_for_frames(frames_sent));
+        auto t1 = Timing::clock::now();
+        bool ok = pull_audio_until(samples_for_frames(frames_sent));
+        timing.video_ms += Timing::ms(t0, t1);
+        timing.audio_ms += Timing::ms(t1, Timing::clock::now());
+        return ok;
+    }
+
+    std::string timing_summary() const {
+        const Timing& t = timing;
+        if (t.callbacks == 0) return {};
+        const double n = (double)t.callbacks;
+        char buf[480];
+        snprintf(buf, sizeof buf,
+                 "push loop timing: %lld callbacks on %zu thread(s), at most %d at once; per callback %.2f ms inside "
+                 "(video push %.2f, audio pull %.2f, max %.1f), %.2f ms in Premiere between callbacks; %lld audio calls",
+                 (long long)t.callbacks, t.threads.size(), t.max_inside, t.callback_ms / n, t.video_ms / n, t.audio_ms / n,
+                 t.max_callback_ms, t.callbacks > 1 ? t.between_ms / (n - 1) : 0.0, (long long)audio_calls);
+        return buf;
     }
 };
 
 prSuiteError push_callback(csSDK_uint32 /*pass*/, csSDK_uint32 frame, csSDK_uint32 repeat, PPixHand pix, void* data) {
     auto* job = static_cast<ExportJob*>(data);
-    if (!job->push_ppix(pix, frame, (int)repeat)) return job->aborted ? exportReturn_Abort : exportReturn_InternalError;
-    if (repeat > 1 && job->in.util) job->in.util->ReportIntermediateProgressForRepeatedVideoFrame(job->rec->exporterPluginID, repeat - 1);
-    return malNoError;
+    auto& t = job->timing;
+    auto enter = ExportJob::Timing::clock::now();
+    int now_inside = ++t.inside;
+    t.max_inside = std::max(t.max_inside, now_inside);
+    if (t.callbacks > 0) t.between_ms += ExportJob::Timing::ms(t.last_return, enter);
+    DWORD tid = GetCurrentThreadId();
+    if (std::find(t.threads.begin(), t.threads.end(), tid) == t.threads.end()) t.threads.push_back(tid);
+
+    prSuiteError result = malNoError;
+    if (!job->push_ppix(pix, frame, (int)repeat)) result = job->aborted ? exportReturn_Abort : exportReturn_InternalError;
+    else if (repeat > 1 && job->in.util) job->in.util->ReportIntermediateProgressForRepeatedVideoFrame(job->rec->exporterPluginID, repeat - 1);
+
+    t.last_return = ExportJob::Timing::clock::now();
+    double inside_ms = ExportJob::Timing::ms(enter, t.last_return);
+    t.callback_ms += inside_ms;
+    t.max_callback_ms = std::max(t.max_callback_ms, inside_ms);
+    ++t.callbacks;
+    --t.inside;
+    return result;
 }
 
 // Converts Premiere ticks-per-frame into an exact rational frame rate.
@@ -269,7 +364,11 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         // REFLEKT_PR_RGB=1 forces the previous BGRA path (for comparisons).
         wchar_t rgb_env[4];
         const bool force_rgb = GetEnvironmentVariableW(L"REFLEKT_PR_RGB", rgb_env, 4) > 0 && rgb_env[0] == L'1';
-        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32, !deep && hdr == "none" && !force_rgb);
+        // REFLEKT_PR_VUYA=1 skips planar 4:2:0 and asks for VUYA (for comparisons).
+        const bool force_vuya = GetEnvironmentVariableW(L"REFLEKT_PR_VUYA", rgb_env, 4) > 0 && rgb_env[0] == L'1';
+        const bool planar420 = !deep && hdr == "none" && !force_rgb && !force_vuya && si.hints["video"].value("chroma420", false) &&
+                               vi.field_order == RK_FIELD_PROGRESSIVE;
+        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32, !deep && hdr == "none" && !force_rgb, planar420);
         // Colour of the RGB frames we asked Premiere for (see query_color_space).
         vi.color_space = hdr == "none" ? 1 : 9;       // bt709 / bt2020nc: matrix the core converts with
         vi.color_primaries = hdr == "none" ? 1 : 9;   // bt709 / bt2020
@@ -356,8 +455,18 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         if (in.audio->MakeAudioRenderer(exID, rec->startTime, (csSDK_uint32)job.channels, labels, kPrAudioSampleType_32BitFloat,
                                         (float)job.sample_rate, &job.audio_id) == malNoError) {
             job.audio_open = true;
-            in.audio->GetMaxBlip(job.audio_id, job.ticks_per_frame, &job.max_blip);
-            if (job.max_blip <= 0) job.max_blip = 4096;
+            csSDK_int32 frame_blip = 0, quarter_blip = 0;
+            in.audio->GetMaxBlip(job.audio_id, job.ticks_per_frame, &frame_blip);
+            in.audio->GetMaxBlip(job.audio_id, job.ticks_per_second / 4, &quarter_blip);
+            job.small_blip = frame_blip > 0 ? frame_blip : 4096;
+            // A quarter second per call (what Premiere reports for that span, at least a
+            // quarter second of samples); a refused call drops back to small_blip.
+            const csSDK_int32 quarter = (csSDK_int32)(job.sample_rate / 4);
+            job.max_blip = std::max({job.small_blip, quarter_blip, quarter});
+            wchar_t small_env[4];  // REFLEKT_PR_SMALL_AUDIO=1: one frame's audio per call (the old way, for comparisons)
+            if (GetEnvironmentVariableW(L"REFLEKT_PR_SMALL_AUDIO", small_env, 4) > 0 && small_env[0] == L'1') job.max_blip = job.small_blip;
+            c.log(RK_LOG_INFO, "audio blips: " + std::to_string(frame_blip) + " samples per frame, " + std::to_string(quarter_blip) +
+                                   " per quarter second; fetching up to " + std::to_string(job.max_blip) + " per call");
             job.abuf.assign(job.channels, std::vector<float>((size_t)job.max_blip));
         } else {
             job.fail("Premiere could not create the audio renderer.");
@@ -382,16 +491,21 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             p.inReservedProgressPreRender = 0;
             p.inReservedProgressPostRender = 0;
             prSuiteError e = in.util->DoMultiPassExportLoop(exID, &p, 1, push_callback, &job);
-            const bool refused = job.frames_sent == 0 && !job.aborted && (e != malNoError || job.format_refused) &&
-                                 (job.error.empty() || job.format_refused);
-            if (refused && (job.depth() == 16 || job.yuv())) {
-                // 16-bit or VUYA refused: retry with float / 8-bit BGRA, which every Premiere render path supports.
-                const bool was_yuv = job.yuv();
-                c.log(RK_LOG_WARN, std::string("push render loop refused ") + job.format_name() + " frames (" + std::to_string(e) +
-                                       (job.error.empty() ? "" : ": " + job.error) + "); retrying with " + (was_yuv ? "8-bit BGRA" : "32-bit float"));
+            auto refused = [&] {
+                return job.frames_sent == 0 && !job.aborted && (e != malNoError || job.format_refused) &&
+                       (job.error.empty() || job.format_refused);
+            };
+            // Refused formats step down: planar 4:2:0 -> VUYA -> 8-bit BGRA; 16-bit -> float,
+            // which every Premiere render path supports.
+            while (refused() && (job.depth() == 16 || job.yuv() || job.planar())) {
+                const bool was_planar = job.planar(), was_yuv = job.yuv();
+                const std::string from = job.format_name();
+                if (was_planar) job.set_depth(8, true);
+                else job.set_depth(was_yuv ? 8 : 32);
+                c.log(RK_LOG_WARN, "push render loop refused " + from + " frames (" + std::to_string(e) +
+                                       (job.error.empty() ? "" : ": " + job.error) + "); retrying with " + job.format_name() + " frames");
                 job.error.clear();
                 job.format_refused = false;
-                job.set_depth(was_yuv ? 8 : 32);
                 c.api.rk_export_cancel(job.ex);
                 c.api.rk_export_destroy(job.ex);
                 job.ex = nullptr;
@@ -494,6 +608,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         c.log(RK_LOG_INFO, "export finished: " + std::to_string(job.frames_sent) + " frames, " + std::to_string(job.samples_sent) +
                                " audio samples in " + std::to_string(secs) + " s (" + mode + ", " +
                                std::to_string(secs > 0 ? job.frames_sent / secs : 0) + " fps incl. Premiere rendering)");
+        if (auto s = job.timing_summary(); !s.empty()) c.log(RK_LOG_INFO, s);
     }
     c.api.rk_export_destroy(job.ex);
     c.api.rk_scene_destroy(scene);

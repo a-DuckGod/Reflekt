@@ -254,9 +254,25 @@ std::string scene_primary_extension(const Scene& s) {
     return "bin";
 }
 
+// True when an 8-bit source would be encoded as 8-bit 4:2:0 (the format choice in
+// export.cpp's choose_pix_fmt: an explicit format, else yuv420p/nv12 when the encoder has one).
+bool encodes_8bit_420(const Node& enc, const AVCodec* codec) {
+    std::string pf = enc.str("pixelFormat", "auto");
+    AVPixelFormat f = AV_PIX_FMT_NONE;
+    if (pf != "auto" && !pf.empty()) {
+        f = av_get_pix_fmt(pf.c_str());
+    } else if (codec) {
+        for (auto c : supported<AVPixelFormat>(codec, AV_CODEC_CONFIG_PIX_FORMAT))
+            if (c == AV_PIX_FMT_YUV420P || c == AV_PIX_FMT_NV12) { f = c; break; }
+    }
+    auto* d = av_pix_fmt_desc_get(f);
+    return d && !(d->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_ALPHA)) && d->log2_chroma_w == 1 && d->log2_chroma_h == 1 &&
+           d->comp[0].depth == 8;
+}
+
 std::string scene_host_hints(const Scene& s) {
     ResolvedGraph g = resolve_graph(s);
-    bool video = false, audio = false, deep = false, alpha = false;
+    bool video = false, audio = false, deep = false, alpha = false, all420 = true;
     std::string hdr = "none";
     json tracks = json::array();
     for (auto& c : g.chains) {
@@ -267,6 +283,7 @@ std::string scene_host_hints(const Scene& s) {
             else if (trc == "arib-std-b67") hdr = "hlg";
             if (c.input->str("alpha") == "keep") alpha = true;
             const AVCodec* codec = avcodec_find_encoder_by_name(c.encoder->str("encoder").c_str());
+            all420 &= encodes_8bit_420(*c.encoder, codec);
             std::string pf = c.encoder->str("pixelFormat", "auto");
             if (pf != "auto" && !pf.empty()) {
                 deep |= depth_of(av_get_pix_fmt(pf.c_str())) > 8;
@@ -285,7 +302,9 @@ std::string scene_host_hints(const Scene& s) {
         }
     }
     if (hdr != "none") deep = true;
-    json j = {{"video", {{"used", video}, {"hdr", hdr}, {"deepColor", deep}, {"alpha", alpha}}},
+    // chroma420: every video output is 8-bit 4:2:0, so the host may hand over 4:2:0 frames.
+    const bool chroma420 = video && all420 && !deep && !alpha;
+    json j = {{"video", {{"used", video}, {"hdr", hdr}, {"deepColor", deep}, {"alpha", alpha}, {"chroma420", chroma420}}},
               {"audio", {{"used", audio}, {"tracks", tracks}}},
               {"extension", scene_primary_extension(s)}};
     return j.dump();

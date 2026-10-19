@@ -85,7 +85,7 @@
 - **Before → after, `reflekt-cli`:**
   - static VUYA source: 243 → 400 fps (15.1 → 9.3 s);
   - transcode of R4: 15.5 → 10.3 s, VMAF 97.82 → 97.87.
-- **Not yet confirmed in Media Encoder.** Expected for the R1 repeat: about 16 s → 9–10 s, against Premiere's 9 s.
+- **Confirmed in Media Encoder:** see "Frame handoff from Premiere" below. R1 went 16–28 s → 13–14 s.
 - **Faster VUYA conversion (`core/src/vuya420.cpp`):**
   - SSE4.1 code replaces swscale for Premiere's VUYA 8-bit → yuv420p when no user filter or matrix/range change is involved.
   - It uses the same filter as swscale (bicubic a = −0.6, 8 taps), so luma is identical and chroma within ±1 level.
@@ -99,6 +99,25 @@
     | after | 407 | 444 | 7.7 ms |
 
   - Less than half the CPU per frame, which leaves more of the CPU to Premiere's rendering in Media Encoder.
+
+### Frame handoff from Premiere (rounds 3–5)
+Premiere pushes frames by calling the plug-in's callback **serially**: one thread, one call at a time. Whatever the callback spends is time Premiere isn't rendering. Every Reflekt export now logs a "push loop timing" line that splits it up.
+
+Same sequence and jobs as above, R1 = Reflekt h264_nvenc, P1 = Premiere H.264 hardware. Idle PC; cold run / warm repeat.
+
+| Round | Plug-in | R1 | P1 | Reflekt's export | Inside callback (video / audio) | Premiere between callbacks |
+|---|---|---|---|---|---|---|
+| 3 | VUYA + p4, no B-frames, SIMD VUYA | 18 / 17 s | 10 / 10 s | 17.3 / 17.0 s | not measured | – |
+| 4 | **planar 4:2:0 frames** | 14 / 14 s | 11 / 10 s | 13.6 / 13.7 s | 3.34 ms (1.48 / 1.86) | 0.31 ms |
+| 5 | **quarter-second audio fetches** | **13 / 14 s** | 11 / 10 s | **13.0 / 13.2 s** | 2.22 ms (1.83 / 0.38) | 0.98 ms |
+
+- **Planar 4:2:0 (round 4):** when the scene encodes 8-bit 4:2:0 (the core sets a `chroma420` hint), the plug-in asks Premiere for `YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709` and reads its three planes directly. No VUYA conversion, a third of the bytes. Falls back to VUYA, then BGRA, if Premiere refuses. 4:4:4 outputs still get VUYA, so no chroma is lost.
+- **Audio (round 5):** `GetAudio` costs about 1.7 ms per call in Premiere whatever the size. It's now called for up to a quarter second (12,000 samples) at a time: 240 calls instead of 3,600. If Premiere refuses a large call the plug-in drops to one frame per call, rewinds and skips to where it was.
+  - Audio pull fell from 1.86 to 0.38 ms per frame, but Premiere's own time between callbacks rose from 0.31 to 0.98 ms, so the export gained only 0.4–0.6 s.
+  - **The audio is sample-identical** to round 4's one-frame-per-call output (same MD5 of the decoded track), 2,880,000 samples, 60.000 s for both streams.
+- **What's left:** Reflekt is 1.2–1.4× Premiere's time. The CPU is at 90–100 % during R1 and NVENC at about 65 %, so the limit is now CPU-side, shared between Premiere's rendering and Reflekt's video push (about 1.5–1.8 ms per frame).
+- Logged blip sizes are 801 / 12,001 samples (Premiere's `GetMaxBlip` rounds up); the samples actually delivered total exactly 2,880,000.
+- Raw data: `Videos\reflekt-bench-4\`, `Videos\reflekt-bench-5\` (outputs and `load-samples.csv`).
 
 ### Colour bug found by the comparison
 - **Symptom:** the first run's VMAF scored every Premiere output about 10 dB PSNR below Reflekt's. Premiere's three encoders scored nearly identically, so the gap couldn't be compression.
@@ -160,11 +179,11 @@ Every case must give a readable reason, must not crash, and must not leave a par
 
 ### Regression
 - CTest 4/4 on the normal build: `reflekt-tests` 63, `studio-tests`, `transcode-tests` and `reflekt-clash-test`.
-- Plug-in harness: all checks pass, including the 3 new YUV cases.
+- Plug-in harness: all checks pass, including the YUV cases, planar 4:2:0 and its fallbacks, 4:4:4 → VUYA, and audio checksums identical across quarter-second calls, one-frame calls and a host that refuses big calls.
 - The installed `Reflekt.prm` and `reflekt_core.dll` are byte-identical to the tested build.
 
 ## Not verified yet
-- **H.264 NVENC fix in Media Encoder:** measured with `reflekt-cli` only (see "H.264 NVENC gap"); a real-host re-run is still due.
+- **Remaining H.264 NVENC gap in Media Encoder (13–14 s vs 10–11 s):** CPU-bound; the 1.5–1.8 ms video push per frame hasn't been profiled yet.
 - **10-bit SDR still uses 16-bit BGRA**, so it can still clip out-of-gamut values. Premiere could supply 10-bit YUV directly, but the core doesn't accept VUYA 32f yet.
 - **x264 16 % gap in the engine benchmark:** see above. In Premiere, Reflekt's x264 is already faster than Premiere's own software H.264.
 - **Engine benchmark re-run with the fixed VMAF step:** the earlier VMAF column was wrong (56 vs 97) because of the colour tags. Pixel equality was confirmed directly, but the table above still needs a clean re-run.

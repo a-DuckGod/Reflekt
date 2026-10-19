@@ -39,7 +39,7 @@ $f = run "push / x264 / stereo / chapters" "x264.json" "push.mkv" @('--frames', 
 $p = probe $f 'stream=codec_name,width,height,nb_read_frames,channel_layout:chapter=start_time:chapter_tags=title'
 expect ($p -match 'codec_name=h264\|width=640\|height=360.*nb_read_frames=60') "60 H.264 frames at 640x360 (incl. a repeated frame)"
 expect ($p -match 'codec_name=aac.*channel_layout=stereo') "AAC stereo"
-expect ($lastFormat -eq 'VUYA 8u') "8-bit SDR scene renders Premiere's own YUV (VUYA 709) frames (got $lastFormat)"
+expect ($lastFormat -eq 'YUV420 8u') "8-bit 4:2:0 scene renders Premiere's own planar 4:2:0 709 frames (got $lastFormat)"
 expect (($p | Select-String 'chapter\|').Count -eq 2 -and ($p -match 'title=Intro') -and ($p -match 'title=Second')) "2 chapters from markers (Intro, Second)"
 # Average colour of an 8x8 patch near the top, written to a file (PowerShell pipes mangle binary).
 & "$ff\ffmpeg.exe" -v error -y -i $f -vf "crop=8:8:300:20,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 "$out\top.rgb"
@@ -52,6 +52,31 @@ function patch_yuv($file) {
 }
 $yuv = patch_yuv $f
 expect ([math]::Abs($yuv[0] - 145) -le 2 -and [math]::Abs($yuv[1] - 54) -le 2 -and [math]::Abs($yuv[2] - 34) -le 2) "out-of-gamut colour kept exactly (Y/U/V $($yuv -join '/'), source 145/54/34)"
+
+# 1a) VUYA: forced, after the host refuses 4:2:0, and for a 4:4:4 output (4:2:0 frames would lose chroma)
+$env:REFLEKT_PR_VUYA = '1'
+$f = run "push / VUYA forced (REFLEKT_PR_VUYA=1)" "x264.json" "vuya.mkv" @('--frames', '30')
+Remove-Item Env:REFLEKT_PR_VUYA
+expect ($lastFormat -eq 'VUYA 8u') "REFLEKT_PR_VUYA=1 renders VUYA (got $lastFormat)"
+$yuv = patch_yuv $f
+expect ([math]::Abs($yuv[0] - 145) -le 2 -and [math]::Abs($yuv[1] - 54) -le 2 -and [math]::Abs($yuv[2] - 34) -le 2) "VUYA path keeps the out-of-gamut colour (Y/U/V $($yuv -join '/'))"
+$f = run "push / host refuses 4:2:0" "x264.json" "refuse-420.mkv" @('--frames', '30', '--refuse-420')
+expect ($lastFormat -eq 'VUYA 8u' -and ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=30')) "retried with VUYA, 30 frames (got $lastFormat)"
+$f = run "push / 4:4:4 output" "x264-444.json" "x264-444.mkv" @('--frames', '20')
+expect ($lastFormat -eq 'VUYA 8u') "4:4:4 output keeps full-chroma VUYA frames (got $lastFormat)"
+expect ((probe $f 'stream=pix_fmt,nb_read_frames') -match 'pix_fmt=yuv444p.*nb_read_frames=20') "H.264 4:4:4, 20 frames"
+
+# 1c) audio is fetched a quarter second per call; a host that refuses big calls (and moves its
+# position anyway) must still give the same audio, sample for sample.
+function audio_md5($file) { (& "$ff\ffmpeg.exe" -v error -i $file -map 0:a -f md5 - 2>&1) -join '' }
+$f = run "audio / quarter-second calls" "x264.json" "audio-big.mkv" @('--frames', '90')
+$ref = audio_md5 $f
+$env:REFLEKT_PR_SMALL_AUDIO = '1'
+$f = run "audio / one frame per call (REFLEKT_PR_SMALL_AUDIO=1)" "x264.json" "audio-small.mkv" @('--frames', '90')
+Remove-Item Env:REFLEKT_PR_SMALL_AUDIO
+expect ((audio_md5 $f) -eq $ref) "same audio as quarter-second calls ($ref)"
+$f = run "audio / host refuses big calls" "x264.json" "audio-refused.mkv" @('--frames', '90', '--max-audio', '2000')
+expect ((audio_md5 $f) -eq $ref) "same audio after falling back and resyncing"
 
 # 1b) fallbacks to 8-bit BGRA: forced, refused by the host, or another format delivered
 $env:REFLEKT_PR_RGB = '1'

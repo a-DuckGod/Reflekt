@@ -5,8 +5,10 @@
 //
 //   reflekt-prm-harness <Reflekt.prm> <scene.json> <output> [--frames N] [--pull] [--cancel-after N]
 //                       [--audio mono|stereo|5.1|none] [--video none] [--deep]
-//                       [--refuse-vuya] [--deliver-bgra]
-//   --refuse-vuya   the push loop fails when asked for VUYA (as an older host might)
+//                       [--refuse-vuya] [--refuse-420] [--deliver-bgra] [--size WxH] [--fps N] [--max-audio N]
+//   --refuse-420    the push loop fails when asked for planar 4:2:0
+//   --max-audio N   GetAudio fails for more than N samples per call, and its position still moves
+//   --refuse-vuya   the push loop fails when asked for VUYA or planar 4:2:0 (as an older host might)
 //   --deliver-bgra  the push loop hands over BGRA whatever was asked for
 #include <PrSDKAudioSuite.h>
 #include <PrSDKErrorSuite.h>
@@ -49,7 +51,8 @@ struct Opts {
     std::wstring prm, out;
     std::string scene_path;
     int frames = 60, cancel_after = -1;
-    bool pull = false, deep = false, video = true, refuse_vuya = false, deliver_bgra = false;
+    bool pull = false, deep = false, video = true, refuse_vuya = false, refuse_420 = false, deliver_bgra = false;
+    int max_audio = 0;  // --max-audio N: GetAudio fails above N samples (and still moves on)
     std::string audio = "stereo";
     int width = 640, height = 360;
     PrTime tpf = kTicks / 30;
@@ -206,7 +209,41 @@ struct FakePPix {
 constexpr int kPatchY = 145, kPatchU = 54, kPatchV = 34;
 bool in_patch(int x, int y) { return x >= 20 && x < 84 && y >= g.height / 2 + 20 && y < g.height / 2 + 84; }
 
+// Rec.709 video-range YUV of the test picture at (x, y); the patch keeps its raw values.
+void picture_yuv(int x, int y, int frame, int& Y, int& U, int& V) {
+    float r = y < g.height / 2 ? 1.f : 0.f, gg = 0.f, b = y < g.height / 2 ? 0.f : 1.f;
+    if (x == frame % g.width) gg = 1.f;
+    Y = (int)std::lround(16 + 219 * (0.2126f * r + 0.7152f * gg + 0.0722f * b));
+    U = (int)std::lround(128 + 224 * (-0.1146f * r - 0.3854f * gg + 0.5f * b));
+    V = (int)std::lround(128 + 224 * (0.5f * r - 0.4542f * gg - 0.0458f * b));
+    if (in_patch(x, y)) { Y = kPatchY; U = kPatchU; V = kPatchV; }
+}
+
+// Planar 4:2:0 (YV12 709): Y, then V, then U, top-down; GetYUV420PlanarBuffers hands out
+// each plane's address and row step. Chroma is taken from the top-left pixel of each 2x2.
+PPixHand make_planar420(int frame) {
+    auto* p = new FakePPix{{}, g.width, g.height, g.width + 32, PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709};
+    g_last_format = p->fmt;
+    const int cw = g.width / 2, ch = g.height / 2, crb = cw + 16;
+    p->data.assign((size_t)p->rowbytes * g.height + 2 * (size_t)crb * ch, 0);
+    auto* y_plane = reinterpret_cast<unsigned char*>(p->data.data());
+    auto* v_plane = y_plane + (size_t)p->rowbytes * g.height;
+    auto* u_plane = v_plane + (size_t)crb * ch;
+    for (int y = 0; y < g.height; ++y)
+        for (int x = 0; x < g.width; ++x) {
+            int Y, U, V;
+            picture_yuv(x, y, frame, Y, U, V);
+            y_plane[(size_t)y * p->rowbytes + x] = (unsigned char)Y;
+            if (!(x & 1) && !(y & 1)) {
+                u_plane[(size_t)(y / 2) * crb + x / 2] = (unsigned char)U;
+                v_plane[(size_t)(y / 2) * crb + x / 2] = (unsigned char)V;
+            }
+        }
+    return reinterpret_cast<PPixHand>(p);
+}
+
 PPixHand make_ppix(PrPixelFormat fmt, int frame) {
+    if (fmt == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709) return make_planar420(frame);
     auto* p = new FakePPix{{}, g.width, g.height, 0, fmt};
     int bpp = fmt == PrPixelFormat_BGRA_4444_32f ? 16 : fmt == PrPixelFormat_BGRA_4444_16u ? 8 : 4;
     const bool vuya = fmt == PrPixelFormat_VUYA_4444_8u_709;
@@ -221,10 +258,8 @@ PPixHand make_ppix(PrPixelFormat fmt, int frame) {
             if (x == frame % g.width) gg = 1.f;
             if (in_patch(x, y)) { r = 0.f; gg = 216.f / 255.f; b = 0.f; }  // the patch clipped to RGB
             if (vuya) {  // Rec.709, video range, bytes V U Y A
-                int Y = (int)std::lround(16 + 219 * (0.2126f * r + 0.7152f * gg + 0.0722f * b));
-                int U = (int)std::lround(128 + 224 * (-0.1146f * r - 0.3854f * gg + 0.5f * b));
-                int V = (int)std::lround(128 + 224 * (0.5f * r - 0.4542f * gg - 0.0458f * b));
-                if (in_patch(x, y)) { Y = kPatchY; U = kPatchU; V = kPatchV; }
+                int Y, U, V;
+                picture_yuv(x, y, frame, Y, U, V);
                 unsigned char* px = reinterpret_cast<unsigned char*>(row) + x * 4;
                 px[0] = (unsigned char)V; px[1] = (unsigned char)U; px[2] = (unsigned char)Y; px[3] = 255;
                 continue;
@@ -262,6 +297,8 @@ PrSDKExporterUtilitySuite make_util_suite() {
                                  void* data) -> prSuiteError {
         if (g.pull) return suiteError_NotImplemented;  // force the plug-in's pull fallback
         if (g.refuse_vuya && p->inFinalPixelFormat == PrPixelFormat_VUYA_4444_8u_709) return suiteError_RenderInvalidPixelFormat;
+        if ((g.refuse_420 || g.refuse_vuya) && p->inFinalPixelFormat == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709)
+            return suiteError_RenderInvalidPixelFormat;
         int frames = (int)((p->inEndTime - p->inStartTime) / g.tpf);
         for (int f = 0; f < frames; ++f) {
             if (f == g.cancel_after) g_cancel_requested = true;  // user pressed Cancel: renders now report Abort
@@ -313,6 +350,10 @@ PrSDKSequenceAudioSuite make_audio_suite() {
     s.ReleaseAudioRenderer = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
     s.GetAudio = [](csSDK_uint32, csSDK_uint32 count, float** buf, char) -> prSuiteError {
         if (g_cancel_requested) return exportReturn_Abort;
+        if (g.max_audio > 0 && (int)count > g.max_audio) {  // refused, but the position moves anyway (worst case)
+            g_audio_pos += count / 2;
+            return suiteError_Fail;
+        }
         for (int c = 0; c < g_channels; ++c)
             for (csSDK_uint32 i = 0; i < count; ++i) buf[c][i] = (float)(0.2 * sin(2 * 3.14159265 * 220.0 * (c + 1) * (double)(g_audio_pos + i) / 48000.0));
         g_audio_pos += count;
@@ -442,12 +483,16 @@ int main(int argc, char** argv) {
     for (int i = 4; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--frames") g.frames = atoi(argv[++i]);
+        else if (a == "--size") sscanf_s(argv[++i], "%dx%d", &g.width, &g.height);
+        else if (a == "--fps") g.tpf = kTicks / atoi(argv[++i]);
         else if (a == "--pull") g.pull = true;
         else if (a == "--deep") g.deep = true;
         else if (a == "--cancel-after") g.cancel_after = atoi(argv[++i]);
         else if (a == "--audio") g.audio = argv[++i];
         else if (a == "--video") g.video = std::string(argv[++i]) != "none";
         else if (a == "--refuse-vuya") g.refuse_vuya = true;
+        else if (a == "--refuse-420") g.refuse_420 = true;
+        else if (a == "--max-audio") g.max_audio = atoi(argv[++i]);
         else if (a == "--deliver-bgra") g.deliver_bgra = true;
     }
 
@@ -461,6 +506,19 @@ int main(int argc, char** argv) {
     static auto rs = make_render_suite();
     static auto px = make_ppix_suite();
     static PrSDKPPix2Suite px2{};
+    px2.GetYUV420PlanarBuffers = [](PPixHand h, PrPPixBufferAccess, char** y, csSDK_uint32* yrb, char** u, csSDK_uint32* urb, char** v,
+                                    csSDK_uint32* vrb) -> prSuiteError {
+        FakePPix* p = as_fake(h);
+        if (p->fmt != PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709) return suiteError_Fail;
+        const int crb = p->w / 2 + 16;
+        *y = p->data.data();
+        *yrb = (csSDK_uint32)p->rowbytes;
+        *v = *y + (size_t)p->rowbytes * p->h;
+        *vrb = (csSDK_uint32)crb;
+        *u = *v + (size_t)crb * (p->h / 2);
+        *urb = (csSDK_uint32)crb;
+        return malNoError;
+    };
     static auto mk = make_marker_suite();
     static auto tm = make_time_suite();
     static auto er = make_error_suite();
@@ -602,6 +660,7 @@ int main(int argc, char** argv) {
     const char* fmt = g_last_format == PrPixelFormat_BGRA_4444_32f ? "BGRA 32f"
                       : g_last_format == PrPixelFormat_BGRA_4444_16u ? "BGRA 16u"
                       : g_last_format == PrPixelFormat_VUYA_4444_8u_709 ? "VUYA 8u"
+                      : g_last_format == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709 ? "YUV420 8u"
                                                                          : "BGRA 8u";
     printf("render format: %s\n", g_frames_rendered ? fmt : "none");
     if (g.cancel_after >= 0) {
