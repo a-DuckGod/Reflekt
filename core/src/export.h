@@ -7,6 +7,7 @@
 #pragma once
 
 #include "context.h"
+#include "frames.h"
 #include "tokens.h"
 #include "util.h"
 
@@ -114,6 +115,12 @@ struct ChainRt {
     std::thread worker;
     std::atomic<int64_t> frames_out{0};
     std::string graph_desc;
+    // Video timing totals in ms, logged when the export finishes; each is written by one thread.
+    double push_wait_ms = 0;    // host thread: waiting for room in `queue`
+    double filter_ms = 0;       // filter thread: buffer source + sink (the colour conversion)
+    double filter_wait_ms = 0;  // filter thread: waiting for the encoder to take a frame
+    double encode_ms = 0;       // encoder thread: send_frame + receive_packet + mux hand-off
+    double worker_cpu_ms = 0, filter_cpu_ms = 0;  // CPU time of the encoder and filter threads, set as each ends
 };
 
 struct AudioIn {
@@ -139,6 +146,9 @@ struct rk_export {
     rk::TokenContext tokens;  // filename tokens, reused for post-processing
     AVPixelFormat native_fmt = AV_PIX_FMT_NONE;  // set for decoded-file input
     bool direct_vuya = false;  // host VUYA frames converted to yuv420p in the push call
+    rk::VideoFramePool frame_pool;  // buffers for the host's frames (copies and VUYA conversions)
+    double push_import_ms = 0;  // host thread: copying / converting the host's frames, total
+    int64_t frames_pushed = 0;
 
     std::vector<std::unique_ptr<rk::ChainRt>> chains;
     std::vector<std::unique_ptr<rk::MuxTarget>> targets;

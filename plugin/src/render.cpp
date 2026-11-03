@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -52,7 +54,19 @@ struct ExportJob {
     std::vector<std::vector<float>> abuf;
 
     std::string error;
-    bool aborted = false;
+    std::atomic<bool> aborted{false};
+
+    // Audio thread (push mode): Premiere's audio render is latency-bound (~32 ms per quarter
+    // second with the CPU idle; 7.7 s for an audio-only minute), so fetched inside the serial
+    // push loop it added ~2.3 s to a 1080p60 minute. On its own thread it overlaps the video.
+    // A failure there doesn't fail the export: the rest of the audio is fetched serially
+    // after the video, from a rewound position. REFLEKT_PR_SERIAL_AUDIO=1 turns it off.
+    std::thread audio_thread;
+    std::atomic<std::thread::id> audio_tid{};  // set by the audio thread itself, read by fail()
+    std::mutex error_mu;
+    std::string audio_error;  // fail() called on the audio thread lands here
+    bool want_audio_thread = false;
+    double audio_thread_ms = 0;
 
     // Where the time goes in the push loop, logged at the end of the export: time inside
     // our callback (video push, audio pull) vs time Premiere spends between callbacks.
@@ -64,7 +78,17 @@ struct ExportJob {
         std::atomic<int> inside{0};
         int max_inside = 0;
         std::vector<DWORD> threads;
+        double callback_cpu_ms = 0;  // CPU time of the calling thread inside the callbacks
         static double ms(clock::time_point a, clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+        static double filetime_ms(FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e4; }
+        static double thread_cpu_ms() {
+            FILETIME c, e, k, u;
+            return GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u) ? filetime_ms(k) + filetime_ms(u) : 0;
+        }
+        static double process_cpu_ms() {
+            FILETIME c, e, k, u;
+            return GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u) ? filetime_ms(k) + filetime_ms(u) : 0;
+        }
     } timing;
 
     explicit ExportJob(Instance& i, exDoExportRec2* r, bool lut) : in(i), rec(r), has_lut(lut), c(core()) {}
@@ -72,7 +96,9 @@ struct ExportJob {
     void log(rk_log_level l, const std::string& m) const { c.log(l, m); }
 
     bool fail(const std::string& m) {
-        if (error.empty()) error = m;
+        std::lock_guard lk(error_mu);
+        std::string& target = std::this_thread::get_id() == audio_tid.load() ? audio_error : error;
+        if (target.empty()) target = m;
         return false;
     }
 
@@ -126,15 +152,7 @@ struct ExportJob {
                 log(RK_LOG_WARN, "Premiere refused an audio blip of " + std::to_string(n) + " samples (error " + std::to_string(e) +
                                      "); using " + std::to_string(small_blip));
                 max_blip = small_blip;
-                // Premiere's read position after a failed call is unknown: rewind and skip to
-                // where we were, so audio cannot drift out of sync.
-                if (in.audio->ResetAudioToBeginning(audio_id) != malNoError) return fail("Premiere could not rewind the audio.");
-                for (int64_t skipped = 0; skipped < samples_sent;) {
-                    int k = (int)std::min<int64_t>(max_blip, samples_sent - skipped);
-                    if (in.audio->GetAudio(audio_id, (csSDK_uint32)k, ptrs.data(), kPrFalse) != malNoError)
-                        return fail("Premiere could not render audio while resyncing.");
-                    skipped += k;
-                }
+                if (!resync_audio()) return false;
                 continue;
             }
             if (e != malNoError) return fail("Premiere could not render audio (error " + std::to_string(e) + ").");
@@ -144,6 +162,50 @@ struct ExportJob {
             samples_sent += n;
         }
         return true;
+    }
+
+    // Premiere's read position after a failed call is unknown: rewind and skip to where we
+    // were, so audio cannot drift out of sync.
+    bool resync_audio() {
+        std::vector<float*> ptrs;
+        for (auto& ch : abuf) ptrs.push_back(ch.data());
+        if (in.audio->ResetAudioToBeginning(audio_id) != malNoError) return fail("Premiere could not rewind the audio.");
+        for (int64_t skipped = 0; skipped < samples_sent;) {
+            int k = (int)std::min<int64_t>(max_blip, samples_sent - skipped);
+            if (in.audio->GetAudio(audio_id, (csSDK_uint32)k, ptrs.data(), kPrFalse) != malNoError)
+                return fail("Premiere could not render audio while resyncing.");
+            skipped += k;
+        }
+        return true;
+    }
+
+    // Called on the first accepted frame, so a refused pixel format (retried from scratch)
+    // never has audio running alongside.
+    void start_audio_thread() {
+        if (!want_audio_thread || !audio_open || audio_thread.joinable() || samples_sent >= total_samples) return;
+        audio_thread = std::thread([this] {
+            audio_tid = std::this_thread::get_id();
+            const auto t0 = Timing::clock::now();
+            while (samples_sent < total_samples && !aborted && audio_error.empty())
+                if (!pull_audio_until(samples_sent + max_blip)) break;
+            audio_thread_ms = Timing::ms(t0, Timing::clock::now());
+        });
+    }
+
+    // After the video: wait for the audio thread (cancel first when the export failed or was
+    // cancelled, which releases a push waiting for queue room). If it failed, the main thread
+    // finishes the audio serially from a rewound position.
+    void join_audio_thread(bool stopping) {
+        if (!audio_thread.joinable()) return;
+        if (stopping) c.api.rk_export_cancel(ex);
+        audio_thread.join();
+        audio_thread = std::thread();
+        if (!audio_error.empty() && !stopping && !aborted) {
+            log(RK_LOG_WARN, "fetching audio alongside the video failed (" + audio_error + "); fetching the rest after the video");
+            audio_error.clear();
+            want_audio_thread = false;
+            resync_audio();
+        }
     }
 
     int64_t samples_for_frames(int64_t frames) const {
@@ -203,7 +265,9 @@ struct ExportJob {
             ++frames_sent;
         }
         auto t1 = Timing::clock::now();
-        bool ok = pull_audio_until(samples_for_frames(frames_sent));
+        if (want_audio_thread) start_audio_thread();
+        bool ok = audio_thread.joinable() || pull_audio_until(samples_for_frames(frames_sent));
+        if (ok && aborted) ok = false;  // Cancel seen by the audio thread
         timing.video_ms += Timing::ms(t0, t1);
         timing.audio_ms += Timing::ms(t1, Timing::clock::now());
         return ok;
@@ -219,7 +283,9 @@ struct ExportJob {
                  "(video push %.2f, audio pull %.2f, max %.1f), %.2f ms in Premiere between callbacks; %lld audio calls",
                  (long long)t.callbacks, t.threads.size(), t.max_inside, t.callback_ms / n, t.video_ms / n, t.audio_ms / n,
                  t.max_callback_ms, t.callbacks > 1 ? t.between_ms / (n - 1) : 0.0, (long long)audio_calls);
-        return buf;
+        std::string out = buf;
+        if (audio_thread_ms > 0) out += ", fetched on the audio thread in " + std::to_string(audio_thread_ms / 1000).substr(0, 5) + " s";
+        return out;
     }
 };
 
@@ -227,6 +293,7 @@ prSuiteError push_callback(csSDK_uint32 /*pass*/, csSDK_uint32 frame, csSDK_uint
     auto* job = static_cast<ExportJob*>(data);
     auto& t = job->timing;
     auto enter = ExportJob::Timing::clock::now();
+    const double cpu_enter = ExportJob::Timing::thread_cpu_ms();
     int now_inside = ++t.inside;
     t.max_inside = std::max(t.max_inside, now_inside);
     if (t.callbacks > 0) t.between_ms += ExportJob::Timing::ms(t.last_return, enter);
@@ -237,6 +304,7 @@ prSuiteError push_callback(csSDK_uint32 /*pass*/, csSDK_uint32 frame, csSDK_uint
     if (!job->push_ppix(pix, frame, (int)repeat)) result = job->aborted ? exportReturn_Abort : exportReturn_InternalError;
     else if (repeat > 1 && job->in.util) job->in.util->ReportIntermediateProgressForRepeatedVideoFrame(job->rec->exporterPluginID, repeat - 1);
 
+    t.callback_cpu_ms += ExportJob::Timing::thread_cpu_ms() - cpu_enter;
     t.last_return = ExportJob::Timing::clock::now();
     double inside_ms = ExportJob::Timing::ms(enter, t.last_return);
     t.callback_ms += inside_ms;
@@ -316,6 +384,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         return exportReturn_ErrLastErrorSet;
     }
     auto t0 = std::chrono::steady_clock::now();
+    const double process_cpu0 = ExportJob::Timing::process_cpu_ms();
     ExportJob job(in, rec, has_lut);
 
     // ---- scene ----
@@ -482,6 +551,9 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         if (GetEnvironmentVariableW(L"REFLEKT_PR_RENDER", env, 16) > 0) pull = wcscmp(env, L"pull") == 0;
         if (!pull && in.util) {
             mode = "push";
+            wchar_t serial_env[4];
+            job.want_audio_thread = !(GetEnvironmentVariableW(L"REFLEKT_PR_SERIAL_AUDIO", serial_env, 4) > 0 && serial_env[0] == L'1');
+            if (job.audio_open && job.want_audio_thread) mode = "push, audio on its own thread";
             ExportLoopRenderParams p{};
             p.inRenderParamsSize = sizeof p;
             p.inRenderParamsVersion = 1;
@@ -520,7 +592,9 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 }
             }
             if (e == exportReturn_Abort || e == suiteError_CompilerCompileAbort) job.aborted = true;
-            else if (e != malNoError && job.error.empty() && job.frames_sent == 0) {
+            job.join_audio_thread(job.aborted || !job.error.empty() || e != malNoError);
+            if (job.aborted) {
+            } else if (e != malNoError && job.error.empty() && job.frames_sent == 0) {
                 c.log(RK_LOG_WARN, "push render loop refused (" + std::to_string(e) + "); falling back to the pull renderer");
                 pull = true;
             } else if (e != malNoError && job.error.empty()) {
@@ -529,6 +603,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         }
         if (pull && !job.aborted && job.error.empty()) {
             mode = "pull (colour-managed)";
+            job.want_audio_thread = false;  // only the push loop is measured with it
             csSDK_uint32 renderer = 0;
             if (in.render->MakeVideoRenderer(exID, &renderer, job.ticks_per_frame) != malNoError) {
                 job.fail("Premiere could not create a video renderer.");
@@ -571,6 +646,8 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         }
     }
 
+    job.join_audio_thread(job.aborted || !job.error.empty());  // already joined after the push loop; a no-op then
+
     // ---- remaining audio (audio-only exports, or the tail after the last frame) ----
     if (!job.aborted && job.error.empty() && job.audio_open) {
         while (job.samples_sent < job.total_samples && job.error.empty()) {
@@ -609,6 +686,14 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                                " audio samples in " + std::to_string(secs) + " s (" + mode + ", " +
                                std::to_string(secs > 0 ? job.frames_sent / secs : 0) + " fps incl. Premiere rendering)");
         if (auto s = job.timing_summary(); !s.empty()) c.log(RK_LOG_INFO, s);
+        // Splits the host process's CPU between Premiere and Reflekt: the core logs its own
+        // threads' CPU ("CPU time in Reflekt's threads"), the rest is Premiere's rendering,
+        // its other threads and the drivers.
+        const double process_s = (ExportJob::Timing::process_cpu_ms() - process_cpu0) / 1000;
+        char buf[240];
+        snprintf(buf, sizeof buf, "CPU time during the export: %.1f s for the whole process (%.1f cores on average), %.1f s of it inside Reflekt's push callbacks",
+                 process_s, secs > 0 ? process_s / secs : 0.0, job.timing.callback_cpu_ms / 1000);
+        c.log(RK_LOG_INFO, buf);
     }
     c.api.rk_export_destroy(job.ex);
     c.api.rk_scene_destroy(scene);

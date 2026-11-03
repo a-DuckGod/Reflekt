@@ -10,6 +10,9 @@
 //   --max-audio N   GetAudio fails for more than N samples per call, and its position still moves
 //   --refuse-vuya   the push loop fails when asked for VUYA or planar 4:2:0 (as an older host might)
 //   --deliver-bgra  the push loop hands over BGRA whatever was asked for
+//   --fast          draw 8 frames once and hand out copies (the exporter becomes the limit)
+//   --audio-latency MS   every GetAudio call takes MS ms (Premiere's ~32 ms per quarter second)
+//   --audio-fail-at N    GetAudio fails once at sample N, and its position still moves
 #include <PrSDKAudioSuite.h>
 #include <PrSDKErrorSuite.h>
 #include <PrSDKExport.h>
@@ -38,6 +41,10 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -51,8 +58,10 @@ struct Opts {
     std::wstring prm, out;
     std::string scene_path;
     int frames = 60, cancel_after = -1;
-    bool pull = false, deep = false, video = true, refuse_vuya = false, refuse_420 = false, deliver_bgra = false;
+    bool pull = false, deep = false, video = true, refuse_vuya = false, refuse_420 = false, deliver_bgra = false, fast = false;
     int max_audio = 0;  // --max-audio N: GetAudio fails above N samples (and still moves on)
+    int audio_latency_ms = 0;
+    int64_t audio_fail_at = -1;
     std::string audio = "stereo";
     int width = 640, height = 360;
     PrTime tpf = kTicks / 30;
@@ -60,7 +69,7 @@ struct Opts {
 
 int g_frames_rendered = 0;
 PrPixelFormat g_last_format = PrPixelFormat_BGRA_4444_8u;
-bool g_cancel_requested = false;
+std::atomic<bool> g_cancel_requested{false};
 std::string g_last_error;
 
 std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
@@ -242,7 +251,21 @@ PPixHand make_planar420(int frame) {
     return reinterpret_cast<PPixHand>(p);
 }
 
+PPixHand make_ppix_slow(PrPixelFormat fmt, int frame);
+FakePPix* as_fake(PPixHand h);
+
+// --fast: draw 8 frames once and hand out copies, so the host renders about as fast as
+// Premiere does on a simple sequence (~1 ms) and the exporter's own pipeline is the limit.
 PPixHand make_ppix(PrPixelFormat fmt, int frame) {
+    if (!g.fast) return make_ppix_slow(fmt, frame);
+    static std::map<std::pair<PrPixelFormat, int>, std::unique_ptr<FakePPix>> cache;
+    auto& slot = cache[{fmt, frame % 8}];
+    if (!slot) slot.reset(as_fake(make_ppix_slow(fmt, frame % 8)));
+    g_last_format = fmt;
+    return reinterpret_cast<PPixHand>(new FakePPix(*slot));
+}
+
+PPixHand make_ppix_slow(PrPixelFormat fmt, int frame) {
     if (fmt == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709) return make_planar420(frame);
     auto* p = new FakePPix{{}, g.width, g.height, 0, fmt};
     int bpp = fmt == PrPixelFormat_BGRA_4444_32f ? 16 : fmt == PrPixelFormat_BGRA_4444_16u ? 8 : 4;
@@ -302,6 +325,8 @@ PrSDKExporterUtilitySuite make_util_suite() {
         int frames = (int)((p->inEndTime - p->inStartTime) / g.tpf);
         for (int f = 0; f < frames; ++f) {
             if (f == g.cancel_after) g_cancel_requested = true;  // user pressed Cancel: renders now report Abort
+            // Premiere's loop stops on its own too, a little later (audio may all be fetched by then).
+            if (g.cancel_after >= 0 && f >= g.cancel_after + 5) return exportReturn_Abort;
             // Exercise the repeat path: frame 10 is delivered once with repeat count 2.
             csSDK_uint32 repeat = (f == 10 && frames > 12) ? 2 : 1;
             PPixHand pix = make_ppix(g.deliver_bgra ? PrPixelFormat_BGRA_4444_8u : p->inFinalPixelFormat, f);
@@ -339,6 +364,8 @@ PrSDKSequenceRenderSuite make_render_suite() {
 // ---------------------------------------------------------------- audio
 int g_channels = 2;
 int64_t g_audio_pos = 0;
+std::mutex g_audio_mu;
+std::vector<DWORD> g_audio_threads;  // threads GetAudio was called on
 PrSDKSequenceAudioSuite make_audio_suite() {
     PrSDKSequenceAudioSuite s{};
     s.MakeAudioRenderer = [](csSDK_uint32, PrTime, csSDK_uint32 n, PrAudioChannelLabel*, PrAudioSampleType, float, csSDK_uint32* id) -> prSuiteError {
@@ -350,6 +377,17 @@ PrSDKSequenceAudioSuite make_audio_suite() {
     s.ReleaseAudioRenderer = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
     s.GetAudio = [](csSDK_uint32, csSDK_uint32 count, float** buf, char) -> prSuiteError {
         if (g_cancel_requested) return exportReturn_Abort;
+        {
+            std::lock_guard lk(g_audio_mu);
+            const DWORD tid = GetCurrentThreadId();
+            if (std::find(g_audio_threads.begin(), g_audio_threads.end(), tid) == g_audio_threads.end()) g_audio_threads.push_back(tid);
+        }
+        if (g.audio_latency_ms > 0) Sleep((DWORD)g.audio_latency_ms);
+        if (g.audio_fail_at >= 0 && g_audio_pos + (int64_t)count > g.audio_fail_at) {  // once
+            g.audio_fail_at = -1;
+            g_audio_pos += count / 2;
+            return suiteError_Fail;
+        }
         if (g.max_audio > 0 && (int)count > g.max_audio) {  // refused, but the position moves anyway (worst case)
             g_audio_pos += count / 2;
             return suiteError_Fail;
@@ -494,6 +532,9 @@ int main(int argc, char** argv) {
         else if (a == "--refuse-420") g.refuse_420 = true;
         else if (a == "--max-audio") g.max_audio = atoi(argv[++i]);
         else if (a == "--deliver-bgra") g.deliver_bgra = true;
+        else if (a == "--fast") g.fast = true;
+        else if (a == "--audio-latency") g.audio_latency_ms = atoi(argv[++i]);
+        else if (a == "--audio-fail-at") g.audio_fail_at = _atoi64(argv[++i]);
     }
 
     static auto ps = make_param_suite();
@@ -657,6 +698,7 @@ int main(int argc, char** argv) {
     ex.maximumRenderQuality = g.deep;
     prMALError r = entry(exSelExport2, &std, &ex, nullptr);
     printf("export returned %d, frames rendered by host %d, audio samples %lld\n", (int)r, g_frames_rendered, (long long)g_audio_pos);
+    printf("audio fetched on %zu thread(s)\n", g_audio_threads.size());
     const char* fmt = g_last_format == PrPixelFormat_BGRA_4444_32f ? "BGRA 32f"
                       : g_last_format == PrPixelFormat_BGRA_4444_16u ? "BGRA 16u"
                       : g_last_format == PrPixelFormat_VUYA_4444_8u_709 ? "VUYA 8u"

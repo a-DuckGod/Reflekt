@@ -300,6 +300,17 @@ int physical_cores() {
 // swscale's path was 304 fps at 17.2 ms.
 int vuya_threads() { return std::clamp(physical_cores() / 2, 1, 4); }
 
+using Clock = std::chrono::steady_clock;
+double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+
+// CPU time (user + kernel) the calling thread has used so far, in ms.
+double thread_cpu_ms() {
+    FILETIME c, e, k, u;
+    if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
+    auto ms = [](FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e4; };
+    return ms(k) + ms(u);
+}
+
 // ---------------------------------------------------------------- per-chain setup
 
 bool build_chain(rk_export* ex, ChainRt& c) {
@@ -621,13 +632,16 @@ bool drain_encoder(rk_export* ex, ChainRt& c) {
 }
 
 bool encode_frame(rk_export* ex, ChainRt& c, AVFrame* f) {
+    const auto t0 = Clock::now();
     int r = avcodec_send_frame(c.enc.get(), f);
     if (r < 0 && r != AVERROR_EOF) {
         ex->fail(std::string("Encoder ") + c.enc->codec->name + " rejected a frame: " + av_err(r));
         return false;
     }
     if (f) c.frames_out++;
-    return drain_encoder(ex, c);
+    const bool ok = drain_encoder(ex, c);
+    c.encode_ms += ms_since(t0);
+    return ok;
 }
 
 // Hands every frame the sink has ready to `emit` (the encoder, or the queue in front of it).
@@ -654,6 +668,7 @@ bool filter_loop(rk_export* ex, ChainRt& c, Emit&& emit) {
     FramePtr f;
     while (c.queue.pop(f)) {
         if (ex->cancelled || ex->failed) return false;
+        const auto t0 = Clock::now();
         if (c.fast_vuya && f->format == AV_PIX_FMT_VUYA) {  // not already converted in the push call
             FramePtr y = make_frame();
             y->format = AV_PIX_FMT_YUV420P;
@@ -673,15 +688,20 @@ bool filter_loop(rk_export* ex, ChainRt& c, Emit&& emit) {
             ex->fail("Feeding the filter graph failed: " + av_err(r));
             return false;
         }
-        if (!drain_sink(ex, c, emit)) return false;
+        const bool ok = drain_sink(ex, c, emit);
+        c.filter_ms += ms_since(t0);  // includes emit; encode_loop subtracts its waits
+        if (!ok) return false;
     }
     if (ex->cancelled || ex->failed) return false;
     Logger::set_current_phase(RK_PHASE_PRE_CLOSE);
+    const auto t0 = Clock::now();
     if (int r = av_buffersrc_add_frame_flags(c.src, nullptr, 0); r < 0) {
         ex->fail("Flushing the filter graph failed: " + av_err(r));
         return false;
     }
-    return drain_sink(ex, c, emit);
+    const bool ok = drain_sink(ex, c, emit);
+    c.filter_ms += ms_since(t0);  // frames held until EOF (tpad, reverse...) are emitted here
+    return ok;
 }
 
 void encode_loop(rk_export* ex, ChainRt* c) {
@@ -699,7 +719,15 @@ void encode_loop(rk_export* ex, ChainRt* c) {
     std::atomic<bool> filter_ok{false};
     std::thread filter([&] {
         Logger::set_current_phase(RK_PHASE_ENCODE);
-        filter_ok = filter_loop(ex, *c, [&](FramePtr f) { return filtered.push(std::move(f)); });
+        filter_ok = filter_loop(ex, *c, [&](FramePtr f) {
+            const auto t0 = Clock::now();
+            const bool pushed = filtered.push(std::move(f));
+            const double waited = ms_since(t0);
+            c->filter_wait_ms += waited;
+            c->filter_ms -= waited;
+            return pushed;
+        });
+        c->filter_cpu_ms = thread_cpu_ms();
         filtered.close();
     });
     FramePtr f;
@@ -724,6 +752,10 @@ void encode_loop(rk_export* ex, ChainRt* c) {
 // until the queue closes, flush, free. Begin's failure paths call fail(), which
 // closes the queue, so an opened encoder is freed here on every path.
 void worker_main(rk_export* ex, ChainRt* c, std::promise<bool> opened) {
+    struct CpuTime {  // destroyed last: counts freeing the encoder too
+        ChainRt* c;
+        ~CpuTime() { c->worker_cpu_ms = thread_cpu_ms(); }
+    } cpu_time{c};
     struct FreeEncoder {
         ChainRt* c;
         ~FreeEncoder() { c->enc.reset(); }
@@ -1111,6 +1143,8 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
     if (ex->cancelled) return RK_E_CANCELLED;
     if (ex->failed || !ex->started) return RK_E_INTERNAL;
     if (!ex->has_video || !fr) return RK_E_INVALID_ARG;
+    const auto t0 = Clock::now();
+    ex->frames_pushed++;
     if (ex->direct_vuya) {
         const rk_stream_info& v = ex->video;
         if (!fr->planes[0] || std::abs(fr->strides[0]) < 4 * v.width) {
@@ -1128,7 +1162,7 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         f->format = AV_PIX_FMT_YUV420P;
         f->width = v.width;
         f->height = v.height;
-        const bool ok = av_frame_get_buffer(f.get(), 0) >= 0;
+        const bool ok = ex->frame_pool.get_buffer(f.get());
         if (ok) vuya_to_yuv420p(host.get(), f.get(), vuya_threads());
         if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
         if (!ok) {
@@ -1137,11 +1171,13 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         }
         f->pts = fr->pts;
         f->sample_aspect_ratio = {v.par_num > 0 ? v.par_num : 1, v.par_den > 0 ? v.par_den : 1};
+        ex->push_import_ms += ms_since(t0);
         return export_push_frame(ex, std::move(f));
     }
     std::string err;
-    FramePtr f = import_video_frame(ex->video, *fr, err);
+    FramePtr f = import_video_frame(ex->video, *fr, err, &ex->frame_pool);
     if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
+    ex->push_import_ms += ms_since(t0);
     if (!f) {
         ex->fail("Bad video frame: " + err);
         return RK_E_INVALID_ARG;
@@ -1163,7 +1199,10 @@ rk_result export_push_frame(rk_export* ex, FramePtr f) {
         ref->colorspace = c->src_space;
         ref->color_primaries = c->src_prim;
         ref->color_trc = c->src_trc;
-        if (!c->queue.push(std::move(ref))) return ex->cancelled ? RK_E_CANCELLED : RK_E_INTERNAL;
+        const auto t0 = Clock::now();
+        const bool pushed = c->queue.push(std::move(ref));
+        c->push_wait_ms += ms_since(t0);
+        if (!pushed) return ex->cancelled ? RK_E_CANCELLED : RK_E_INTERNAL;
     }
     return RK_OK;
 }
@@ -1212,6 +1251,21 @@ rk_result export_finish(rk_export* ex) {
     {
         PhaseScope ps(RK_PHASE_CLOSE);
         ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, ex->final_fps);
+        for (auto& c : ex->chains) {
+            if (!c->video || c->frames_out == 0) continue;
+            const double n = (double)c->frames_out, pushed = ex->frames_pushed > 0 ? (double)ex->frames_pushed : n;
+            ex->ctx->log.log(RK_LOG_INFO,
+                             "video timing per frame ({}): host push {:.2f} ms copy + {:.2f} ms waiting for queue room; "
+                             "filter {:.2f} ms + {:.2f} ms waiting for the encoder; encoder {:.2f} ms",
+                             c->chain->encoder->id, ex->push_import_ms / pushed, c->push_wait_ms / pushed, c->filter_ms / n,
+                             c->filter_wait_ms / n, c->encode_ms / n);
+        }
+        std::string cpu;
+        for (auto& c : ex->chains) {
+            cpu += std::format("{}{} {:.1f} s", cpu.empty() ? "" : "; ", c->chain->encoder->id, c->worker_cpu_ms / 1000);
+            if (c->video) cpu += std::format(" + filter {:.1f} s", c->filter_cpu_ms / 1000);
+        }
+        ex->ctx->log.log(RK_LOG_INFO, "CPU time in Reflekt's threads (encoder + filter thread per chain; the host's own thread not included): {}", cpu);
         run_postprocessing(ex, frames);
     }
     return RK_OK;

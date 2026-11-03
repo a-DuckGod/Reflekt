@@ -30,6 +30,7 @@ function run($name, $scene, $file, [string[]]$extra) {
     $code = $LASTEXITCODE
     $log | Where-Object { $_ -match 'FAIL|summary:|colour space:|export returned|extension:|render format:' } | ForEach-Object { Write-Host "  | $_" }
     expect ($code -eq 0) "harness selectors all passed"
+    $script:lastLog = $log -join "`n"
     $script:lastFormat = ($log | Where-Object { $_ -match '^render format: (.*)$' } | ForEach-Object { $Matches[1] }) -join ''
     return "$out\$file"
 }
@@ -77,6 +78,26 @@ Remove-Item Env:REFLEKT_PR_SMALL_AUDIO
 expect ((audio_md5 $f) -eq $ref) "same audio as quarter-second calls ($ref)"
 $f = run "audio / host refuses big calls" "x264.json" "audio-refused.mkv" @('--frames', '90', '--max-audio', '2000')
 expect ((audio_md5 $f) -eq $ref) "same audio after falling back and resyncing"
+
+# 1d) push mode fetches audio on its own thread (Premiere's audio render is slow per call);
+# REFLEKT_PR_SERIAL_AUDIO=1 fetches it inside the push loop. A failure on the audio thread
+# finishes the audio after the video, rewound and resynced; Cancel still works.
+function newest_log { Get-Content (Get-ChildItem "$out\store\logs" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Raw }
+$f = run "audio / own thread, slow host audio" "x264.json" "audio-thread.mkv" @('--frames', '90', '--audio-latency', '20')
+expect ((audio_md5 $f) -eq $ref -and ($lastLog -match 'audio fetched on 1 thread') -and ((newest_log) -match 'audio on its own thread')) "same audio, fetched on the audio thread"
+$env:REFLEKT_PR_SERIAL_AUDIO = '1'
+$f = run "audio / serial (REFLEKT_PR_SERIAL_AUDIO=1)" "x264.json" "audio-serial.mkv" @('--frames', '90', '--audio-latency', '20')
+Remove-Item Env:REFLEKT_PR_SERIAL_AUDIO
+expect ((audio_md5 $f) -eq $ref -and -not ((newest_log) -match 'audio on its own thread')) "same audio, fetched in the push loop"
+# With one frame per call a failure can't be a refused big call, so the thread gives up.
+$env:REFLEKT_PR_SMALL_AUDIO = '1'
+$f = run "audio / fails once on the audio thread" "x264.json" "audio-thread-fail.mkv" @('--frames', '90', '--audio-fail-at', '30000')
+Remove-Item Env:REFLEKT_PR_SMALL_AUDIO
+expect ((audio_md5 $f) -eq $ref -and ((newest_log) -match 'fetching audio alongside the video failed')) "same audio after finishing it serially"
+$f = run "audio / big call refused on the audio thread" "x264.json" "audio-thread-refused.mkv" @('--frames', '90', '--audio-fail-at', '30000')
+expect ((audio_md5 $f) -eq $ref -and ((newest_log) -match 'refused an audio blip')) "same audio after dropping to small calls on the thread"
+$f = run "audio / cancel while the audio thread waits" "x264.json" "audio-cancel.mkv" @('--frames', '300', '--cancel-after', '40', '--audio-latency', '30')
+expect (-not (Test-Path $f)) "cancelled, partial file deleted"
 
 # 1b) fallbacks to 8-bit BGRA: forced, refused by the host, or another format delivered
 $env:REFLEKT_PR_RGB = '1'

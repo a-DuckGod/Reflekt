@@ -15,9 +15,28 @@ AVPixelFormat host_av_format(rk_pixel_format f);
 bool host_format_has_alpha(rk_pixel_format f);
 int host_format_depth(rk_pixel_format f);
 
-// Copies one host frame into a newly allocated AVFrame (handles bottom-up
-// strides and Premiere's 16-bit 0..32768 scale). Returns nullptr + err on failure.
-FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err);
+// Recycles the buffers of same-sized video frames. A fresh 1080p buffer per frame cost
+// ~0.4 ms of page faults and zeroing on Windows before any pixel was copied, on the
+// host's thread. get_buffer() must be called from one thread at a time; its frames may be
+// released on any thread and may outlive the pool (it is freed with the last one).
+class VideoFramePool {
+public:
+    VideoFramePool() = default;
+    VideoFramePool(const VideoFramePool&) = delete;
+    VideoFramePool& operator=(const VideoFramePool&) = delete;
+    ~VideoFramePool();
+    // Gives f (format, width and height set) a buffer; false when out of memory.
+    bool get_buffer(AVFrame* f);
+
+private:
+    AVBufferPool* pool_ = nullptr;
+    int format_ = -1, width_ = 0, height_ = 0;
+};
+
+// Copies one host frame into a new AVFrame (handles bottom-up strides and Premiere's
+// 16-bit 0..32768 scale), from `pool` when given. Returns nullptr + err on failure.
+FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err,
+                            VideoFramePool* pool = nullptr);
 
 // Copies planar float samples into a new fltp AVFrame.
 FramePtr import_audio_frame(const AVChannelLayout& layout, int sample_rate, const float* const* planes,

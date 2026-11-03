@@ -109,13 +109,21 @@ Same sequence and jobs as above, R1 = Reflekt h264_nvenc, P1 = Premiere H.264 ha
 |---|---|---|---|---|---|---|
 | 3 | VUYA + p4, no B-frames, SIMD VUYA | 18 / 17 s | 10 / 10 s | 17.3 / 17.0 s | not measured | – |
 | 4 | **planar 4:2:0 frames** | 14 / 14 s | 11 / 10 s | 13.6 / 13.7 s | 3.34 ms (1.48 / 1.86) | 0.31 ms |
-| 5 | **quarter-second audio fetches** | **13 / 14 s** | 11 / 10 s | **13.0 / 13.2 s** | 2.22 ms (1.83 / 0.38) | 0.98 ms |
+| 5 | **quarter-second audio fetches** | 13 / 14 s | 11 / 10 s | 13.0 / 13.2 s | 2.22 ms (1.83 / 0.38) | 0.98 ms |
+| 6 | **reused frame buffers** | **13 / 13 s** | 11 / 10 s | **12.5 / 12.3 s** | 1.96 ms (0.93 / 1.02) | 1.10 ms |
+| 7 | same build, audio off | 11 / 11 / 11 s | 10 s | **10.6 / 10.5 / 10.4 s** | 1.1 ms (1.1 / –) | 1.7 ms |
+| 8 | **audio on its own thread** | 13 / 12 / 12 s | 11 / 9 s | **12.3 / 12.0 / 11.8 s** | 1.0 ms (1.0 / 0.00) | 1.8 ms |
 
 - **Planar 4:2:0 (round 4):** when the scene encodes 8-bit 4:2:0 (the core sets a `chroma420` hint), the plug-in asks Premiere for `YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709` and reads its three planes directly. No VUYA conversion, a third of the bytes. Falls back to VUYA, then BGRA, if Premiere refuses. 4:4:4 outputs still get VUYA, so no chroma is lost.
 - **Audio (round 5):** `GetAudio` costs about 1.7 ms per call in Premiere whatever the size. It's now called for up to a quarter second (12,000 samples) at a time: 240 calls instead of 3,600. If Premiere refuses a large call the plug-in drops to one frame per call, rewinds and skips to where it was.
   - Audio pull fell from 1.86 to 0.38 ms per frame, but Premiere's own time between callbacks rose from 0.31 to 0.98 ms, so the export gained only 0.4–0.6 s.
   - **The audio is sample-identical** to round 4's one-frame-per-call output (same MD5 of the decoded track), 2,880,000 samples, 60.000 s for both streams.
 - **What's left:** Reflekt is 1.2–1.4× Premiere's time. The CPU is at 90–100 % during R1 and NVENC at about 65 %, so the limit is now CPU-side, shared between Premiere's rendering and Reflekt's video push (about 1.5–1.8 ms per frame).
+- **Reused frame buffers (round 6):** each handed-over frame used to get a fresh 3 MB buffer; Windows mapped and zeroed it every time. A buffer pool halves the copy (harness 0.73 → 0.34 ms; Media Encoder 1.5–1.8 → about 1.0 ms per frame, where Premiere's freshly rendered frame isn't in cache).
+- **New log lines** split each frame's time inside the core (copy, queue wait, filter, encoder) and, from the next install, the CPU time between Premiere and Reflekt's own threads. In round 6 the encoder was busy only about half the time.
+- **Audio is the rest of the gap (round 7):** without audio Reflekt takes 10.4–10.6 s, against Premiere's 10 s with audio. An audio-only export takes 7.7 s with the CPU idle: Premiere's audio render waits about 32 ms per quarter-second call, and those waits sit inside the serial push loop.
+- **Audio on its own thread (round 8):** the push callback now only copies the frame (1.0 ms, slowest call 4–8 ms instead of ~50). The audio is bit-identical to round 6, and Cancel removes the partial file and leaves Media Encoder responsive. The export gained only ~0.5 s, because the audio side is now limited by **FFmpeg's AAC encoder**: its thread used 10–11 CPU-seconds in a 12-second export (native AAC at 320 kb/s, twoloop coder; its `fast` coder costs about half). Switching the presets' coder is a quality decision, not made yet.
+- **After a cancel, the next export's first 0.25 s of audio differs slightly** (difference about −35 dB below the signal; identical after that, and identical for cancels at different points). Probably state Premiere keeps across a cancel; not yet ruled out with `REFLEKT_PR_SERIAL_AUDIO=1`.
 - Logged blip sizes are 801 / 12,001 samples (Premiere's `GetMaxBlip` rounds up); the samples actually delivered total exactly 2,880,000.
 - Raw data: `Videos\reflekt-bench-4\`, `Videos\reflekt-bench-5\` (outputs and `load-samples.csv`).
 
@@ -134,19 +142,18 @@ Same sequence and jobs as above, R1 = Reflekt h264_nvenc, P1 = Premiere H.264 ha
 - **Run 1's VMAF numbers are invalid** and are kept only as `build/bench/ame-vmaf-run1-invalid.md`. Its reference had gone through Reflekt's RGB conversion.
 
 ### Engine overhead vs the ffmpeg command line
-Same source, same encoder settings, same FFmpeg 8.1 build; 1800 frames.
+Same source (30 s 1080p60 ProRes 422 HQ with grain), same encoder settings, same FFmpeg 8.1 build. Re-run on an idle PC (Oct 28), 2 runs each:
 
-| Encoder | Reflekt fps | ffmpeg CLI fps | Reflekt ÷ ffmpeg | Size (both) | Pixels |
+| Encoder | Reflekt fps | ffmpeg CLI fps | Reflekt ÷ ffmpeg | Size (both) | VMAF (both) |
 |---|---|---|---|---|---|
-| h264_nvenc | 150.9 | 146.4 | 1.03 | 72.8 MB | identical (PSNR ∞) |
-| hevc_nvenc | 138.9 | 145.5 | 0.95 | 74.5 MB | identical (PSNR ∞) |
-| libx264 medium | 17.1 | 20.3 | **0.84** | 72.7 MB | sizes within 0.01 % |
+| h264_nvenc | 250.4 | 256.3 | 0.98 | 72.4 MB | 98.03 |
+| hevc_nvenc | 259.1 | 267.3 | 0.97 | 73.7 MB | 97.84 |
+| libx264 medium | 35.4 | 35.1 | **1.01** | 72.7 MB | 97.16 |
 
-- **NVENC:** Reflekt is within ±5 % of ffmpeg, which is run-to-run noise.
-- **x264 is 16 % slower and not explained yet.**
-  - Suspect: Reflekt's `scale` filter asks swscale for its own slice threads, which compete with x264's threads.
-  - An interleaved A/B with ffmpeg and Reflekt's exact filter chain was inconclusive: it ran at the same time as the Media Encoder benchmark queue (my own mistake), so the same variant ranged from 7 to 14 fps.
-  - Re-run on an idle machine before changing anything.
+- Reflekt is within 3 % of ffmpeg for every encoder, with identical sizes and scores.
+- **The earlier "x264 16 % slower" was measurement noise:** that run overlapped the Media Encoder benchmark queue. Nothing needed fixing.
+- The VMAF column now uses the fixed tagging (both inputs labelled BT.709); the earlier 56-vs-97 mismatch is gone.
+- Raw data: `build/bench/engine.md`, `build/bench/engine-run.log`.
 
 ### Leaks and memory errors
 - **Soak, 900 iterations** (about 2,700 exports and transcodes):
@@ -183,8 +190,6 @@ Every case must give a readable reason, must not crash, and must not leave a par
 - The installed `Reflekt.prm` and `reflekt_core.dll` are byte-identical to the tested build.
 
 ## Not verified yet
-- **Remaining H.264 NVENC gap in Media Encoder (13–14 s vs 10–11 s):** CPU-bound; the 1.5–1.8 ms video push per frame hasn't been profiled yet.
+- **Remaining H.264 NVENC gap in Media Encoder (12.3–12.8 s vs 10–11 s): audio.** With audio off Reflekt takes 10.4 s (round 7). Premiere's audio render is latency-bound (~32 ms per quarter-second call, CPU idle) and runs serially inside the push loop. Audio is now fetched on its own thread (round 8, works in Media Encoder); the remaining audio cost is FFmpeg's AAC encoder.
 - **10-bit SDR still uses 16-bit BGRA**, so it can still clip out-of-gamut values. Premiere could supply 10-bit YUV directly, but the core doesn't accept VUYA 32f yet.
-- **x264 16 % gap in the engine benchmark:** see above. In Premiere, Reflekt's x264 is already faster than Premiere's own software H.264.
-- **Engine benchmark re-run with the fixed VMAF step:** the earlier VMAF column was wrong (56 vs 97) because of the colour tags. Pixel equality was confirmed directly, but the table above still needs a clean re-run.
 - **Leak checks inside Premiere itself** (a long session with many exports). The soak runs the same core in a test process, not in Premiere's.
