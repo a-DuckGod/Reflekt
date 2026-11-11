@@ -1,5 +1,7 @@
 #include "frames.h"
 
+#include <smmintrin.h>  // SSE4.1
+
 #include <algorithm>
 #include <cstring>
 
@@ -11,6 +13,46 @@ extern "C" {
 
 namespace rk {
 
+namespace {
+
+// One row of packed float V,U,Y,A -> 16-bit limited-range Y, U, V and full-range A.
+// SSE4.1, 4 pixels per step: the scalar loop took ~14 ms per 1080p frame on the
+// host's push thread.
+void vuya32f_row(const float* s, uint16_t* y, uint16_t* u, uint16_t* v, uint16_t* a, int w) {
+    auto q = [](float x) { return (uint16_t)std::clamp(x + 0.5f, 0.0f, 65535.0f); };
+    const __m128 c_scale = _mm_set1_ps(224.0f * 256.0f), c_off = _mm_set1_ps(128.0f * 256.0f + 0.5f);
+    const __m128 y_scale = _mm_set1_ps(219.0f * 256.0f), y_off = _mm_set1_ps(16.0f * 256.0f + 0.5f);
+    const __m128 a_scale = _mm_set1_ps(65535.0f), half = _mm_set1_ps(0.5f);
+    const __m128 lo = _mm_setzero_ps(), hi = _mm_set1_ps(65535.0f);
+    // Same rounding as q(): add 0.5, clamp, truncate.
+    auto to_u16 = [&](__m128 x) { return _mm_cvttps_epi32(_mm_min_ps(_mm_max_ps(x, lo), hi)); };
+    int x = 0;
+    for (; x + 8 <= w; x += 8) {
+        __m128i out[4][2];
+        for (int k = 0; k < 2; ++k) {
+            __m128 p0 = _mm_loadu_ps(s + 4 * (x + 4 * k)), p1 = _mm_loadu_ps(s + 4 * (x + 4 * k) + 4);
+            __m128 p2 = _mm_loadu_ps(s + 4 * (x + 4 * k) + 8), p3 = _mm_loadu_ps(s + 4 * (x + 4 * k) + 12);
+            _MM_TRANSPOSE4_PS(p0, p1, p2, p3);  // p0 = V, p1 = U, p2 = Y, p3 = A of 4 pixels
+            out[0][k] = to_u16(_mm_add_ps(_mm_mul_ps(p2, y_scale), y_off));
+            out[1][k] = to_u16(_mm_add_ps(_mm_mul_ps(p1, c_scale), c_off));
+            out[2][k] = to_u16(_mm_add_ps(_mm_mul_ps(p0, c_scale), c_off));
+            out[3][k] = to_u16(_mm_add_ps(_mm_mul_ps(p3, a_scale), half));
+        }
+        _mm_storeu_si128((__m128i*)(y + x), _mm_packus_epi32(out[0][0], out[0][1]));
+        _mm_storeu_si128((__m128i*)(u + x), _mm_packus_epi32(out[1][0], out[1][1]));
+        _mm_storeu_si128((__m128i*)(v + x), _mm_packus_epi32(out[2][0], out[2][1]));
+        _mm_storeu_si128((__m128i*)(a + x), _mm_packus_epi32(out[3][0], out[3][1]));
+    }
+    for (; x < w; ++x) {
+        v[x] = q((128.0f + 224.0f * s[4 * x + 0]) * 256.0f);
+        u[x] = q((128.0f + 224.0f * s[4 * x + 1]) * 256.0f);
+        y[x] = q((16.0f + 219.0f * s[4 * x + 2]) * 256.0f);
+        a[x] = q(s[4 * x + 3] * 65535.0f);
+    }
+}
+
+}  // namespace
+
 AVPixelFormat host_av_format(rk_pixel_format f) {
     switch (f) {
         case RK_PIX_BGRA8: return AV_PIX_FMT_BGRA;
@@ -20,13 +62,13 @@ AVPixelFormat host_av_format(rk_pixel_format f) {
         case RK_PIX_YUV420P8: return AV_PIX_FMT_YUV420P;
         case RK_PIX_YUV420P10: return AV_PIX_FMT_YUV420P10LE;
         case RK_PIX_P010: return AV_PIX_FMT_P010LE;
-        case RK_PIX_VUYA32F: break;
+        case RK_PIX_VUYA32F: return AV_PIX_FMT_YUVA444P16LE;
     }
     return AV_PIX_FMT_NONE;
 }
 
 bool host_format_has_alpha(rk_pixel_format f) {
-    return f == RK_PIX_BGRA8 || f == RK_PIX_BGRA16 || f == RK_PIX_BGRA32F || f == RK_PIX_VUYA8;
+    return f == RK_PIX_BGRA8 || f == RK_PIX_BGRA16 || f == RK_PIX_BGRA32F || f == RK_PIX_VUYA8 || f == RK_PIX_VUYA32F;
 }
 
 int host_format_depth(rk_pixel_format f) {
@@ -131,9 +173,20 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
             }
             break;
         }
-        case RK_PIX_VUYA32F:
-            err = "VUYA 32f input is not supported yet";
-            return nullptr;
+        case RK_PIX_VUYA32F:  // packed float V,U,Y,A (Y 0..1, U/V -0.5..0.5) -> 16-bit limited-range planes
+            // Values outside 0..1 (super-whites, out-of-gamut colour) keep as much as 16-bit
+            // limited range holds (Y up to ~1.09) instead of clipping at white.
+            // One thread: in Premiere the read runs at ~3.5 GB/s however many threads share it
+            // (round 10: 3 threads, same 9 ms per 1080p frame, 25% more CPU).
+            for (int y = 0; y < h; ++y) {
+                auto* s = reinterpret_cast<const float*>(row(0, y));
+                auto* yy = reinterpret_cast<uint16_t*>(f->data[0] + (ptrdiff_t)y * f->linesize[0]);
+                auto* u = reinterpret_cast<uint16_t*>(f->data[1] + (ptrdiff_t)y * f->linesize[1]);
+                auto* v = reinterpret_cast<uint16_t*>(f->data[2] + (ptrdiff_t)y * f->linesize[2]);
+                auto* a = reinterpret_cast<uint16_t*>(f->data[3] + (ptrdiff_t)y * f->linesize[3]);
+                vuya32f_row(s, yy, u, v, a, w);
+            }
+            break;
     }
     f->pts = in.pts;
     f->sample_aspect_ratio = {info.par_num > 0 ? info.par_num : 1, info.par_den > 0 ? info.par_den : 1};

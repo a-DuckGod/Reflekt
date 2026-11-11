@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -102,3 +103,39 @@ TEST_CASE("frame pool follows a size change; its frames outlive it") {
     CHECK(kept->data[0][0] == 1);
     kept.reset();
 }
+
+TEST_CASE("VUYA float host frames: limited-range 16-bit planes, values past white survive") {
+    REQUIRE(th::ctx());
+    // V, U, Y, A: black, white, a super-white, and an out-of-range value that must clamp.
+    const float px[4][4] = {{0, 0, 0, 1}, {0, 0, 1, 1}, {0.1f, -0.2f, 1.05f, 0.5f}, {0.6f, -0.7f, -0.2f, 2}};
+    const int want[4][4] = {  // Y, U, V, A
+        {16 * 256, 128 * 256, 128 * 256, 65535},
+        {235 * 256, 128 * 256, 128 * 256, 65535},
+        {(int)((16 + 219 * 1.05f) * 256 + 0.5f), (int)((128 - 224 * 0.2f) * 256 + 0.5f), (int)((128 + 224 * 0.1f) * 256 + 0.5f), 32768},
+        {0, 0, 65535, 65535}};
+    // 19 pixels: two 8-pixel SIMD steps and a scalar tail must agree.
+    const int w = 19;
+    std::vector<float> row(4 * w);
+    for (int x = 0; x < w; ++x) memcpy(&row[4 * x], px[x % 4], sizeof px[0]);
+    rk_stream_info info{};
+    info.width = w;
+    info.height = 1;
+    info.pixel_format = RK_PIX_VUYA32F;
+    rk_video_frame f{};
+    f.struct_size = sizeof f;
+    f.planes[0] = reinterpret_cast<const uint8_t*>(row.data());
+    f.strides[0] = (int32_t)(row.size() * sizeof(float));
+    std::string err;
+    VideoFramePool pool;
+    FramePtr out = import_video_frame(info, f, err, &pool);
+    REQUIRE_MESSAGE(out, err);
+    CHECK(out->format == AV_PIX_FMT_YUVA444P16LE);
+    for (int x = 0; x < w; ++x)
+        for (int p = 0; p < 4; ++p) {
+            CAPTURE(x);
+            CAPTURE(p);
+            const int got = reinterpret_cast<const uint16_t*>(out->data[p])[x];
+            CHECK(std::abs(got - want[x % 4][p]) <= 1);
+        }
+}
+

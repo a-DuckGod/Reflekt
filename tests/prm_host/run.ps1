@@ -116,14 +116,26 @@ $f = run "pull / x264 / max render quality" "x264.json" "pull.mkv" @('--frames',
 $p = probe $f 'stream=codec_name,nb_read_frames'
 expect ($p -match 'codec_name=h264.*nb_read_frames=30') "30 frames through the pull renderer"
 
-# 2b) 10-bit SDR scene -> 16-bit frames (not float)
+# 2b) 10-bit SDR scene -> P010 frames (Premiere's own YUV, nothing clipped to RGB); float VUYA as the fallback
 $f = run "push / x265 10-bit SDR" "sdr10.json" "sdr10.mkv" @('--frames', '20')
-expect ($lastFormat -eq 'BGRA 16u') "10-bit SDR renders 16-bit frames (got $lastFormat)"
+expect ($lastFormat -eq 'P010 10u') "10-bit SDR renders P010 frames (got $lastFormat)"
 $p = probe $f 'stream=codec_name,pix_fmt,nb_read_frames,color_transfer'
 expect ($p -match 'codec_name=hevc.*pix_fmt=yuv420p10le.*color_transfer=bt709.*nb_read_frames=20') "HEVC 10-bit BT.709, 20 frames"
 & "$ff\ffmpeg.exe" -v error -y -i $f -vf "crop=8:8:300:20,scale=1:1" -frames:v 1 -f rawvideo -pix_fmt rgb24 "$out\top16.rgb"
 $rgb = [IO.File]::ReadAllBytes("$out\top16.rgb")
-expect ($rgb[0] -gt 200 -and $rgb[2] -lt 40) "16-bit frames: right way up and right colour ($($rgb -join ','))"
+expect ($rgb[0] -gt 200 -and $rgb[2] -lt 40) "P010 frames: right way up and right colour ($($rgb -join ','))"
+$yuv = patch_yuv $f
+expect ([math]::Abs($yuv[0] - 145) -le 2 -and [math]::Abs($yuv[1] - 54) -le 2 -and [math]::Abs($yuv[2] - 34) -le 2) "10-bit keeps the out-of-gamut colour (Y/U/V $($yuv -join '/'))"
+$f = run "push / 10-bit SDR, host refuses P010" "sdr10.json" "sdr10-refuse420.mkv" @('--frames', '20', '--refuse-420')
+expect ($lastFormat -eq 'VUYA 32f' -and ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=20')) "retried with float VUYA, 20 frames (got $lastFormat)"
+$yuv = patch_yuv $f
+expect ([math]::Abs($yuv[0] - 145) -le 2 -and [math]::Abs($yuv[1] - 54) -le 2 -and [math]::Abs($yuv[2] - 34) -le 2) "float VUYA keeps the out-of-gamut colour (Y/U/V $($yuv -join '/'))"
+$f = run "push / 10-bit SDR, host refuses VUYA" "sdr10.json" "sdr10-refuse.mkv" @('--frames', '20', '--refuse-vuya')
+expect ($lastFormat -eq 'BGRA 16u' -and ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=20')) "retried with 16-bit BGRA, 20 frames (got $lastFormat)"
+$env:REFLEKT_PR_RGB = '1'
+$f = run "push / 10-bit SDR, BGRA forced" "sdr10.json" "sdr10-rgb.mkv" @('--frames', '20')
+Remove-Item Env:REFLEKT_PR_RGB
+expect ($lastFormat -eq 'BGRA 16u') "REFLEKT_PR_RGB=1 renders 16-bit BGRA for 10-bit SDR (got $lastFormat)"
 
 # 3) HDR10 scene -> pull path, BT.2100 PQ request, PQ/BT.2020 tags in the file
 $f = run "HDR10 / x265" "hdr.json" "hdr.mkv" @('--frames', '20')

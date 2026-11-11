@@ -256,7 +256,8 @@ std::string scene_primary_extension(const Scene& s) {
 
 // True when an 8-bit source would be encoded as 8-bit 4:2:0 (the format choice in
 // export.cpp's choose_pix_fmt: an explicit format, else yuv420p/nv12 when the encoder has one).
-bool encodes_8bit_420(const Node& enc, const AVCodec* codec) {
+// The encoder's frames are 4:2:0 YUV of at most max_depth bits.
+bool encodes_420(const Node& enc, const AVCodec* codec, int max_depth) {
     std::string pf = enc.str("pixelFormat", "auto");
     AVPixelFormat f = AV_PIX_FMT_NONE;
     if (pf != "auto" && !pf.empty()) {
@@ -267,12 +268,12 @@ bool encodes_8bit_420(const Node& enc, const AVCodec* codec) {
     }
     auto* d = av_pix_fmt_desc_get(f);
     return d && !(d->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_ALPHA)) && d->log2_chroma_w == 1 && d->log2_chroma_h == 1 &&
-           d->comp[0].depth == 8;
+           d->comp[0].depth <= max_depth;
 }
 
 std::string scene_host_hints(const Scene& s) {
     ResolvedGraph g = resolve_graph(s);
-    bool video = false, audio = false, deep = false, alpha = false, all420 = true;
+    bool video = false, audio = false, deep = false, alpha = false, all420 = true, all420_10 = true;
     std::string hdr = "none";
     json tracks = json::array();
     for (auto& c : g.chains) {
@@ -283,7 +284,8 @@ std::string scene_host_hints(const Scene& s) {
             else if (trc == "arib-std-b67") hdr = "hlg";
             if (c.input->str("alpha") == "keep") alpha = true;
             const AVCodec* codec = avcodec_find_encoder_by_name(c.encoder->str("encoder").c_str());
-            all420 &= encodes_8bit_420(*c.encoder, codec);
+            all420 &= encodes_420(*c.encoder, codec, 8);
+            all420_10 &= encodes_420(*c.encoder, codec, 10);
             std::string pf = c.encoder->str("pixelFormat", "auto");
             if (pf != "auto" && !pf.empty()) {
                 deep |= depth_of(av_get_pix_fmt(pf.c_str())) > 8;
@@ -304,7 +306,10 @@ std::string scene_host_hints(const Scene& s) {
     if (hdr != "none") deep = true;
     // chroma420: every video output is 8-bit 4:2:0, so the host may hand over 4:2:0 frames.
     const bool chroma420 = video && all420 && !deep && !alpha;
-    json j = {{"video", {{"used", video}, {"hdr", hdr}, {"deepColor", deep}, {"alpha", alpha}, {"chroma420", chroma420}}},
+    // chroma420deep: every video output is 4:2:0 at 10 bits or less, SDR, and at least one is
+    // deeper than 8 bits.
+    const bool chroma420deep = video && all420_10 && deep && hdr == "none" && !alpha;
+    json j = {{"video", {{"used", video}, {"hdr", hdr}, {"deepColor", deep}, {"alpha", alpha}, {"chroma420", chroma420}, {"chroma420deep", chroma420deep}}},
               {"audio", {{"used", audio}, {"tracks", tracks}}},
               {"extension", scene_primary_extension(s)}};
     return j.dump();

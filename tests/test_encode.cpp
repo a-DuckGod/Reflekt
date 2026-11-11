@@ -203,7 +203,7 @@ TEST_CASE("HDR10: PQ/BT.2020 tags, mastering display and MaxCLL reach the file")
 }
 
 TEST_CASE("float and 16-bit host frames convert correctly") {
-    for (auto pix : {RK_PIX_BGRA16, RK_PIX_BGRA32F, RK_PIX_VUYA8, RK_PIX_YUV420P10}) {
+    for (auto pix : {RK_PIX_BGRA16, RK_PIX_BGRA32F, RK_PIX_VUYA8, RK_PIX_VUYA32F, RK_PIX_YUV420P10}) {
         CAPTURE((int)pix);
         EncodeOpts o;
         o.pix = pix;

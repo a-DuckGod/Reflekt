@@ -108,6 +108,14 @@ struct ExportJob {
     // When every output is 8-bit 4:2:0 (scene hint chroma420, progressive), ask for planar
     // 4:2:0 instead: Premiere produces less than half the data and the core only copies it.
     void set_depth(int bits, bool yuv = false, bool planar420 = false) {
+        // 10-bit SDR, every output 4:2:0: Premiere's P010 (Y plane, then interleaved Cb/Cr),
+        // 3 bytes per pixel instead of float VUYA's 16. Reading the frame is the limit there
+        // (~3.5 GB/s in Premiere, rounds 9-10), so the size is what counts.
+        if (bits == 16 && planar420) {
+            pixfmt = PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709;
+            vi.pixel_format = RK_PIX_P010;
+            return;
+        }
         if (bits == 8 && planar420) {
             pixfmt = PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709;
             vi.pixel_format = RK_PIX_YUV420P8;
@@ -118,13 +126,23 @@ struct ExportJob {
             vi.pixel_format = RK_PIX_VUYA8;
             return;
         }
+        // 10-bit SDR: float VUYA, the same YUV-from-Premiere reasoning at higher precision.
+        // (Premiere's 10-bit 4:2:0 formats are biplanar, and the SDK has no call that returns
+        // their chroma plane.)
+        if (bits == 16 && yuv) {
+            pixfmt = PrPixelFormat_VUYA_4444_32f_709;
+            vi.pixel_format = RK_PIX_VUYA32F;
+            return;
+        }
         pixfmt = bits == 32 ? PrPixelFormat_BGRA_4444_32f : bits == 16 ? PrPixelFormat_BGRA_4444_16u : PrPixelFormat_BGRA_4444_8u;
         vi.pixel_format = bits == 32 ? RK_PIX_BGRA32F : bits == 16 ? RK_PIX_BGRA16 : RK_PIX_BGRA8;
     }
     int depth() const { return pixfmt == PrPixelFormat_BGRA_4444_32f ? 32 : pixfmt == PrPixelFormat_BGRA_4444_16u ? 16 : 8; }
     bool yuv() const { return pixfmt == PrPixelFormat_VUYA_4444_8u_709; }
+    bool yuv_float() const { return pixfmt == PrPixelFormat_VUYA_4444_32f_709; }
     bool planar() const { return pixfmt == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709; }
-    const char* format_name() const { return planar() ? "YUV 4:2:0 planar 709" : yuv() ? "VUYA 709" :depth() == 32 ? "BGRA float" : depth() == 16 ? "BGRA 16" : "BGRA 8"; }
+    bool p010() const { return pixfmt == PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709; }
+    const char* format_name() const { return planar() ? "YUV 4:2:0 planar 709" : p010() ? "P010 709" : yuv() ? "VUYA 709" : yuv_float() ? "VUYA float 709" : depth() == 32 ? "BGRA float" : depth() == 16 ? "BGRA 16" : "BGRA 8"; }
     bool format_refused = false;  // Premiere delivered another format than the one requested
 
     // ---- audio ----
@@ -216,7 +234,7 @@ struct ExportJob {
     bool push_ppix(PPixHand pix, int64_t frame_index, int repeat) {
         char* base = nullptr;
         csSDK_int32 row_bytes = 0;
-        if (!planar() && (in.ppix->GetPixels(pix, PrPPixBufferAccess_ReadOnly, &base) != malNoError || !base))
+        if (!planar() && !p010() && (in.ppix->GetPixels(pix, PrPPixBufferAccess_ReadOnly, &base) != malNoError || !base))
             return fail("Premiere returned an empty frame.");
         PrPixelFormat got = pixfmt;
         if (in.ppix->GetPixelFormat(pix, &got) == malNoError && got != pixfmt) {
@@ -233,16 +251,18 @@ struct ExportJob {
 
         rk_video_frame f{};
         f.struct_size = sizeof f;
-        if (planar()) {
+        if (planar() || p010()) {
             // The suite returns each plane's top-left row and its (possibly negative) row step.
+            // For P010 it returns the luma plane and the interleaved Cb/Cr plane, and no third.
             char* p[3] = {};
             csSDK_uint32 rb[3] = {};
+            const int planes = p010() ? 2 : 3;
             if (!in.ppix2 || in.ppix2->GetYUV420PlanarBuffers(pix, PrPPixBufferAccess_ReadOnly, &p[0], &rb[0], &p[1], &rb[1], &p[2], &rb[2]) != malNoError ||
-                !p[0] || !p[1] || !p[2]) {
+                !p[0] || !p[1] || (planes == 3 && !p[2]) || std::abs((csSDK_int32)rb[0]) < w * (planes == 2 ? 2 : 1)) {
                 if (frames_sent == 0) format_refused = true;
                 return fail("Premiere did not return the planes of a 4:2:0 frame.");
             }
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < planes; ++i) {
                 f.planes[i] = reinterpret_cast<const uint8_t*>(p[i]);
                 f.strides[i] = (int32_t)(csSDK_int32)rb[i];
             }
@@ -435,9 +455,9 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         const bool force_rgb = GetEnvironmentVariableW(L"REFLEKT_PR_RGB", rgb_env, 4) > 0 && rgb_env[0] == L'1';
         // REFLEKT_PR_VUYA=1 skips planar 4:2:0 and asks for VUYA (for comparisons).
         const bool force_vuya = GetEnvironmentVariableW(L"REFLEKT_PR_VUYA", rgb_env, 4) > 0 && rgb_env[0] == L'1';
-        const bool planar420 = !deep && hdr == "none" && !force_rgb && !force_vuya && si.hints["video"].value("chroma420", false) &&
-                               vi.field_order == RK_FIELD_PROGRESSIVE;
-        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32, !deep && hdr == "none" && !force_rgb, planar420);
+        const bool planar420 = hdr == "none" && !force_rgb && !force_vuya &&
+                               si.hints["video"].value(deep ? "chroma420deep" : "chroma420", false) && vi.field_order == RK_FIELD_PROGRESSIVE;
+        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32, hdr == "none" && !force_rgb, planar420);
         // Colour of the RGB frames we asked Premiere for (see query_color_space).
         vi.color_space = hdr == "none" ? 1 : 9;       // bt709 / bt2020nc: matrix the core converts with
         vi.color_primaries = hdr == "none" ? 1 : 9;   // bt709 / bt2020
@@ -567,12 +587,14 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 return job.frames_sent == 0 && !job.aborted && (e != malNoError || job.format_refused) &&
                        (job.error.empty() || job.format_refused);
             };
-            // Refused formats step down: planar 4:2:0 -> VUYA -> 8-bit BGRA; 16-bit -> float,
-            // which every Premiere render path supports.
-            while (refused() && (job.depth() == 16 || job.yuv() || job.planar())) {
+            // Refused formats step down: planar 4:2:0 -> VUYA -> 8-bit BGRA; P010 -> VUYA float
+            // -> 16-bit -> float BGRA, which every Premiere render path supports.
+            while (refused() && (job.depth() == 16 || job.yuv() || job.yuv_float() || job.planar() || job.p010())) {
                 const bool was_planar = job.planar(), was_yuv = job.yuv();
                 const std::string from = job.format_name();
                 if (was_planar) job.set_depth(8, true);
+                else if (job.p010()) job.set_depth(16, true);
+                else if (job.yuv_float()) job.set_depth(16);
                 else job.set_depth(was_yuv ? 8 : 32);
                 c.log(RK_LOG_WARN, "push render loop refused " + from + " frames (" + std::to_string(e) +
                                        (job.error.empty() ? "" : ": " + job.error) + "); retrying with " + job.format_name() + " frames");

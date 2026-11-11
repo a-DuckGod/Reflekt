@@ -20,7 +20,8 @@
 | **Error-handling tests:** 9 failure cases (below). | [tests/test_errors.cpp](../tests/test_errors.cpp) |
 | **Readable encoder-option errors:** when an encoder won't open, each scene option is tried on a scratch context and the bad one is named, for example `Option crf = "not-a-number" isn't valid for libx264 (expects a number from …)`, with the encoder's own range, or the list of allowed values. | [core/src/export.cpp](../core/src/export.cpp) |
 | **FFmpeg already loaded from another folder:** the message now names both folders and says a restart is needed. | [core/src/ffload.cpp](../core/src/ffload.cpp) |
-| **YUV frames from Premiere:**<ul><li>8-bit SDR exports ask Premiere for `VUYA_4444_8u_709` instead of 8-bit BGRA. Before, YUV values outside the RGB gamut were clipped on the way through RGB; now they pass through unchanged.</li><li>If Premiere refuses VUYA or delivers another format, the plug-in retries with BGRA, as the 16-bit path already falls back to float.</li><li>`REFLEKT_PR_RGB=1` forces the old path for comparisons.</li><li>10-bit and HDR still use 16-bit or float BGRA.</li></ul> | [plugin/src/render.cpp](../plugin/src/render.cpp) |
+| **YUV frames from Premiere:**<ul><li>8-bit SDR exports ask Premiere for `VUYA_4444_8u_709` instead of 8-bit BGRA. Before, YUV values outside the RGB gamut were clipped on the way through RGB; now they pass through unchanged.</li><li>If Premiere refuses VUYA or delivers another format, the plug-in retries with BGRA, as the 16-bit path already falls back to float.</li><li>`REFLEKT_PR_RGB=1` forces the old path for comparisons.</li><li>10-bit SDR asks for `VUYA_4444_32f_709` (see below); HDR still uses float BGRA.</li></ul> | [plugin/src/render.cpp](../plugin/src/render.cpp) |
+| **10-bit SDR from P010, or float YUV:**<ul><li>When every output is SDR 4:2:0 at 10 bits or less (the core's `chroma420deep` hint), 10-bit exports ask Premiere for P010 (`YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709`). That is 3 bytes per pixel, and the core copies it as is.</li><li>`GetYUV420PlanarBuffers` returns its luma plane and its interleaved Cb/Cr plane. Round 11 confirmed the layout in Premiere: top-down, 10-bit values in the high bits, one stride for both planes.</li><li>Other 10-bit SDR exports (and the P010 fallback) ask for `VUYA_4444_32f_709` instead of 16-bit BGRA. Either way, out-of-gamut colour and super-whites are no longer clipped through RGB.</li><li>The core converts it (SSE4.1) to 16-bit limited-range YUVA 4:4:4; values above white are kept up to Y ≈ 1.09, the most limited range holds.</li><li>Fallbacks: P010 refused → float VUYA → 16-bit BGRA → float BGRA. `REFLEKT_PR_VUYA=1` skips P010, and `REFLEKT_PR_RGB=1` forces 16-bit BGRA.</li><li>Harness, 1080p60, Reflekt's own copy per frame: P010 1.7 ms, float VUYA 3.5–3.9 ms (plus 1.3 ms conversion), 16-bit BGRA 8.0 ms (plus 3.5 ms).</li></ul> | [core/src/frames.cpp](../core/src/frames.cpp) |
 | **Harness, new cases:**<ul><li>a 64×64 out-of-gamut patch (Y/U/V 145/54/34) must survive exactly; forcing RGB must clip it, which proves the check works;</li><li>the host refuses VUYA;</li><li>the host delivers BGRA anyway.</li></ul>The mock now implements `ResetAudioToBeginning`. | [tests/prm_host/](../tests/prm_host) |
 | `tests/bench/ame-vmaf.ps1`: scores the Media Encoder outputs against the lossless reference | [tests/bench/ame-vmaf.ps1](../tests/bench/ame-vmaf.ps1) |
 
@@ -127,6 +128,44 @@ Same sequence and jobs as above, R1 = Reflekt h264_nvenc, P1 = Premiere H.264 ha
 - Logged blip sizes are 801 / 12,001 samples (Premiere's `GetMaxBlip` rounds up); the samples actually delivered total exactly 2,880,000.
 - Raw data: `Videos\reflekt-bench-4\`, `Videos\reflekt-bench-5\` (outputs and `load-samples.csv`).
 
+### 10-bit SDR from float VUYA (round 9, Media Encoder 26)
+"Bench 1080p60" (3600 frames), Reflekt preset "YouTube 1080p60 · NVENC HEVC (SDR)" (hevc_nvenc CQ 19, p010le). The Premiere comparison uses its own HEVC export: Hardware Encoding, Main10, VBR 40 Mb/s.
+
+| Job | Frames from Premiere | AME time | Host push per frame | Filter per frame | Process CPU |
+|---|---|---|---|---|---|
+| Reflekt, new path (2 runs) | VUYA float 709 | 37 / 38 s | 9.0–9.4 ms | 3.2–3.3 ms | 159–166 s |
+| Reflekt, old path (`REFLEKT_PR_RGB=1`) | BGRA 16 | 45 s | 11.7 ms | 5.6 ms | 252 s |
+| Premiere's HEVC | – | 16 s | – | – | – |
+
+- Premiere delivered float VUYA on the first request. There were no WARN lines and no fallback.
+- Tags in the file: tv, bt709. 3600 frames, and the audio is bit-identical to rounds 6–8. A frame at 10 s looks the same as Premiere's output.
+- **Out-of-range values are kept now.** Over the first 300 frames:
+  - Y goes down to 56 (the old path stopped at 87);
+  - U spans 0–1019 (old path 30–984);
+  - V spans 3–1023 (old path 55–970).
+- No super-white above 940 appeared in either file, so the super-white case is still unproven on this source.
+- **The new path is about 18% faster and uses a third less CPU, but it is still 2.3× slower than Premiere.** The host-thread copy (9 ms × 3600 ≈ 32 s) is the whole limit; the filter and NVENC wait only 0.01 ms. In the harness the same copy takes 3.5 ms. In Premiere the 33 MB float frame is presumably not in cache, and it is read on one thread at about 3.7 GB/s.
+- Raw data: `Videos\reflekt-bench-9\`.
+- **Round 10, threading the conversion didn't help.**
+  - With 3 threads plus streaming loads the export took 37.4–37.7 s and the push 9.4–9.6 ms per frame. At 1 thread it was 36.0 s and 9.0 ms.
+  - The 3 threads halved the host thread's own CPU, but the whole process used about 25% more CPU (200 against 159 CPU-s).
+  - The output was bit-exact with round 9 at both thread counts.
+  - So reading Premiere's frame runs at about 3.5 GB/s however many threads share it. Round 8's planar 8-bit frames read at the same rate.
+  - Both changes were reverted. The only lever left is fewer bytes per frame.
+- **Round 11, P010 layout probe.** A one-off build asked Premiere for P010 and logged its first frame:
+  - P010, 1920×1080, row bytes 3840 for both planes. The chroma plane starts right after luma, and `GetYUV420PlanarBuffers` returned both pointers (the third one is null).
+  - `GetSize` reports one spare row at the end.
+  - The sample values at four positions match the encoded output: bit-exact on the plain top and bottom bands, within compression error mid-frame. So the rows are top-down and Cb comes before Cr.
+  - The export then fell back to float VUYA and was bit-exact with round 10.
+  - That probe build is replaced by the P010 path above.
+- **Round 12, P010 path: 23 s (both runs), against 37 s for float VUYA and 16 s for Premiere's HEVC.**
+  - The push takes 5.8 ms per frame, of which about 4.3 ms is waiting for queue room. The filter thread uses 0.1 CPU-s, because P010 goes to the encoder unconverted.
+  - The whole process uses 38 CPU-s, against 171 CPU-s on the float path.
+  - **NVENC is now the limit:** 6.1 ms per frame, at 95–99% for the whole run.
+  - The remaining gap to Premiere comes from the encoder settings: this preset uses p6, CQ 19, while Premiere's was VBR 40 Mb/s at its own preset. It isn't frame handoff.
+  - Output: tv/bt709, 3600 frames. Sampled bar colours are identical to round 9 and to Premiere's own export.
+  - Chroma now spans 25–1007 (float path 0–1023, Premiere 43–993). Premiere subsamples P010 with its own filter, which overshoots less at colour edges than swscale's bicubic does from 4:4:4. Out-of-gamut values still pass (below 64 and above 960).
+
 ### Colour bug found by the comparison
 - **Symptom:** the first run's VMAF scored every Premiere output about 10 dB PSNR below Reflekt's. Premiere's three encoders scored nearly identically, so the gap couldn't be compression.
 - **Diagnosis:** sampling the raw YUV of a saturated green bar (frame 300) gave:
@@ -191,5 +230,6 @@ Every case must give a readable reason, must not crash, and must not leave a par
 
 ## Not verified yet
 - **Remaining H.264 NVENC gap in Media Encoder (12.3–12.8 s vs 10–11 s): audio.** With audio off Reflekt takes 10.4 s (round 7). Premiere's audio render is latency-bound (~32 ms per quarter-second call, CPU idle) and runs serially inside the push loop. Audio is now fetched on its own thread (round 8, works in Media Encoder); the remaining audio cost is FFmpeg's AAC encoder.
-- **10-bit SDR still uses 16-bit BGRA**, so it can still clip out-of-gamut values. Premiere could supply 10-bit YUV directly, but the core doesn't accept VUYA 32f yet.
+- **10-bit SDR against Premiere at matched settings:** with P010 it takes 23 s against Premiere's 16 s (round 12), and NVENC is the limit. The two exports used different rate control and preset, so a like-for-like comparison is still to do.
+- **Super-whites:** out-of-gamut chroma and sub-black luma survive the float VUYA path (round 9). The bench source had no luma above 940, so super-white survival is unproven in Premiere, for P010 as well as float. The pull fallback with float VUYA isn't covered by the harness.
 - **Leak checks inside Premiere itself** (a long session with many exports). The soak runs the same core in a test process, not in Premiere's.

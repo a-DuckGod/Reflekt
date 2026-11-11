@@ -133,7 +133,7 @@ typedef enum rk_pixel_format {
     RK_PIX_BGRA16,             /* 16-bit BGRA (Premiere 0..32768 scale handled by core) */
     RK_PIX_BGRA32F,
     RK_PIX_VUYA8,              /* Premiere VUYA 4:4:4:4 */
-    RK_PIX_VUYA32F,            /* not supported yet: rk_export_begin returns RK_E_INVALID_ARG */
+    RK_PIX_VUYA32F,            /* Premiere VUYA 4:4:4:4 float, Rec.709 (Y 0..1, U/V -0.5..0.5) */
     RK_PIX_YUV420P8,           /* planar 4:2:0 */
     RK_PIX_YUV420P10,
     RK_PIX_P010

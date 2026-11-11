@@ -251,6 +251,29 @@ PPixHand make_planar420(int frame) {
     return reinterpret_cast<PPixHand>(p);
 }
 
+// P010 709, as Premiere 26 hands it out (round 11): top-down Y plane, then interleaved
+// Cb,Cr at half height, 10-bit values in the top bits, one stride for both planes, plus a
+// spare row at the end. Same picture as make_planar420, at 10 bits.
+PPixHand make_p010(int frame) {
+    auto* p = new FakePPix{{}, g.width, g.height, g.width * 2 + 64, PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709};
+    g_last_format = p->fmt;
+    p->data.assign((size_t)p->rowbytes * (g.height + g.height / 2 + 1), 0);
+    auto* y_plane = reinterpret_cast<uint16_t*>(p->data.data());
+    auto* c_plane = reinterpret_cast<uint16_t*>(p->data.data() + (size_t)p->rowbytes * g.height);
+    const size_t row = p->rowbytes / 2;
+    for (int y = 0; y < g.height; ++y)
+        for (int x = 0; x < g.width; ++x) {
+            int Y, U, V;
+            picture_yuv(x, y, frame, Y, U, V);
+            y_plane[y * row + x] = (uint16_t)((Y * 4) << 6);
+            if (!(x & 1) && !(y & 1)) {
+                c_plane[(y / 2) * row + x] = (uint16_t)((U * 4) << 6);
+                c_plane[(y / 2) * row + x + 1] = (uint16_t)((V * 4) << 6);
+            }
+        }
+    return reinterpret_cast<PPixHand>(p);
+}
+
 PPixHand make_ppix_slow(PrPixelFormat fmt, int frame);
 FakePPix* as_fake(PPixHand h);
 
@@ -267,8 +290,10 @@ PPixHand make_ppix(PrPixelFormat fmt, int frame) {
 
 PPixHand make_ppix_slow(PrPixelFormat fmt, int frame) {
     if (fmt == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709) return make_planar420(frame);
+    if (fmt == PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709) return make_p010(frame);
     auto* p = new FakePPix{{}, g.width, g.height, 0, fmt};
-    int bpp = fmt == PrPixelFormat_BGRA_4444_32f ? 16 : fmt == PrPixelFormat_BGRA_4444_16u ? 8 : 4;
+    const bool vuya_f = fmt == PrPixelFormat_VUYA_4444_32f_709;
+    int bpp = fmt == PrPixelFormat_BGRA_4444_32f || vuya_f ? 16 : fmt == PrPixelFormat_BGRA_4444_16u ? 8 : 4;
     const bool vuya = fmt == PrPixelFormat_VUYA_4444_8u_709;
     g_last_format = fmt;
     p->rowbytes = g.width * bpp + 64;  // padding, like real PPixes may have
@@ -285,6 +310,13 @@ PPixHand make_ppix_slow(PrPixelFormat fmt, int frame) {
                 picture_yuv(x, y, frame, Y, U, V);
                 unsigned char* px = reinterpret_cast<unsigned char*>(row) + x * 4;
                 px[0] = (unsigned char)V; px[1] = (unsigned char)U; px[2] = (unsigned char)Y; px[3] = 255;
+                continue;
+            }
+            if (vuya_f) {  // Rec.709 float, V U Y A: Y 0..1, U/V -0.5..0.5
+                int Y, U, V;
+                picture_yuv(x, y, frame, Y, U, V);
+                float* px = reinterpret_cast<float*>(row) + x * 4;
+                px[0] = (V - 128) / 224.f; px[1] = (U - 128) / 224.f; px[2] = (Y - 16) / 219.f; px[3] = 1.f;
                 continue;
             }
             float px[4] = {b, gg, r, 1.f};
@@ -319,8 +351,10 @@ PrSDKExporterUtilitySuite make_util_suite() {
     s.DoMultiPassExportLoop = [](csSDK_uint32, const ExportLoopRenderParams* p, csSDK_uint32, PrSDKMultipassExportLoopFrameCompletionFunction fn,
                                  void* data) -> prSuiteError {
         if (g.pull) return suiteError_NotImplemented;  // force the plug-in's pull fallback
-        if (g.refuse_vuya && p->inFinalPixelFormat == PrPixelFormat_VUYA_4444_8u_709) return suiteError_RenderInvalidPixelFormat;
-        if ((g.refuse_420 || g.refuse_vuya) && p->inFinalPixelFormat == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709)
+        if (g.refuse_vuya && (p->inFinalPixelFormat == PrPixelFormat_VUYA_4444_8u_709 || p->inFinalPixelFormat == PrPixelFormat_VUYA_4444_32f_709))
+            return suiteError_RenderInvalidPixelFormat;
+        if ((g.refuse_420 || g.refuse_vuya) && (p->inFinalPixelFormat == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709 ||
+                                                p->inFinalPixelFormat == PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709))
             return suiteError_RenderInvalidPixelFormat;
         int frames = (int)((p->inEndTime - p->inStartTime) / g.tpf);
         for (int f = 0; f < frames; ++f) {
@@ -547,9 +581,18 @@ int main(int argc, char** argv) {
     static auto rs = make_render_suite();
     static auto px = make_ppix_suite();
     static PrSDKPPix2Suite px2{};
+    px2.GetSize = [](PPixHand h, size_t* size) -> prSuiteError { *size = as_fake(h)->data.size(); return malNoError; };
     px2.GetYUV420PlanarBuffers = [](PPixHand h, PrPPixBufferAccess, char** y, csSDK_uint32* yrb, char** u, csSDK_uint32* urb, char** v,
                                     csSDK_uint32* vrb) -> prSuiteError {
         FakePPix* p = as_fake(h);
+        if (p->fmt == PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709) {  // luma and interleaved chroma; no third plane
+            *y = p->data.data();
+            *u = *y + (size_t)p->rowbytes * p->h;
+            *yrb = *urb = (csSDK_uint32)p->rowbytes;
+            *v = nullptr;
+            *vrb = 0;
+            return malNoError;
+        }
         if (p->fmt != PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709) return suiteError_Fail;
         const int crb = p->w / 2 + 16;
         *y = p->data.data();
@@ -702,6 +745,8 @@ int main(int argc, char** argv) {
     const char* fmt = g_last_format == PrPixelFormat_BGRA_4444_32f ? "BGRA 32f"
                       : g_last_format == PrPixelFormat_BGRA_4444_16u ? "BGRA 16u"
                       : g_last_format == PrPixelFormat_VUYA_4444_8u_709 ? "VUYA 8u"
+                      : g_last_format == PrPixelFormat_VUYA_4444_32f_709 ? "VUYA 32f"
+                      : g_last_format == PrPixelFormat_YUV_420_MPEG4_FRAME_PICTURE_BIPLANAR_10u_as16u_709 ? "P010 10u"
                       : g_last_format == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709 ? "YUV420 8u"
                                                                          : "BGRA 8u";
     printf("render format: %s\n", g_frames_rendered ? fmt : "none");

@@ -39,6 +39,7 @@ void layout(const rk_stream_info& in, VideoBuffer& buf) {
         case RK_PIX_BGRA16: buf.strides[0] = w * 8; break;
         case RK_PIX_BGRA32F: buf.strides[0] = w * 16; break;
         case RK_PIX_VUYA8: buf.strides[0] = w * 4; break;
+        case RK_PIX_VUYA32F: buf.strides[0] = w * 16; break;
         default: {
             const int bps = in.pixel_format == RK_PIX_YUV420P8 ? 1 : 2;
             const int cw = (w + 1) / 2;
@@ -86,6 +87,19 @@ void render(const rk_stream_info& in, int64_t n, VideoBuffer& buf, int x0, int x
                     p[1] = (uint8_t)(128 + cb * 224 + 0.5f);
                     p[2] = (uint8_t)(16 + Y * 219 + 0.5f);
                     p[3] = 255;
+                }
+            break;
+        case RK_PIX_VUYA32F:
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x) {
+                    float r, g, b, Y, cb, cr;
+                    rgb_at(in, n, x, y, r, g, b);
+                    to_ycbcr709(r, g, b, Y, cb, cr);
+                    float* p = reinterpret_cast<float*>(buf.planes[0].data() + (size_t)y * buf.strides[0]) + x * 4;
+                    p[0] = cr;
+                    p[1] = cb;
+                    p[2] = Y;
+                    p[3] = 1.0f;
                 }
             break;
         default: {

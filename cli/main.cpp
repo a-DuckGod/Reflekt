@@ -123,7 +123,7 @@ Args parse(int argc, char** argv) {
         else if (s == "--fps") { auto v = next(); if (sscanf(v.c_str(), "%d/%d", &a.fps_n, &a.fps_d) != 2) a.fps_d = 1; }
         else if (s == "--pix") {
             static const std::map<std::string, rk_pixel_format> m = {{"bgra8", RK_PIX_BGRA8}, {"bgra16", RK_PIX_BGRA16}, {"bgra32f", RK_PIX_BGRA32F},
-                {"vuya8", RK_PIX_VUYA8}, {"yuv420p", RK_PIX_YUV420P8}, {"yuv420p10", RK_PIX_YUV420P10}, {"p010", RK_PIX_P010}};
+                {"vuya8", RK_PIX_VUYA8}, {"vuya32f", RK_PIX_VUYA32F}, {"yuv420p", RK_PIX_YUV420P8}, {"yuv420p10", RK_PIX_YUV420P10}, {"p010", RK_PIX_P010}};
             auto v = next();
             if (!m.count(v)) { fprintf(stderr, "unknown --pix %s\n", v.c_str()); exit(2); }
             a.pix = m.at(v);
