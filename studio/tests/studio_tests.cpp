@@ -5,6 +5,7 @@
 #include "JsonDiff.h"
 #include "QuickGen.h"
 #include "SceneDoc.h"
+#include "Studio.h"
 #include "UpdateCheck.h"
 #include "Updater.h"
 
@@ -286,6 +287,23 @@ private slots:
         QVERIFY(mine.changedOnDisk());
         QVERIFY(mine.overwriteStore());
         QCOMPARE(Core::instance().readScene(s["id"].toString())["name"].toString(), QString("Mine"));
+    }
+
+    void importIdsTheStoreCanTake() {
+        // Scenes written by other tools may carry an uppercase UUID: kept, in the store's form.
+        QCOMPARE(Studio::storeIdFor("ABCDEF01-2345-4678-9ABC-DEF012345678"), QString("abcdef01-2345-4678-9abc-def012345678"));
+        QCOMPARE(Studio::storeIdFor("abcdef01-2345-4678-9abc-def012345678"), QString("abcdef01-2345-4678-9abc-def012345678"));
+        // Anything else would be refused by the store (or name a file outside it): a new id.
+        QVERIFY(Studio::storeIdFor("").isEmpty());
+        QVERIFY(Studio::storeIdFor("my-scene").isEmpty());
+        QVERIFY(Studio::storeIdFor("../../abcdef01-2345-4678-9abc-def012345678").isEmpty());
+        QVERIFY(Studio::storeIdFor("{abcdef01-2345-4678-9abc-def012345678}").isEmpty());
+        QVERIFY(Studio::storeIdFor("00000000-0000-0000-0000-000000000000").isEmpty());
+        // And the store does take what it returns.
+        QJsonObject s{{"schemaVersion", 1}, {"id", Studio::storeIdFor("ABCDEF01-2345-4678-9ABC-DEF0123456AA")}, {"name", "Imported"},
+                      {"revision", 1}, {"nodes", QJsonArray()}, {"links", QJsonArray()}};
+        QString err;
+        QVERIFY2(Core::instance().saveScene(s, 0, nullptr, &err), qPrintable(err));
     }
     // ---------------- Updates ----------------
     void updateVersionsAndUrls() {

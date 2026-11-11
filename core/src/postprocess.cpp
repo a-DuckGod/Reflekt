@@ -74,7 +74,7 @@ void run_postprocess(rk_context* ctx, const Node& node, const TokenContext& tc) 
                      node.label, command);
         return;
     }
-    std::string cmdline = expand_tokens(command, tc);
+    std::string cmdline = expand_command_tokens(command, tc);
     std::string dir = expand_tokens(wd, tc);
     ctx->log.log(RK_LOG_INFO, "{}: running {}", node.label, cmdline);
 

@@ -103,6 +103,13 @@ RK_API int32_t     RK_CALL rk_store_sync_library(rk_context* ctx, const char* li
    Editors approve what the user types and ask before approving a command that came in a scene. */
 RK_API int32_t     RK_CALL rk_store_is_command_trusted(rk_context* ctx, const char* command, const char* working_dir);
 RK_API rk_result   RK_CALL rk_store_set_command_trusted(rk_context* ctx, const char* command, const char* working_dir, int32_t trusted);
+/* Where a scene sends output is approved the same way: kind "network" (an output URL), "file" (an output
+   file name pattern that leaves the folder the host exports to) or "attachment" (an MKV attachment path);
+   value exactly as in the scene (UTF-8, before tokens expand). Validation reports unapproved ones
+   (E_OUTPUT_UNAPPROVED, W_ATTACHMENT_UNAPPROVED). is_destination_trusted is 1 for values that need no
+   approval; approving one of those records nothing. */
+RK_API int32_t     RK_CALL rk_store_is_destination_trusted(rk_context* ctx, const char* kind, const char* value);
+RK_API rk_result   RK_CALL rk_store_set_destination_trusted(rk_context* ctx, const char* kind, const char* value, int32_t trusted);
 RK_API const char* RK_CALL rk_context_last_error(rk_context* ctx);
 /* Lets host plug-ins write into the same log (file + callback) as the core. */
 RK_API void        RK_CALL rk_context_log(rk_context* ctx, rk_log_level level, const char* utf8_message);

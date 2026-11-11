@@ -69,6 +69,11 @@ std::string Node::str(const char* key, const std::string& def) const {
     return it->get<std::string>();
 }
 
+bool Node::flag(const char* key, bool def) const {
+    auto it = data.find(key);
+    return it != data.end() && it->is_boolean() ? it->get<bool>() : def;
+}
+
 const Node* Scene::find(const std::string& nid) const {
     for (auto& n : nodes)
         if (n.id == nid) return &n;
@@ -104,7 +109,23 @@ bool migrate(json& doc, std::string& err) {
 
 // ---------------------------------------------------------------- parsing
 
+namespace {
+std::optional<Scene> parse_scene_unchecked(const std::string& utf8, std::string& err);
+}
+
 std::optional<Scene> parse_scene(const std::string& utf8, std::string& err) {
+    // An optional field of the wrong type ("description": 5, "enabled": "yes") throws from
+    // the JSON library; it is a broken scene, not an internal error.
+    try {
+        return parse_scene_unchecked(utf8, err);
+    } catch (const json::exception& e) {
+        err = std::string("invalid scene: ") + e.what();
+        return std::nullopt;
+    }
+}
+
+namespace {
+std::optional<Scene> parse_scene_unchecked(const std::string& utf8, std::string& err) {
     json doc;
     try {
         doc = json::parse(utf8);
@@ -189,6 +210,7 @@ std::optional<Scene> parse_scene(const std::string& utf8, std::string& err) {
     s.doc = std::move(doc);
     return s;
 }
+}  // namespace
 
 // ---------------------------------------------------------------- graph resolution
 

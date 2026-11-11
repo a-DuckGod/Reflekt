@@ -20,7 +20,18 @@ struct TokenContext {
 // Unknown tokens are left untouched so a typo is visible in the result.
 std::string expand_tokens(const std::string& pattern, const TokenContext& c);
 
+// For a command line: each filled-in value stays one argument and can't change the command.
+// Quotes in a value become ', a value outside the template's quotes that has spaces or
+// shell characters (& | < > ^ ( ) % ! , ; =) or is empty is put in quotes, and trailing
+// backslashes before a quote are doubled.
+std::string expand_command_tokens(const std::string& pattern, const TokenContext& c);
+
 // Replaces characters Windows forbids in file names (only in the file-name part).
 std::string sanitize_filename(const std::string& path);
+
+// Makes free text (a scene name) safe as one path component: separators and the other
+// characters Windows forbids become '_', so the text can't add folders to a path (or, as
+// ".." alone, leave one).
+std::string sanitize_component(const std::string& text);
 
 }  // namespace rk

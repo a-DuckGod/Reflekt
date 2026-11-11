@@ -41,6 +41,7 @@ struct Node {
 
     Media media() const;  // for inputs/filters/encoders
     std::string str(const char* key, const std::string& def = {}) const;
+    bool flag(const char* key, bool def) const;  // def when missing or not true/false
 };
 
 struct Link {

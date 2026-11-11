@@ -89,6 +89,9 @@ public:
     Q_INVOKABLE bool renameScene(const QString& id, const QString& name);
     Q_INVOKABLE bool deleteScene(const QString& id);  // to the Recycle Bin
     Q_INVOKABLE QString importScene(const QUrl& file);
+    // The store's form of an imported file's id (a lowercase UUID; "ABC…" → "abc…"), or
+    // empty when it isn't a UUID at all and the import needs a new one.
+    static QString storeIdFor(const QString& fileId);
     Q_INVOKABLE bool exportScene(const QString& id, const QUrl& file);
     Q_INVOKABLE QString useLibraryScene(const QString& id);
     Q_INVOKABLE QVariantList revisions(const QString& id) const;  // [{revision, label, path}]

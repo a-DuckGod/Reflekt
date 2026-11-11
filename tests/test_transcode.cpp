@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 using namespace th;
@@ -108,6 +109,41 @@ TEST_CASE("transcode: H.264 source through a libx264 + AAC scene") {
     CHECK(std::stoll(o["streams"][0]["nb_read_frames"].get<std::string>()) == 75);
     CHECK(o["streams"][1]["codec_name"] == "aac");
     CHECK(o["streams"][1]["sample_rate"] == "44100");
+}
+
+TEST_CASE("transcode: audio that changes rate and channels mid-file keeps the declared format and length") {
+    // Three MPEG-TS pieces joined byte for byte (like a TV recording across a programme
+    // change): 2 s of 48 kHz stereo, 2 s of 44.1 kHz stereo, 2 s of 48 kHz mono.
+    auto piece = [](const std::string& name, int rate, int channels, int offset) {
+        return make_source(name, "-f lavfi -i testsrc2=size=320x180:rate=25 -f lavfi -i sine=frequency=440:sample_rate=" + std::to_string(rate) +
+                                     " -t 2 -c:v mpeg2video -c:a mp2 -ac " + std::to_string(channels) + " -output_ts_offset " +
+                                     std::to_string(offset) + " -f mpegts");
+    };
+    auto a = piece("tc-switch-a.ts", 48000, 2, 0);
+    auto b = piece("tc-switch-b.ts", 44100, 2, 2);
+    auto c = piece("tc-switch-c.ts", 48000, 1, 4);
+    auto src = out_path("tc-switch.ts");
+    {
+        std::ofstream joined(fs::path(std::u8string(src.begin(), src.end())), std::ios::binary);
+        for (auto& part : {a, b, c}) joined << std::ifstream(fs::path(std::u8string(part.begin(), part.end())), std::ios::binary).rdbuf();
+    }
+    auto out = out_path("tc-switch-out.mkv");
+    auto r = transcode(simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "flac"), src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    auto o = ffprobe(out);
+    CHECK(o["streams"][1]["sample_rate"] == "48000");
+    CHECK(o["streams"][1]["channels"] == 2);
+    // Length of the audio: end of its last packet. Played at the declared rate without
+    // resampling, the 44.1 kHz part would come out 8% short (and pitched up).
+    std::string packets = run("\"" REFLEKT_FFPROBE "\" -v error -select_streams a:0 -show_entries packet=pts_time,duration_time -of csv=p=0 \"" + out + "\"");
+    auto last = packets.find_last_not_of("\r\n ");
+    REQUIRE(last != std::string::npos);
+    auto line_start = packets.find_last_of('\n', last);
+    std::string line = packets.substr(line_start == std::string::npos ? 0 : line_start + 1, last + 1 - (line_start == std::string::npos ? 0 : line_start + 1));
+    auto comma = line.find(',');
+    REQUIRE(comma != std::string::npos);
+    double end = std::stod(line.substr(0, comma)) + std::stod(line.substr(comma + 1));
+    CHECK(end == doctest::Approx(6.0).epsilon(0.02));
 }
 
 TEST_CASE("transcode: cancel stops it and removes the partial file") {

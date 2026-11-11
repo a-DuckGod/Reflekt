@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QUrl>
 #include <QUuid>
@@ -282,6 +283,12 @@ bool Studio::deleteScene(const QString& id) {
     return ok;
 }
 
+QString Studio::storeIdFor(const QString& fileId) {
+    static const QRegularExpression uuid("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+    const QString id = fileId.trimmed().toLower();
+    return uuid.match(id).hasMatch() && id != QStringLiteral("00000000-0000-0000-0000-000000000000") ? id : QString();
+}
+
 QString Studio::importScene(const QUrl& file) {
     QFile f(file.toLocalFile());
     if (!f.open(QIODevice::ReadOnly)) {
@@ -293,8 +300,11 @@ QString Studio::importScene(const QUrl& file) {
         showToast(tr("That file is not a Reflekt scene."));
         return {};
     }
-    // Never overwrite an existing scene by importing: imported copies get a new id.
-    if (!Core::instance().readScene(s["id"].toString()).isEmpty() || s["id"].toString().isEmpty()) s["id"] = newId();
+    // Never overwrite an existing scene by importing: imported copies get a new id. So do
+    // files whose id the store can't take (it must be a lowercase UUID: it becomes the file name).
+    QString id = storeIdFor(s["id"].toString());
+    if (id.isEmpty() || !Core::instance().readScene(id).isEmpty()) id = newId();
+    s["id"] = id;
     s["revision"] = 1;
     QString err;
     if (!Core::instance().saveScene(s, 0, nullptr, &err)) {

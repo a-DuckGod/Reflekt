@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <shlobj.h>
 
+#include <atomic>
 #include <chrono>
 #include <format>
 #include <fstream>
@@ -28,6 +29,44 @@ std::filesystem::path scene_path(const std::filesystem::path& store, const std::
     return store / "scenes" / (widen(id) + L".json");
 }
 
+bool is_scene_id(const std::string& id) {
+    static const std::regex id_re("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+    return std::regex_match(id, id_re);
+}
+
+namespace {
+
+// Serialises save_scene's read-check-write and sync_library across threads and apps (the
+// editor, Transcode and Premiere share one store). The lock file is opened without sharing,
+// so a second opener waits until the first closes it; Windows closes it if the app dies.
+class StoreLock {
+public:
+    explicit StoreLock(const std::filesystem::path& store) {
+        std::error_code ec;
+        std::filesystem::create_directories(store, ec);
+        const auto path = store / L"store.lock";
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while ((h_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN, nullptr)) ==
+               INVALID_HANDLE_VALUE) {
+            if (GetLastError() != ERROR_SHARING_VIOLATION || std::chrono::steady_clock::now() > deadline) break;
+            Sleep(10);
+        }
+    }
+    ~StoreLock() {
+        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
+    }
+    StoreLock(const StoreLock&) = delete;
+    StoreLock& operator=(const StoreLock&) = delete;
+    bool held() const { return h_ != INVALID_HANDLE_VALUE; }
+
+private:
+    HANDLE h_ = INVALID_HANDLE_VALUE;
+};
+
+constexpr const char* kStoreBusy = "the scene store is busy (another Reflekt app is saving); try again";
+
+}  // namespace
+
 std::optional<std::string> read_text_file(const std::filesystem::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return std::nullopt;
@@ -39,8 +78,11 @@ std::optional<std::string> read_text_file(const std::filesystem::path& p) {
 bool write_file_atomic(const std::filesystem::path& p, const std::string& data, std::string& err) {
     std::error_code ec;
     std::filesystem::create_directories(p.parent_path(), ec);
+    // One temp file per call: with only the process id, two threads saving the same file
+    // (or two scenes' shared files) collided and one save failed.
+    static std::atomic<unsigned> counter{0};
     auto tmp = p;
-    tmp += L".tmp-" + std::to_wstring(GetCurrentProcessId());
+    tmp += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++counter);
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         err = "cannot create " + narrow(tmp.wstring());
@@ -48,17 +90,25 @@ bool write_file_atomic(const std::filesystem::path& p, const std::string& data, 
     }
     DWORD written = 0;
     BOOL ok = WriteFile(h, data.data(), (DWORD)data.size(), &written, nullptr) && written == data.size() && FlushFileBuffers(h);
+    DWORD error = ok ? 0 : GetLastError();
     CloseHandle(h);
-    if (!ok || !MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(tmp.c_str());
-        err = "cannot write " + narrow(p.wstring()) + " (error " + std::to_string(GetLastError()) + ")";
+    if (ok && !MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        ok = FALSE;
+        error = GetLastError();
+    }
+    if (!ok) {
+        DeleteFileW(tmp.c_str());  // before this, GetLastError() was the write's or the move's error
+        err = "cannot write " + narrow(p.wstring()) + " (error " + std::to_string(error) + ")";
         return false;
     }
     return true;
 }
 
-bool save_scene(const std::filesystem::path& store, const std::string& utf8_json, long long expected_revision,
-                long long& out_revision, std::string& err) {
+namespace {
+
+// save_scene without taking the store lock (the caller holds it).
+bool save_scene_locked(const std::filesystem::path& store, const std::string& utf8_json, long long expected_revision,
+                       long long& out_revision, std::string& err) {
     std::string perr;
     auto s = parse_scene(utf8_json, perr);
     if (!s) {
@@ -69,8 +119,7 @@ bool save_scene(const std::filesystem::path& store, const std::string& utf8_json
         err = "scene was written by a newer Reflekt; refusing to overwrite it";
         return false;
     }
-    static const std::regex id_re("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
-    if (!std::regex_match(s->id, id_re)) {
+    if (!is_scene_id(s->id)) {
         err = "scene id must be a lowercase UUID";
         return false;
     }
@@ -99,7 +148,24 @@ bool save_scene(const std::filesystem::path& store, const std::string& utf8_json
     return write_file_atomic(path, doc.dump(2), err);
 }
 
+}  // namespace
+
+bool save_scene(const std::filesystem::path& store, const std::string& utf8_json, long long expected_revision,
+                long long& out_revision, std::string& err) {
+    StoreLock lock(store);
+    if (!lock.held()) {
+        err = kStoreBusy;
+        return false;
+    }
+    return save_scene_locked(store, utf8_json, expected_revision, out_revision, err);
+}
+
 int sync_library(const std::filesystem::path& store, const std::filesystem::path& library_dir, std::string& err) {
+    StoreLock lock(store);
+    if (!lock.held()) {
+        err = kStoreBusy;
+        return 0;
+    }
     auto record_path = store / "library-offered.json";
     json record = json::object();
     if (auto txt = read_text_file(record_path)) {
@@ -125,7 +191,7 @@ int sync_library(const std::filesystem::path& store, const std::filesystem::path
             j["origin"] = {{"libraryId", id}, {"libraryRevision", j.value("revision", 1LL)}};
             long long rev = 0;
             std::string serr;
-            if (!save_scene(store, j.dump(), 0, rev, serr)) {
+            if (!save_scene_locked(store, j.dump(), 0, rev, serr)) {
                 err += narrow(e.path().filename().wstring()) + ": " + serr + "\n";
                 continue;
             }

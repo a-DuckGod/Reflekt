@@ -1,8 +1,11 @@
 // Unit tests for Reflekt Transcode's pure logic: media detection, output naming,
 // watch-folder stability.
+#include "Core.h"
 #include "Naming.h"
 #include "WatchFolders.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
@@ -42,6 +45,13 @@ private slots:
         QSet<QString> taken{"C:/v/clip.mp4", "C:/v/clip (2).mp4"};
         auto exists = [&](const QString& p) { return taken.contains(p); };
         QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mp4", r, now, exists), QString("C:/v/clip (3).mp4"));
+    }
+
+    void numbersKeepPercentSignsInTheName() {
+        OutputRule r;
+        QSet<QString> taken{"C:/v/50%2 off %1.mp4"};
+        auto exists = [&](const QString& p) { return taken.contains(p); };
+        QCOMPARE(outputPathFor("C:/v/50%2 off %1.mov", "S", "mp4", r, now, exists), QString("C:/v/50%2 off %1 (2).mp4"));
     }
 
     void folderAndTokens() {
@@ -107,6 +117,43 @@ private slots:
         w.markHandled(growing.fileName());
         QTest::qWait(250);
         QCOMPARE(ready.count(), 1);  // never twice
+    }
+
+    void watchFolderForgetsDeletedAndChangedFiles() {
+        QTemporaryDir store, folder;
+        qputenv("REFLEKT_STORE_DIR", store.path().toUtf8());
+        QCoreApplication::setOrganizationName("Reflekt");
+        QCoreApplication::setApplicationName("Reflekt Transcode Tests");
+        QSettings().remove("watchFolders");
+        auto make = [&](const QString& name, int bytes) {
+            QFile f(folder.filePath(name));
+            if (f.open(QIODevice::WriteOnly)) f.write(QByteArray(bytes, 'x'));
+            return f.fileName();
+        };
+        auto keyOf = [](const QString& p, qint64 size, qint64 mtime) {
+            return QString("%1|%2|%3").arg(QDir::cleanPath(QFileInfo(p).absoluteFilePath()).toLower()).arg(size).arg(mtime);
+        };
+        const QString kept = make("kept.mp4", 100);
+        const QString changed = make("changed.mp4", 100);
+        const QString keptKey = keyOf(kept, 100, QFileInfo(kept).lastModified().toMSecsSinceEpoch());
+        const QString changedKey = keyOf(changed, 50, QFileInfo(changed).lastModified().toMSecsSinceEpoch());  // stale size
+        const QString deletedKey = keyOf(folder.filePath("deleted.mp4"), 10, 1);
+        const QString offlineKey = keyOf(folder.filePath("offline-share/clip.mp4"), 10, 1);  // folder unreachable
+        // The core context (and its store folder) is created once per process, by whichever
+        // test gets there first.
+        const QString storeDir = studio::Core::instance().storeDir();
+        QVERIFY(!storeDir.isEmpty());
+        QDir().mkpath(storeDir);
+        QFile list(QDir(storeDir).filePath("transcode-watch.json"));
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write(QJsonDocument(QJsonArray{keptKey, changedKey, deletedKey, offlineKey}).toJson());
+        list.close();
+
+        WatchFolders w(nullptr, 100, 20);
+        QVERIFY(list.open(QIODevice::ReadOnly));
+        QSet<QString> saved;
+        for (const auto& v : QJsonDocument::fromJson(list.readAll()).array()) saved.insert(v.toString());
+        QCOMPARE(saved, (QSet<QString>{keptKey, offlineKey}));
     }
 };
 

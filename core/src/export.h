@@ -156,13 +156,13 @@ struct rk_export {
     std::atomic<bool> cancelled{false};
     std::atomic<bool> failed{false};
     std::atomic<bool> started{false};
-    bool finished = false;
+    std::atomic<bool> finished{false};  // export_progress may read these from another thread
     bool success = false;
     std::mutex err_mu;
     std::string error;
     std::string error_out, graph_out;
     std::chrono::steady_clock::time_point t_start;
-    double final_fps = 0;
+    std::atomic<double> final_fps{0};
 
     void fail(const std::string& msg);
 };

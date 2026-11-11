@@ -433,6 +433,17 @@ void SceneDoc::setCommandTrusted(const QString& nodeId, bool trusted) {
     scheduleValidate();
 }
 
+bool SceneDoc::isDestinationTrusted(const QString& kind, const QString& value) const {
+    return Core::instance().isDestinationTrusted(kind, value);
+}
+
+void SceneDoc::setDestinationTrusted(const QString& kind, const QString& value, bool trusted) {
+    if (value.isEmpty()) return;
+    Core::instance().setDestinationTrusted(kind, value, trusted);
+    emit changed();  // the inspector's approval state
+    scheduleValidate();
+}
+
 void SceneDoc::allowFinding(const QString& code, const QString& nodeId) {
     apply(tr("Allow %1").arg(code), [&](QJsonObject& d) {
         QJsonArray ov = d["validationOverrides"].toArray();

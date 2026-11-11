@@ -7,6 +7,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
+#include <shared_mutex>
+#include <vector>
 
 extern "C" {
 #include <libavutil/log.h>
@@ -17,7 +19,12 @@ namespace rk {
 namespace {
 thread_local rk_phase t_phase = RK_PHASE_PRE_INIT;
 thread_local std::string* t_capture = nullptr;
-std::atomic<Logger*> g_ffmpeg_logger{nullptr};
+// The logger FFmpeg's callback writes to, and every logger that installed the hook (newest
+// last). Callbacks hold the lock shared while they use the logger, so a context can't be
+// destroyed under a callback that is writing to it.
+std::shared_mutex g_hook_mu;
+Logger* g_ffmpeg_logger = nullptr;
+std::vector<Logger*> g_hook_loggers;
 
 std::string timestamp(bool for_filename) {
     auto now = std::chrono::system_clock::now();
@@ -28,9 +35,10 @@ std::string timestamp(bool for_filename) {
 }
 
 void ffmpeg_log_cb(void* avcl, int level, const char* fmt, va_list vl) {
-    Logger* lg = g_ffmpeg_logger.load();
-    if (!lg && !t_capture) return;
     if (level > AV_LOG_VERBOSE) return;
+    std::shared_lock hook(g_hook_mu);
+    Logger* lg = g_ffmpeg_logger;
+    if (!lg && !t_capture) return;
     static thread_local int print_prefix = 1;
     char line[2048];
     av_log_format_line2(avcl, level, fmt, vl, line, sizeof line, &print_prefix);
@@ -104,8 +112,11 @@ void Logger::open_file(const std::filesystem::path& dir, const std::string& pref
 }
 
 Logger::~Logger() {
-    Logger* self = this;
-    g_ffmpeg_logger.compare_exchange_strong(self, nullptr);
+    {
+        std::unique_lock hook(g_hook_mu);  // waits for callbacks still writing here
+        std::erase(g_hook_loggers, this);
+        if (g_ffmpeg_logger == this) g_ffmpeg_logger = g_hook_loggers.empty() ? nullptr : g_hook_loggers.back();
+    }
     if (file_) fclose(file_);
 }
 
@@ -124,7 +135,12 @@ void Logger::write(rk_log_level level, rk_phase phase, std::string_view msg) {
 }
 
 void Logger::install_ffmpeg_hook() {
-    g_ffmpeg_logger.store(this);
+    {
+        std::unique_lock hook(g_hook_mu);
+        std::erase(g_hook_loggers, this);
+        g_hook_loggers.push_back(this);
+        g_ffmpeg_logger = this;
+    }
     av_log_set_level(level_ >= RK_LOG_DEBUG ? AV_LOG_VERBOSE : AV_LOG_INFO);
     av_log_set_callback(ffmpeg_log_cb);
 }

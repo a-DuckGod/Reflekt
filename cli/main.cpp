@@ -54,6 +54,7 @@ const char* kUsage = R"(usage:
   reflekt-cli transcode <scene.json> -i <media file> -o <output>   (the Reflekt Transcode engine)
   reflekt-cli store-save <scene.json>
   reflekt-cli store-list
+  reflekt-cli approve network|file|attachment <value>   approve a scene's output destination on this PC
 )";
 
 bool g_verbose = false;
@@ -146,6 +147,7 @@ Args parse(int argc, char** argv) {
         else if (s == "-v") g_verbose = true;
         else if (s == "--help" || s == "-h") { fputs(kUsage, stdout); exit(0); }
         else if (a.scene.empty() && s[0] != '-') a.scene = s;
+        else if (a.cmd == "approve" && a.input.empty()) a.input = s;  // approve <kind> <value>
         else { fprintf(stderr, "unknown argument %s\n", s.c_str()); exit(2); }
     }
     return a;
@@ -405,6 +407,13 @@ int main(int argc, char** argv) {
         }
     } else if (a.cmd == "store-list") {
         printf("%s\n", rk_store_list_json(ctx));
+    } else if (a.cmd == "approve") {
+        if (rk_store_set_destination_trusted(ctx, a.scene.c_str(), a.input.c_str(), 1) != RK_OK) {
+            fprintf(stderr, "approve failed: %s\n", rk_context_last_error(ctx));
+            rc = 3;
+        } else {
+            printf("approved %s %s in %s\n", a.scene.c_str(), a.input.c_str(), rk_store_dir(ctx));
+        }
     } else {
         fputs(kUsage, stderr);
         rc = 2;

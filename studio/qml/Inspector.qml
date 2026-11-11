@@ -59,6 +59,35 @@ Rectangle {
             Accessible.name: lc.label
         }
     }
+    // Where output goes ("network" URL, "file" name pattern, "attachment" path) must be approved
+    // on this PC, like post-process commands. What the user types or picks is theirs: approve it
+    // right away (a file name inside the export folder needs nothing and records nothing).
+    function setApproved(key, kind, v) {
+        insp.set(key, v)
+        if (v) insp.doc.setDestinationTrusted(kind, v, true)
+    }
+    function approved(kind, v) { const dep = insp.doc.nodes; return insp.doc.isDestinationTrusted(kind, v) }
+    component ApprovalCard: Rectangle {
+        id: ac
+        property string destKind
+        property string value
+        property string message
+        Layout.fillWidth: true
+        implicitHeight: acCol.implicitHeight + 16
+        radius: Theme.radiusControl
+        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.10)
+        border.width: 1
+        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.4)
+        ColumnLayout {
+            id: acCol
+            x: 8; y: 8
+            width: parent.width - 16
+            spacing: Theme.s1
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; text: ac.message }
+            Text { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: ac.value }
+            PillButton { compact: true; kind: "primary"; text: qsTr("Approve"); onClicked: insp.doc.setDestinationTrusted(ac.destKind, ac.value, true) }
+        }
+    }
     component LSwitch: RowLayout {
         id: lsw
         property string label
@@ -266,7 +295,7 @@ Rectangle {
         ColumnLayout {
             spacing: Theme.s2
             readonly property var opts: studio.muxerOptions(insp.d.format)
-            FileDialog { id: attachDialog; title: qsTr("Attach a file (fonts, cover art…)"); onAccepted: { const a = (insp.d.attachments || []).slice(); a.push({ path: selectedFile.toString().replace("file:///", "") }); insp.set("attachments", a) } }
+            FileDialog { id: attachDialog; title: qsTr("Attach a file (fonts, cover art…)"); onAccepted: { const p = selectedFile.toString().replace("file:///", ""); const a = (insp.d.attachments || []).slice(); a.push({ path: p }); insp.set("attachments", a); insp.doc.setDestinationTrusted("attachment", p, true) } }
             LCombo {
                 label: qsTr("Container")
                 items: studio.muxers.filter(m => ["mp4", "mov", "matroska", "webm", "mxf", "avi", "mpegts", "flv", "wav", "flac", "mp3", "gif", "webp", "image2", "apng", "nut", "ogg", "adts"].indexOf(m.name) >= 0).map(m => ({ v: m.name, t: m.name + " — " + m.longName }))
@@ -284,10 +313,15 @@ Rectangle {
                 Repeater {
                     model: insp.d.attachments || []
                     delegate: RowLayout {
+                        id: attRow
                         required property var modelData
                         required property int index
+                        readonly property string path: modelData && typeof modelData.path === "string" ? modelData.path : ""
+                        readonly property bool ok: path === "" || insp.approved("attachment", path)
                         Layout.fillWidth: true
-                        Text { text: modelData.path; elide: Text.ElideMiddle; Layout.fillWidth: true; color: Theme.text }
+                        Text { text: attRow.path; elide: Text.ElideMiddle; Layout.fillWidth: true; color: attRow.ok ? Theme.text : Theme.warn }
+                        Text { visible: !attRow.ok; text: qsTr("⚠ not approved, left out"); color: Theme.warn; font.pixelSize: 11 }
+                        PillButton { compact: true; visible: !attRow.ok; kind: "primary"; text: qsTr("Approve"); onClicked: insp.doc.setDestinationTrusted("attachment", attRow.path, true); Accessible.name: qsTr("Approve attachment %1").arg(attRow.path) }
                         PillButton { compact: true; kind: "ghost"; text: "×"; onClicked: { const a = insp.d.attachments.slice(); a.splice(index, 1); insp.set("attachments", a.length ? a : null) } }
                     }
                 }
@@ -310,14 +344,21 @@ Rectangle {
         id: fileC
         ColumnLayout {
             spacing: Theme.s2
-            LText { id: fn; label: qsTr("File name"); mono: true; value: insp.d.filename || "{host_path}"; onCommit: v => insp.set("filename", v) }
+            LText { id: fn; label: qsTr("File name"); mono: true; value: insp.d.filename || "{host_path}"; onCommit: v => insp.setApproved("filename", "file", v) }
+            ApprovalCard {
+                readonly property string pattern: typeof insp.d.filename === "string" && insp.d.filename !== "" ? insp.d.filename : "{host_path}"
+                visible: !insp.approved("file", pattern)
+                destKind: "file"
+                value: pattern
+                message: qsTr("⚠ Writes outside the folder you export to, and that isn't approved on this PC, so the export won't start. A scene from someone else could write anywhere: only approve a location you recognise.")
+            }
             Text { text: qsTr("Tokens (click to append)"); color: Theme.text2; font.pixelSize: Theme.caption }
             Flow {
                 Layout.fillWidth: true
                 spacing: 4
                 Repeater {
                     model: ["{host_path}", "{host_dir}", "{host_name}", "{scene}", "{date}", "{time}", "{iso_datetime}", "{width}", "{height}", "{fps}", "{ext}"]
-                    delegate: PillButton { required property string modelData; compact: true; text: modelData; onClicked: insp.set("filename", (insp.d.filename || "") + modelData) }
+                    delegate: PillButton { required property string modelData; compact: true; text: modelData; onClicked: insp.setApproved("filename", "file", (insp.d.filename || "") + modelData) }
                 }
             }
             LCombo { label: qsTr("If the file exists"); items: [{ v: "ask-host", t: qsTr("Let the host decide") }, { v: "overwrite", t: qsTr("Overwrite") }, { v: "increment", t: qsTr("Add a number") }]; value: insp.d.overwrite || "ask-host"; onCommit: v => insp.set("overwrite", v) }
@@ -327,7 +368,14 @@ Rectangle {
         id: netC
         ColumnLayout {
             spacing: Theme.s2
-            LText { label: qsTr("URL"); mono: true; value: insp.d.url || ""; placeholder: "srt://host:port  rtmp://…  udp://…"; onCommit: v => insp.set("url", v) }
+            LText { label: qsTr("URL"); mono: true; value: insp.d.url || ""; placeholder: "srt://host:port  rtmp://…  udp://…"; onCommit: v => insp.setApproved("url", "network", v) }
+            ApprovalCard {
+                readonly property string url: typeof insp.d.url === "string" ? insp.d.url : ""
+                visible: url !== "" && !insp.approved("network", url)
+                destKind: "network"
+                value: url
+                message: qsTr("⚠ Sends the video to an address that isn't approved on this PC, so the export won't start. A scene from someone else could send your video anywhere: only approve an address you recognise.")
+            }
             LSwitch { label: qsTr("Fail the export if this output fails"); checked: !!insp.d.failExportOnError; onCommit: v => insp.set("failExportOnError", v) }
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Sent by its own thread: a slow server never holds up the file outputs. If it can't keep up (about 10 s behind) or stops responding for 10 s, it's dropped, or the export fails when the switch above is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
             SectionHeader { text: qsTr("Protocol options") }
@@ -357,8 +405,14 @@ Rectangle {
             spacing: Theme.s2
             // Re-read on every doc change (approvals live outside the scene).
             readonly property bool trusted: { const dep = insp.doc.nodes; return insp.doc.isCommandTrusted(insp.n.id) }
-            // What the user types here is theirs: approve it on this PC right away.
-            function commit(key, v) { insp.set(key, v); if ((key === "command" ? v : insp.d.command)) insp.doc.setCommandTrusted(insp.n.id, true) }
+            // A command the user types is theirs: approve it on this PC right away. Editing the
+            // working folder keeps an approval the command already had (the pair is what is
+            // approved), but never approves a command that came in someone else's scene.
+            function commit(key, v) {
+                const wasTrusted = pp.trusted
+                insp.set(key, v)
+                if (key === "command" ? v : (wasTrusted && insp.d.command)) insp.doc.setCommandTrusted(insp.n.id, true)
+            }
             LText { label: qsTr("Command"); mono: true; value: insp.d.command || ""; placeholder: "\"C:\\tools\\notify.exe\" \"{output_path}\""; help: qsTr("Runs after a successful export. Tokens: {output_path} {output_dir} {output_name} {duration} {frames} {size_bytes} {scene} {date} {time}. Put quotes around paths."); onCommit: v => pp.commit("command", v) }
             LText { label: qsTr("Working folder"); value: insp.d.workingDir || ""; onCommit: v => pp.commit("workingDir", v) }
             LSwitch { label: qsTr("Wait for it to finish (output goes to the log)"); checked: insp.d.waitForExit !== false; onCommit: v => insp.set("waitForExit", v) }

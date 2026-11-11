@@ -349,8 +349,8 @@
           "properties": {
             "command": { "type": "string", "description": "Tokens: {output_path} {output_dir} {duration} {scene} {size_bytes}." },
             "workingDir": { "type": "string" },
-            "waitForExit": { "type": "boolean", "default": false },
-            "timeoutSec": { "type": "integer", "minimum": 0, "default": 0 }
+            "waitForExit": { "type": "boolean", "default": true },
+            "timeoutSeconds": { "type": "integer", "minimum": 1, "default": 600, "description": "With waitForExit: stop the command after this long." }
           },
           "additionalProperties": false
         }

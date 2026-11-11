@@ -13,6 +13,8 @@
 //   --fast          draw 8 frames once and hand out copies (the exporter becomes the limit)
 //   --audio-latency MS   every GetAudio call takes MS ms (Premiere's ~32 ms per quarter second)
 //   --audio-fail-at N    GetAudio fails once at sample N, and its position still moves
+//   --zero-fps-param     the frame-rate param reads 0 at export time (a broken preset)
+//   --expect-error TEXT  the export must be refused with a message containing TEXT
 #include <PrSDKAudioSuite.h>
 #include <PrSDKErrorSuite.h>
 #include <PrSDKExport.h>
@@ -63,6 +65,8 @@ struct Opts {
     int audio_latency_ms = 0;
     int64_t audio_fail_at = -1;
     std::string audio = "stereo";
+    bool zero_fps = false;
+    std::string expect_error;
     int width = 640, height = 360;
     PrTime tpf = kTicks / 30;
 } g;
@@ -569,6 +573,8 @@ int main(int argc, char** argv) {
         else if (a == "--fast") g.fast = true;
         else if (a == "--audio-latency") g.audio_latency_ms = atoi(argv[++i]);
         else if (a == "--audio-fail-at") g.audio_fail_at = _atoi64(argv[++i]);
+        else if (a == "--zero-fps-param") g.zero_fps = true;
+        else if (a == "--expect-error") g.expect_error = argv[++i];
     }
 
     static auto ps = make_param_suite();
@@ -739,6 +745,7 @@ int main(int argc, char** argv) {
     ex.endTime = g.tpf * g.frames;
     ex.timelineData = 1;
     ex.maximumRenderQuality = g.deep;
+    if (g.zero_fps) g_params[ADBEVideoFPS].v.value.timeValue = 0;
     prMALError r = entry(exSelExport2, &std, &ex, nullptr);
     printf("export returned %d, frames rendered by host %d, audio samples %lld\n", (int)r, g_frames_rendered, (long long)g_audio_pos);
     printf("audio fetched on %zu thread(s)\n", g_audio_threads.size());
@@ -750,7 +757,10 @@ int main(int argc, char** argv) {
                       : g_last_format == PrPixelFormat_YUV_420_MPEG2_FRAME_PICTURE_PLANAR_8u_709 ? "YUV420 8u"
                                                                          : "BGRA 8u";
     printf("render format: %s\n", g_frames_rendered ? fmt : "none");
-    if (g.cancel_after >= 0) {
+    if (!g.expect_error.empty()) {
+        check(r != malNoError, "export refused");
+        check(g_last_error.find(g.expect_error) != std::string::npos, ("refusal names the problem (got: " + g_last_error + ")").c_str());
+    } else if (g.cancel_after >= 0) {
         check(r == exportReturn_Abort, "export reports user cancel");
         check(g_last_error.empty(), ("cancel shows no error message" + (g_last_error.empty() ? std::string() : " (got: " + g_last_error + ")")).c_str());
     }

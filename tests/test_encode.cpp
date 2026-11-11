@@ -7,7 +7,9 @@
 #include <windows.h>
 #include <objbase.h>
 
+#include <cstdio>
 #include <filesystem>
+#include <future>
 #include <thread>
 
 using namespace th;
@@ -342,6 +344,7 @@ TEST_CASE("network output: a local TCP receiver gets every frame, alongside the 
     link(j, "venc", "mux2", "in0");
     link(j, "aenc", "mux2", "in1");
     link(j, "mux2", "net");
+    approve(j);
     auto out = out_path("net-file.mkv");
     auto r = encode(j, out, {});
     receiver.join();
@@ -359,6 +362,7 @@ TEST_CASE("network output that can't connect: non-fatal is skipped, fatal fails 
         node(j, "net", "output.network", {{"url", "tcp://127.0.0.1:1"}, {"failExportOnError", fatal}});  // nothing listens on port 1
         link(j, "venc", "mux2", "in0");
         link(j, "mux2", "net");
+        approve(j);
         return j;
     };
     auto out = out_path("net-skip.mkv");
@@ -400,6 +404,7 @@ TEST_CASE("network output whose server stops reading doesn't hold up the export"
          {{"url", "tcp://127.0.0.1:" + std::to_string(ntohs(addr.sin_port))}, {"protocolOptions", {{"rw_timeout", "2000000"}}}});
     link(j, "venc", "mux2", "in0");
     link(j, "mux2", "net");
+    approve(j);
     auto out = out_path("net-stalled.mkv");
     EncodeOpts o;
     o.width = 1280;
@@ -416,6 +421,64 @@ TEST_CASE("network output whose server stops reading doesn't hold up the export"
     CHECK(frames_of(stream(ffprobe(out), 0)) == 120);
     MESSAGE("export with a stalled network output took " << secs << " s");
     CHECK(secs < 15);  // bounded by the 2 s I/O timeout, not by the server
+}
+
+TEST_CASE("network output that must not fail, whose server stops reading: the export fails, it doesn't hang") {
+    // Small lossless frames: the encoder fills the 1500-packet send queue long before the
+    // 3 s I/O timeout gives up on the stalled server. The writer then failed the export but
+    // left the encoder waiting for room in that queue, and export_finish waited forever.
+    WSADATA wsa;
+    REQUIRE(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    REQUIRE(bind(ls, (sockaddr*)&addr, sizeof addr) == 0);
+    int len = sizeof addr;
+    getsockname(ls, (sockaddr*)&addr, &len);
+    listen(ls, 1);
+    SOCKET conn = INVALID_SOCKET;
+    std::thread acceptor([&] {
+        conn = accept(ls, nullptr, nullptr);
+        int rcvbuf = 4096;
+        setsockopt(conn, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof rcvbuf);
+    });
+
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}, {"crf", "0"}}}}, "matroska");
+    node(j, "mux2", "muxer", {{"format", "mpegts"}});
+    node(j, "net", "output.network",
+         {{"url", "tcp://127.0.0.1:" + std::to_string(ntohs(addr.sin_port))},
+          {"failExportOnError", true},
+          {"protocolOptions", {{"rw_timeout", "3000000"}}}});
+    link(j, "venc", "mux2", "in0");
+    link(j, "mux2", "net");
+    approve(j);
+    auto out = out_path("net-stalled-fatal.mkv");
+    EncodeOpts o;
+    o.width = 128;
+    o.height = 72;
+    o.frames = 30000;
+    o.audio_layout = "";
+    auto t0 = std::chrono::steady_clock::now();
+    auto job = std::async(std::launch::async, [&] { return encode(j, out, o); });
+    if (job.wait_for(std::chrono::seconds(90)) != std::future_status::ready) {
+        fprintf(stderr, "FAILED: the export with a failed network output hung in export_finish\n");
+        fflush(stderr);
+        TerminateProcess(GetCurrentProcess(), 3);  // the hung worker can't be joined
+    }
+    auto r = job.get();
+    auto secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    acceptor.join();
+    closesocket(conn);
+    closesocket(ls);
+    WSACleanup();
+    CHECK(r.begin == RK_OK);
+    CHECK(r.finish == RK_E_IO);
+    CHECK(r.error.find("tcp://127.0.0.1") != std::string::npos);
+    CHECK_FALSE(exists(out));  // partial file removed
+    MESSAGE("failed export with a stalled fatal network output took " << secs << " s");
+    CHECK(secs < 30);
 }
 
 TEST_CASE("post-process runs only when approved, with the result's tokens") {
@@ -444,7 +507,9 @@ TEST_CASE("post-process runs only when approved, with the result's tokens") {
     REQUIRE(fs::exists(marker_path));
     std::string text = th::run("cmd.exe /c type \"" + marker + "\"");
     auto size = fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
-    CHECK(text.find("pp.mkv|30|" + std::to_string(size) + "|" + j["name"].get<std::string>()) != std::string::npos);
+    // The scene name has spaces and {scene} isn't quoted in the command: it's passed as one
+    // quoted argument, which echo prints with its quotes.
+    CHECK(text.find("pp.mkv|30|" + std::to_string(size) + "|" + '\"' + j["name"].get<std::string>() + '\"') != std::string::npos);
     rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 0);
 }
 

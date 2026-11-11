@@ -10,13 +10,17 @@ namespace rk {
 
 std::filesystem::path default_store_dir();
 std::filesystem::path scene_path(const std::filesystem::path& store, const std::string& id);
+// The ids the store accepts: lowercase UUIDs (they become file names, so nothing else may reach scene_path).
+bool is_scene_id(const std::string& id);
 
 std::optional<std::string> read_text_file(const std::filesystem::path& p);
-// Write to a temp file in the same folder, flush, then atomically replace.
+// Write to a temp file in the same folder, flush, then atomically replace. Safe to call
+// from several threads at once (each call has its own temp file).
 bool write_file_atomic(const std::filesystem::path& p, const std::string& data, std::string& err);
 
 // Validates id, checks expected_revision (if > 0), bumps revision + modifiedAt, saves,
-// and copies the previous version into history/<id>/<revision>.json.
+// and copies the previous version into history/<id>/<revision>.json. The check and the
+// write hold the store lock, so two savers (threads or apps) can't both pass the check.
 bool save_scene(const std::filesystem::path& store, const std::string& utf8_json, long long expected_revision,
                 long long& out_revision, std::string& err);
 

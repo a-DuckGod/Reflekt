@@ -112,7 +112,15 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
         err = "unsupported host pixel format";
         return nullptr;
     }
+    if (!in.planes[0]) {  // the packed formats below read plane 0 without looking
+        err = "missing plane 0";
+        return nullptr;
+    }
     FramePtr f = make_frame();
+    if (!f) {
+        err = "out of memory allocating frame";
+        return nullptr;
+    }
     f->format = pf;
     f->width = info.width;
     f->height = info.height;
@@ -196,6 +204,7 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
 FramePtr import_audio_frame(const AVChannelLayout& layout, int sample_rate, const float* const* planes, int planar,
                             int nb_samples, int64_t pts) {
     FramePtr f = make_frame();
+    if (!f) return nullptr;
     f->format = AV_SAMPLE_FMT_FLTP;
     f->sample_rate = sample_rate;
     f->nb_samples = nb_samples;

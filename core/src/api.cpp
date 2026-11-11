@@ -4,6 +4,7 @@
 #include "postprocess.h"
 #include "store.h"
 #include "transcode.h"
+#include "trust.h"
 
 #include <reflekt/product_config.h>
 
@@ -132,6 +133,28 @@ RK_API rk_result RK_CALL rk_store_set_command_trusted(rk_context* ctx, const cha
     RK_GUARD(return RK_E_INTERNAL)
 }
 
+RK_API int32_t RK_CALL rk_store_is_destination_trusted(rk_context* ctx, const char* kind, const char* value) {
+    if (!ctx || !kind || !value) return 0;
+    try {
+        return rk::is_destination_kind(kind) && rk::is_destination_trusted(ctx->store_dir, kind, value) ? 1 : 0;
+    }
+    RK_GUARD(return 0)
+}
+
+RK_API rk_result RK_CALL rk_store_set_destination_trusted(rk_context* ctx, const char* kind, const char* value, int32_t trusted) {
+    if (!ctx || !kind || !value) return RK_E_INVALID_ARG;
+    try {
+        std::string err;
+        if (!rk::set_destination_trusted(ctx->store_dir, kind, value, trusted != 0, err)) {
+            std::lock_guard lk(ctx->mu);
+            ctx->last_error = err;
+            return rk::is_destination_kind(kind) ? RK_E_IO : RK_E_INVALID_ARG;
+        }
+        return RK_OK;
+    }
+    RK_GUARD(return RK_E_INTERNAL)
+}
+
 RK_API int32_t RK_CALL rk_store_sync_library(rk_context* ctx, const char* library_dir) {
     if (!ctx || !library_dir) return -1;
     try {
@@ -175,7 +198,14 @@ RK_API rk_result RK_CALL rk_scene_load_json(rk_context* ctx, const char* json, r
 
 RK_API rk_result RK_CALL rk_scene_load_from_store(rk_context* ctx, const char* scene_id, rk_scene** out) {
     if (!ctx || !scene_id || !out) return RK_E_INVALID_ARG;
+    *out = nullptr;
     try {
+        // The id becomes a file name: ..\..\x must not read files outside the store.
+        if (!rk::is_scene_id(scene_id)) {
+            std::lock_guard lk(ctx->mu);
+            ctx->last_error = std::string("not a scene id (a lowercase UUID): ") + scene_id;
+            return RK_E_INVALID_ARG;
+        }
         auto txt = rk::read_text_file(rk::scene_path(ctx->store_dir, scene_id));
         if (!txt) {
             std::lock_guard lk(ctx->mu);

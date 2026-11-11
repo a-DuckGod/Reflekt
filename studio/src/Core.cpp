@@ -109,6 +109,14 @@ bool Core::setCommandTrusted(const QString& command, const QString& workingDir, 
     return ctx_ && rk_store_set_command_trusted(ctx_, command.toUtf8().constData(), workingDir.toUtf8().constData(), trusted ? 1 : 0) == RK_OK;
 }
 
+bool Core::isDestinationTrusted(const QString& kind, const QString& value) {
+    return ctx_ && rk_store_is_destination_trusted(ctx_, kind.toUtf8().constData(), value.toUtf8().constData()) == 1;
+}
+
+bool Core::setDestinationTrusted(const QString& kind, const QString& value, bool trusted) {
+    return ctx_ && rk_store_set_destination_trusted(ctx_, kind.toUtf8().constData(), value.toUtf8().constData(), trusted ? 1 : 0) == RK_OK;
+}
+
 int Core::syncLibrary() {
     if (!ctx_) return 0;
     return rk_store_sync_library(ctx_, QDir::toNativeSeparators(libraryDir()).toUtf8().constData());

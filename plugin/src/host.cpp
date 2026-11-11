@@ -44,13 +44,28 @@ void copy_u16(const std::string& utf8, prUTF16Char* dst, size_t cap) {
     dst[n] = 0;
 }
 
+namespace {
+// The full path of a loaded module (nullptr: the host exe). Grows the buffer, so installs
+// under long paths (past MAX_PATH) still resolve.
+std::wstring module_path(HMODULE m) {
+    std::wstring p(MAX_PATH, L'\0');
+    for (;;) {
+        DWORD n = GetModuleFileNameW(m, p.data(), (DWORD)p.size());
+        if (n == 0) return {};
+        if (n < p.size()) {
+            p.resize(n);
+            return p;
+        }
+        p.resize(p.size() * 2);
+    }
+}
+}  // namespace
+
 std::wstring module_dir() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&module_dir), &self);
-    wchar_t p[MAX_PATH];
-    GetModuleFileNameW(self, p, MAX_PATH);
-    return fs::path(p).parent_path().wstring();
+    return fs::path(module_path(self)).parent_path().wstring();
 }
 
 namespace {
@@ -61,25 +76,36 @@ std::wstring widen(const std::string& s) {
 }
 
 std::wstring reg_install_dir() {
-    wchar_t buf[MAX_PATH] = {};
-    DWORD size = sizeof buf;
     std::wstring key = widen(REFLEKT_REGISTRY_KEY);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"InstallDir", RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS) return buf;
-    return {};
+    DWORD size = 0;  // bytes, including the terminator
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"InstallDir", RRF_RT_REG_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS ||
+        size < sizeof(wchar_t))
+        return {};
+    std::wstring buf(size / sizeof(wchar_t), L'\0');
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"InstallDir", RRF_RT_REG_SZ, nullptr, buf.data(), &size) != ERROR_SUCCESS)
+        return {};
+    buf.resize(wcsnlen(buf.c_str(), buf.size()));
+    return buf;
 }
 
-std::string host_name() {
-    wchar_t p[MAX_PATH];
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    return narrow(fs::path(p).stem().wstring());
+std::string host_name() { return narrow(fs::path(module_path(nullptr)).stem().wstring()); }
+
+// An environment variable of any length; empty when unset.
+std::wstring env_var(const wchar_t* name) {
+    DWORD n = GetEnvironmentVariableW(name, nullptr, 0);  // size including the terminator
+    if (n == 0) return {};
+    std::wstring v(n, L'\0');
+    n = GetEnvironmentVariableW(name, v.data(), (DWORD)v.size());
+    if (n == 0 || n >= v.size()) return {};
+    v.resize(n);
+    return v;
 }
 }  // namespace
 
 // ---------------------------------------------------------------- core
 
 std::wstring core_dir() {
-    wchar_t env[MAX_PATH];
-    if (GetEnvironmentVariableW(L"REFLEKT_CORE_DIR", env, MAX_PATH) > 0) return env;
+    if (std::wstring env = env_var(L"REFLEKT_CORE_DIR"); !env.empty()) return env;
     std::wstring reg = reg_install_dir();
     if (!reg.empty()) return reg + L"\\bin";
     PWSTR pf = nullptr;
@@ -108,9 +134,8 @@ Core& core() {
         std::string host = host_name();
         d.host_name = host.c_str();
         // Test hook: point the plug-in at a private preset store.
-        wchar_t store[MAX_PATH];
         std::string store_utf8;
-        if (GetEnvironmentVariableW(L"REFLEKT_STORE_DIR", store, MAX_PATH) > 0) {
+        if (std::wstring store = env_var(L"REFLEKT_STORE_DIR"); !store.empty()) {
             store_utf8 = narrow(store);
             d.store_dir = store_utf8.c_str();
         }
@@ -237,6 +262,11 @@ SceneInfo inspect(const std::string& scene_json) {
     si.summary = c.api.rk_scene_summary(sc);
     si.extension = c.api.rk_scene_primary_extension(sc);
     si.hints = json::parse(c.api.rk_scene_host_hints_json(sc), nullptr, false);
+    // Callers read hints["video"].value(...), which throws on anything but an object: the core
+    // answers "{}" if it can't describe the scene, so fill in empty groups (their defaults apply).
+    if (!si.hints.is_object()) si.hints = json::object();
+    for (const char* k : {"video", "audio"})
+        if (!si.hints[k].is_object()) si.hints[k] = json::object();
     json f = json::parse(c.api.rk_scene_validate_json(sc, nullptr, nullptr), nullptr, false);
     if (f.is_array())
         for (auto& x : f) {

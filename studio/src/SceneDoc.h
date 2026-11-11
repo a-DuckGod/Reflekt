@@ -95,6 +95,10 @@ public:
     // Post-process commands run only when approved on this PC (see core postprocess.h).
     Q_INVOKABLE bool isCommandTrusted(const QString& nodeId) const;
     Q_INVOKABLE void setCommandTrusted(const QString& nodeId, bool trusted);
+    // Output destinations ("network" URL, "file" name pattern, "attachment" path) need the same
+    // approval. Approving a value that needs none (a file name inside the export folder) records nothing.
+    Q_INVOKABLE bool isDestinationTrusted(const QString& kind, const QString& value) const;
+    Q_INVOKABLE void setDestinationTrusted(const QString& kind, const QString& value, bool trusted);
 
     // ---- modes ----
     Q_INVOKABLE void applyQuick(const QVariantMap& settings);  // regenerates the graph (undoable)

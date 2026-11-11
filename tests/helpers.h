@@ -44,6 +44,8 @@ struct EncodeResult {
     long long frames = 0;
 };
 EncodeResult encode(const json& scene, const std::string& out, const EncodeOpts& o = {});
+// Approves on the test store every network URL, output file name and attachment the scene names.
+void approve(const json& scene);
 
 // ---- inspection ----
 json ffprobe(const std::string& path);  // streams + format + chapters, with frame counts

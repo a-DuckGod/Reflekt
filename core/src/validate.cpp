@@ -2,9 +2,11 @@
 // nodes, the plug-in refuses to export while errors remain, the CLI prints them.
 #include "context.h"
 #include "postprocess.h"
+#include "trust.h"
 #include "util.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 extern "C" {
@@ -77,7 +79,7 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
         add(Severity::Error, "E_MEDIA_MISMATCH", name + " is an " + std::string(c->type == AVMEDIA_TYPE_VIDEO ? "video" : "audio") + " encoder but the node is set to " + n.str("media") + ".");
         return;
     }
-    if ((c->capabilities & AV_CODEC_CAP_EXPERIMENTAL) && !n.data.value("allowExperimental", false))
+    if ((c->capabilities & AV_CODEC_CAP_EXPERIMENTAL) && !n.flag("allowExperimental", false))
         add(Severity::Error, "E_EXPERIMENTAL", name + " is marked experimental by FFmpeg. Turn on 'Allow experimental' to use it.");
     if (is_hw_encoder_name(name)) {
         auto p = probe_hw_encoder(ctx, name);
@@ -155,6 +157,171 @@ void check_filter(const Node& n, std::vector<Finding>& out) {
         out.push_back({Severity::Error, n.id, "E_MEDIA_MISMATCH", "Filter '" + name + "' works on " + (t == AVMEDIA_TYPE_VIDEO ? "video" : "audio") + "."});
 }
 
+// ---- setting types ----
+// Scene files are shared and hand-edited, so a setting can have the wrong JSON type. A value
+// the export reads strictly would stop it (an error here); the others are silently ignored
+// (a warning). Either way the editor shows it before anyone exports.
+enum class Want { Text, Integer, Number, Boolean, Group, TextGroup, Pair, IntegerOrText };
+
+struct FieldRule {
+    NodeType type;
+    const char* path;  // inside the node's data, '.' between levels
+    Want want;
+    bool breaks;  // the export can't run with a wrong value
+};
+
+const FieldRule kFieldRules[] = {
+    {NodeType::InputVideo, "colorRange", Want::Text, false},
+    {NodeType::InputVideo, "colorSpace", Want::Text, false},
+    {NodeType::InputVideo, "colorPrimaries", Want::Text, false},
+    {NodeType::InputVideo, "colorTransfer", Want::Text, false},
+    {NodeType::InputVideo, "alpha", Want::Text, false},
+    {NodeType::InputAudio, "layout51", Want::Text, false},
+    {NodeType::InputAudio, "language", Want::Text, false},
+    {NodeType::InputAudio, "title", Want::Text, false},
+    {NodeType::Filter, "filter", Want::Text, false},
+    {NodeType::Filter, "media", Want::Text, false},
+    {NodeType::Filter, "options", Want::TextGroup, false},
+    {NodeType::Filter, "raw", Want::Text, false},
+    {NodeType::Encoder, "encoder", Want::Text, false},
+    {NodeType::Encoder, "media", Want::Text, false},
+    {NodeType::Encoder, "pixelFormat", Want::Text, false},
+    {NodeType::Encoder, "sampleFormat", Want::Text, false},
+    {NodeType::Encoder, "sampleRate", Want::IntegerOrText, false},
+    {NodeType::Encoder, "channelLayout", Want::Text, false},
+    {NodeType::Encoder, "global", Want::Group, false},
+    {NodeType::Encoder, "global.g", Want::Integer, true},
+    {NodeType::Encoder, "global.bf", Want::Integer, true},
+    {NodeType::Encoder, "global.threads", Want::Integer, true},
+    {NodeType::Encoder, "global.slices", Want::Integer, true},
+    {NodeType::Encoder, "global.codecTag", Want::Text, true},
+    {NodeType::Encoder, "global.bitrate", Want::Text, true},
+    {NodeType::Encoder, "global.maxrate", Want::Text, true},
+    {NodeType::Encoder, "global.bufsize", Want::Text, true},
+    {NodeType::Encoder, "options", Want::TextGroup, false},
+    {NodeType::Encoder, "sideData", Want::Group, true},
+    {NodeType::Encoder, "sideData.masteringDisplay", Want::Group, false},
+    {NodeType::Encoder, "sideData.masteringDisplay.r", Want::Pair, true},
+    {NodeType::Encoder, "sideData.masteringDisplay.g", Want::Pair, true},
+    {NodeType::Encoder, "sideData.masteringDisplay.b", Want::Pair, true},
+    {NodeType::Encoder, "sideData.masteringDisplay.whitePoint", Want::Pair, true},
+    {NodeType::Encoder, "sideData.masteringDisplay.minLuminance", Want::Number, true},
+    {NodeType::Encoder, "sideData.masteringDisplay.maxLuminance", Want::Number, true},
+    {NodeType::Encoder, "sideData.contentLight", Want::Group, true},
+    {NodeType::Encoder, "sideData.contentLight.maxCLL", Want::Integer, true},
+    {NodeType::Encoder, "sideData.contentLight.maxFALL", Want::Integer, true},
+    {NodeType::Encoder, "sideData.stereo3d", Want::Text, true},
+    {NodeType::Encoder, "sideData.spherical", Want::Text, true},
+    {NodeType::Encoder, "allowExperimental", Want::Boolean, true},
+    {NodeType::Muxer, "format", Want::Text, false},
+    {NodeType::Muxer, "options", Want::TextGroup, false},
+    {NodeType::Muxer, "chapters", Want::Text, false},
+    {NodeType::Muxer, "metadata", Want::TextGroup, false},
+    {NodeType::OutputFile, "filename", Want::Text, false},
+    {NodeType::OutputNetwork, "url", Want::Text, false},
+    {NodeType::OutputNetwork, "protocolOptions", Want::TextGroup, false},
+    {NodeType::OutputNetwork, "failExportOnError", Want::Boolean, true},
+    {NodeType::PostProcess, "command", Want::Text, false},
+    {NodeType::PostProcess, "workingDir", Want::Text, false},
+    {NodeType::PostProcess, "waitForExit", Want::Boolean, true},
+    {NodeType::PostProcess, "timeoutSeconds", Want::Integer, true},
+};
+
+const char* want_text(Want w) {
+    switch (w) {
+        case Want::Text: return "text (in quotes)";
+        case Want::Integer: return "a whole number";
+        case Want::Number: return "a number";
+        case Want::Boolean: return "true or false";
+        case Want::Group: return "a group of settings";
+        case Want::TextGroup: return "a group of text settings";
+        case Want::Pair: return "a list of two numbers";
+        case Want::IntegerOrText: return "a whole number or text";
+    }
+    return "?";
+}
+
+std::string got_text(const json& v) {
+    if (v.is_string()) return "the text " + v.dump();
+    if (v.is_number() || v.is_boolean()) return v.dump();
+    if (v.is_array()) return "a list";
+    if (v.is_object()) return "a group of settings";
+    return "null";
+}
+
+bool is_whole(const json& v) {
+    return v.is_number_integer() || (v.is_number_float() && std::trunc(v.get<double>()) == v.get<double>());
+}
+
+bool matches(Want w, const json& v) {
+    switch (w) {
+        case Want::Text: return v.is_string();
+        case Want::Integer: return is_whole(v);
+        case Want::Number: return v.is_number();
+        case Want::Boolean: return v.is_boolean();
+        case Want::Group: case Want::TextGroup: return v.is_object();
+        case Want::Pair: return v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number();
+        case Want::IntegerOrText: return is_whole(v) || v.is_string();
+    }
+    return true;
+}
+
+// The value at a '.'-separated path, or null when it (or a level above it) isn't there.
+// A level that isn't a group is reported by its own rule.
+const json* find_path(const json& data, const std::string& path) {
+    const json* cur = &data;
+    size_t start = 0;
+    while (true) {
+        size_t dot = path.find('.', start);
+        if (!cur->is_object()) return nullptr;
+        auto it = cur->find(path.substr(start, dot == std::string::npos ? std::string::npos : dot - start));
+        if (it == cur->end()) return nullptr;
+        cur = &*it;
+        if (dot == std::string::npos) return cur;
+        start = dot + 1;
+    }
+}
+
+void check_field_types(const Node& n, std::vector<Finding>& out) {
+    auto report = [&](bool breaks, const std::string& path, const std::string& want, const json& got) {
+        out.push_back({breaks ? Severity::Error : Severity::Warning, n.id, breaks ? "E_FIELD_TYPE" : "W_FIELD_TYPE",
+                       n.label + ": the setting '" + path + "' has the wrong type: it should be " + want + ", not " + got_text(got) +
+                           (breaks ? ". The export can't run until it's corrected." : ", so it's ignored.")});
+    };
+    for (const auto& r : kFieldRules) {
+        if (r.type != n.type) continue;
+        const json* v = find_path(n.data, r.path);
+        if (!v) continue;
+        if (!matches(r.want, *v)) {
+            report(r.breaks, r.path, want_text(r.want), *v);
+        } else if (r.want == Want::TextGroup) {
+            for (auto& [k, x] : v->items())
+                if (!x.is_string()) report(false, std::string(r.path) + "." + k, "text (in quotes, e.g. \"18\")", x);
+        }
+    }
+    if (n.type == NodeType::InputAudio && n.data.contains("tracks")) {
+        // "mix" or a list of host track numbers; the export reads the first entry as a number.
+        const json& t = n.data["tracks"];
+        const bool ok = t == "mix" || (t.is_array() && !t.empty() && std::all_of(t.begin(), t.end(), [](const json& x) { return x.is_number_integer(); }));
+        if (!ok) report(t.is_array() && !t.empty() && !t[0].is_number(), "tracks", "\"mix\" or a list of track numbers", t);
+    }
+    if (n.type == NodeType::Muxer && n.data.contains("attachments")) {
+        // Read (and then strictly) only by the MKV muxer.
+        const bool breaks = n.str("format") == "matroska";
+        const json& a = n.data["attachments"];
+        if (!a.is_array() && !a.is_null()) {
+            report(breaks, "attachments", "a list of files", a);
+        } else if (a.is_array()) {
+            for (size_t i = 0; i < a.size(); ++i) {
+                const std::string at = "attachments[" + std::to_string(i) + "]";
+                if (!a[i].is_object()) { report(breaks, at, "a group with a \"path\"", a[i]); continue; }
+                for (const char* k : {"path", "mimeType"})
+                    if (a[i].contains(k) && !a[i][k].is_string()) report(breaks, at + "." + k, want_text(Want::Text), a[i][k]);
+            }
+        }
+    }
+}
+
 }  // namespace
 
 std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_stream_info*, const rk_audio_info*) {
@@ -165,6 +332,8 @@ std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_st
                        "This scene was saved by a newer version of Reflekt (schema " + std::to_string(s.schemaVersion) + "). Update Reflekt to use it."});
         return out;
     }
+    for (auto& n : s.nodes)
+        if (n.enabled) check_field_types(n, out);
 
     for (auto& c : g.chains) {
         for (auto* f : c.filters) check_filter(*f, out);
@@ -196,9 +365,30 @@ std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_st
             out.push_back({Severity::Error, mn.id, "E_IMAGE_STREAMS", fmt + " can hold exactly one video stream and no audio."});
         if (mn.data.contains("attachments") && !mn.data["attachments"].empty() && fmt != "matroska")
             out.push_back({Severity::Warning, mn.id, "W_ATTACHMENTS_IGNORED", "File attachments are only written to MKV; they will be ignored."});
+        if (fmt == "matroska" && mn.data.contains("attachments") && mn.data["attachments"].is_array()) {
+            for (auto& a : mn.data["attachments"]) {
+                if (!a.is_object() || !a.contains("path") || !a["path"].is_string()) continue;  // a type finding
+                const std::string path = a["path"].get<std::string>();
+                if (!path.empty() && !is_destination_trusted(ctx->store_dir, "attachment", path))
+                    out.push_back({Severity::Warning, mn.id, "W_ATTACHMENT_UNAPPROVED",
+                                   "This scene attaches " + path + ", which hasn't been approved on this PC, so it will be left out. "
+                                   "A scene from someone else could attach any of your files: approve it in Reflekt Studio only if you recognise it."});
+            }
+        }
         for (auto* o : rm.outputs) {
+            if (o->type == NodeType::OutputFile) {
+                const std::string fn = o->str("filename", "{host_path}");
+                if (!is_destination_trusted(ctx->store_dir, "file", fn))
+                    out.push_back({Severity::Error, o->id, "E_OUTPUT_UNAPPROVED",
+                                   o->label + " writes to " + fn + ", outside the folder you export to, and that hasn't been approved on this PC. "
+                                   "A scene from someone else could write anywhere: approve it in Reflekt Studio only if you recognise it."});
+            }
             if (o->type == NodeType::OutputNetwork) {
                 std::string url = o->str("url");
+                if (!url.empty() && !is_destination_trusted(ctx->store_dir, "network", url))
+                    out.push_back({Severity::Error, o->id, "E_OUTPUT_UNAPPROVED",
+                                   o->label + " sends the video to " + url + ", which hasn't been approved on this PC. "
+                                   "A scene from someone else could send your video anywhere: approve it in Reflekt Studio only if you recognise it."});
                 const char* proto = avio_find_protocol_name(url.c_str());
                 if (!proto) {
                     out.push_back({Severity::Error, o->id, "E_PROTOCOL_UNAVAILABLE", "This FFmpeg build cannot open '" + url + "'."});
@@ -210,7 +400,7 @@ std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_st
                 else if ((pr == "srt" || pr == "udp" || pr == "rtp") && fmt != "mpegts" && fmt != "rtp_mpegts")
                     out.push_back({Severity::Warning, o->id, "W_NETWORK_CONTAINER",
                                    pr + " carries a continuous stream; use MPEG-TS (this output uses " + fmt + ")."});
-                if (!o->data.value("failExportOnError", false) && g.muxers.size() == 1 && rm.outputs.size() == 1)
+                if (!o->flag("failExportOnError", false) && g.muxers.size() == 1 && rm.outputs.size() == 1)
                     out.push_back({Severity::Info, o->id, "I_NETWORK_ONLY",
                                    "This scene only streams. If the stream fails the export still succeeds; turn on 'Fail the export if this output fails' to be told."});
             }
@@ -299,7 +489,7 @@ std::string scene_host_hints(const Scene& s) {
         } else {
             audio = true;
             const json& t = c.input->data.value("tracks", json("mix"));
-            int want = t.is_array() && !t.empty() ? t[0].get<int>() : -1;
+            int want = t.is_array() && !t.empty() && t[0].is_number() ? t[0].get<int>() : -1;  // a wrong type is a finding
             if (std::find(tracks.begin(), tracks.end(), want) == tracks.end()) tracks.push_back(want);
         }
     }
@@ -326,7 +516,8 @@ std::string scene_summary(const Scene& s) {
         for (auto& in : rm.inputs) {
             const Node& e = *g.chains[in.chain].encoder;
             std::string p = e.str("encoder");
-            std::string br = e.data.contains("global") ? e.data["global"].value("bitrate", "") : "";
+            const json* brj = find_path(e.data, "global.bitrate");
+            std::string br = brj && brj->is_string() ? brj->get<std::string>() : "";
             if (auto v = opt(e, "crf"); !v.empty()) p += " CRF " + v;
             else if (auto v2 = opt(e, "cq"); !v2.empty()) p += " CQ " + v2;
             else if (auto v3 = opt(e, "qp"); !v3.empty()) p += " QP " + v3;

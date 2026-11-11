@@ -156,7 +156,7 @@ rk_context::HwProbe probe_hw_encoder_here(rk_context* ctx, const std::string& na
         res.reason = "needs GPU-side frames; not supported by Reflekt yet";
     } else {
         FfmpegCapture cap;
-        CodecCtxPtr cc(avcodec_alloc_context3(c));
+        CodecCtxPtr cc(checked(avcodec_alloc_context3(c)));
         const bool video = c->type == AVMEDIA_TYPE_VIDEO;
         int r = 0;
         if (video) {
@@ -179,7 +179,7 @@ rk_context::HwProbe probe_hw_encoder_here(rk_context* ctx, const std::string& na
             auto l = last_line(cap.text());
             res.reason = l.empty() ? av_err(r) : l;
         } else {
-            auto f = make_frame();
+            FramePtr f(checked(av_frame_alloc()));
             f->pts = 0;
             if (video) {
                 f->format = cc->pix_fmt;

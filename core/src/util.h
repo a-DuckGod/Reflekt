@@ -2,6 +2,7 @@
 #pragma once
 
 #include <memory>
+#include <new>
 #include <string>
 #include <string_view>
 
@@ -38,6 +39,15 @@ using GraphPtr = std::unique_ptr<AVFilterGraph, GraphDeleter>;
 
 inline FramePtr make_frame() { return FramePtr(av_frame_alloc()); }
 inline PacketPtr make_packet() { return PacketPtr(av_packet_alloc()); }
+
+// For allocations whose failure can only mean out of memory, on paths that run inside a try
+// (export_begin, the Transcode worker, the C API guards): throws std::bad_alloc instead of
+// handing back a null pointer the next line would dereference.
+template <class T>
+T* checked(T* p) {
+    if (!p) throw std::bad_alloc();
+    return p;
+}
 
 // Error carrying a stable code (used by findings and rk_export_last_error).
 struct Error {

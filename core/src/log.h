@@ -4,6 +4,7 @@
 
 #include <reflekt/reflekt.h>
 
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -34,12 +35,13 @@ public:
     static rk_phase current_phase();
     static void set_current_phase(rk_phase p);
 
-    // Routes av_log into this logger (process-wide; last configured logger wins).
+    // Routes av_log into this logger (process-wide; the newest open context's logger wins, and
+    // when it closes the hook goes back to the previous one that is still open).
     void install_ffmpeg_hook();
 
 private:
     std::mutex mu_;
-    rk_log_level level_ = RK_LOG_INFO;
+    std::atomic<rk_log_level> level_{RK_LOG_INFO};  // read without the lock on every log call
     rk_log_fn fn_ = nullptr;
     void* user_ = nullptr;
     FILE* file_ = nullptr;

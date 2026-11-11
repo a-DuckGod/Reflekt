@@ -1,7 +1,8 @@
 // Watch folders: new media files that finish arriving in a watched folder are
 // queued with that folder's scene. Each file is handled once (remembered by
-// path + size + modification time in <store>/transcode-watch.json), and the
-// outputs Reflekt writes are never picked up again.
+// path + size + modification time in <store>/transcode-watch.json, which drops
+// files deleted or changed since on each start), and the outputs Reflekt
+// writes are never picked up again.
 #pragma once
 
 #include "Naming.h"

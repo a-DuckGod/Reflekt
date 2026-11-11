@@ -156,5 +156,9 @@ expect (($p -match 'codec_name=flac') -and -not ($p -match 'codec_type=video')) 
 $f = run "cancel" "x264.json" "cancelled.mkv" @('--frames', '300', '--cancel-after', '40')
 expect (-not (Test-Path $f)) "partial file deleted"
 
+# 7) no frame rate from the host (a broken preset): refused with a reason, not a divide-by-zero crash
+$f = run "no frame rate" "x264.json" "no-fps.mkv" @('--frames', '10', '--zero-fps-param', '--expect-error', 'frame rate')
+expect (-not (Test-Path $f)) "nothing written"
+
 Write-Host ""
 if ($failed) { Write-Host "$failed check(s) failed" -ForegroundColor Red; exit 1 } else { Write-Host "all plug-in harness checks passed" -ForegroundColor Green }

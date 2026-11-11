@@ -158,7 +158,20 @@ void WatchFolders::save() {
 void WatchFolders::loadHandled() {
     QFile f(handledFile());
     if (!f.open(QIODevice::ReadOnly)) return;
-    for (const auto& v : QJsonDocument::fromJson(f.readAll()).array()) handled_.insert(v.toString());
+    const QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    f.close();
+    // Forget files that were deleted or changed since: their keys can never match again, and
+    // the list would otherwise grow forever. A key is kept while its folder can't be reached
+    // (an offline share or drive), so its files aren't queued again when it comes back.
+    for (const auto& v : arr) {
+        const QString k = v.toString();
+        const int sizeBar = k.lastIndexOf('|', k.lastIndexOf('|') - 1);
+        if (sizeBar <= 0) continue;  // not a key we wrote
+        const QString path = k.left(sizeBar);
+        const QFileInfo fi(path);
+        if (!fi.dir().exists() || (fi.isFile() && key(path) == k)) handled_.insert(k);
+    }
+    if (handled_.size() != arr.size()) saveHandled();
 }
 
 void WatchFolders::saveHandled() {

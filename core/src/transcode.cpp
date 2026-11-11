@@ -82,11 +82,44 @@ struct AudioRt {
     int stream = -1;
     CodecCtxPtr dec;
     std::unique_ptr<SwrContext, SwrDeleter> swr;
-    AVChannelLayout layout{};
+    AVChannelLayout layout{};  // what the export input was declared with (fixed for the whole run)
+    int out_rate = 0;
+    // What swr currently expects. A stream can change format, rate or channels mid-file
+    // (TV recordings, concatenated files); swr is then rebuilt to keep the declared output.
+    AVChannelLayout in_layout{};
+    AVSampleFormat in_fmt = AV_SAMPLE_FMT_NONE;
+    int in_rate = 0;
     std::vector<uint32_t> export_inputs;  // indices into the export's audio inputs fed by this stream
     double seconds = 0;
-    ~AudioRt() { av_channel_layout_uninit(&layout); }
+    ~AudioRt() {
+        av_channel_layout_uninit(&layout);
+        av_channel_layout_uninit(&in_layout);
+    }
 };
+
+// The layout a decoded frame really has (an unspecified order becomes the default for its count).
+AVChannelLayout frame_layout(const AVFrame* f) {
+    AVChannelLayout l{};
+    if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&l, f->ch_layout.nb_channels);
+    else av_channel_layout_copy(&l, &f->ch_layout);
+    return l;
+}
+
+// (Re)builds swr to convert from the given input to the stream's declared output.
+bool setup_swr(AudioRt& a, const AVChannelLayout& in_layout, AVSampleFormat in_fmt, int in_rate) {
+    SwrContext* swr = nullptr;
+    swr_alloc_set_opts2(&swr, &a.layout, AV_SAMPLE_FMT_FLTP, a.out_rate, &in_layout, in_fmt, in_rate, 0, nullptr);
+    if (!swr || swr_init(swr) < 0) {
+        swr_free(&swr);
+        return false;
+    }
+    a.swr.reset(swr);
+    av_channel_layout_uninit(&a.in_layout);
+    av_channel_layout_copy(&a.in_layout, &in_layout);
+    a.in_fmt = in_fmt;
+    a.in_rate = in_rate;
+    return true;
+}
 
 void run(rk_transcode* t) {
     Logger::set_current_phase(RK_PHASE_PRE_INIT);
@@ -122,7 +155,7 @@ void run(rk_transcode* t) {
         AVStream* st = ic->streams[vs];
         const AVCodec* dc = avcodec_find_decoder(st->codecpar->codec_id);
         if (!dc) return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, std::string("No decoder for ") + avcodec_get_name(st->codecpar->codec_id));
-        vdec.reset(avcodec_alloc_context3(dc));
+        vdec.reset(checked(avcodec_alloc_context3(dc)));
         avcodec_parameters_to_context(vdec.get(), st->codecpar);
         vdec->pkt_timebase = st->time_base;
         vdec->thread_count = 0;
@@ -178,7 +211,7 @@ void run(rk_transcode* t) {
                 t->ctx->log.log(RK_LOG_WARN, "audio stream {}: no decoder for {}; skipped", sidx, avcodec_get_name(st->codecpar->codec_id));
                 continue;
             }
-            a->dec.reset(avcodec_alloc_context3(dc));
+            a->dec.reset(checked(avcodec_alloc_context3(dc)));
             avcodec_parameters_to_context(a->dec.get(), st->codecpar);
             a->dec->pkt_timebase = st->time_base;
             if (int r = avcodec_open2(a->dec.get(), dc, nullptr); r < 0) {
@@ -187,20 +220,16 @@ void run(rk_transcode* t) {
             }
             if (a->dec->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&a->layout, a->dec->ch_layout.nb_channels);
             else av_channel_layout_copy(&a->layout, &a->dec->ch_layout);
-            SwrContext* swr = nullptr;
-            swr_alloc_set_opts2(&swr, &a->layout, AV_SAMPLE_FMT_FLTP, a->dec->sample_rate, &a->layout, a->dec->sample_fmt,
-                                a->dec->sample_rate, 0, nullptr);
-            if (!swr || swr_init(swr) < 0) {
-                swr_free(&swr);
+            a->out_rate = a->dec->sample_rate;
+            if (!setup_swr(*a, a->layout, a->dec->sample_fmt, a->dec->sample_rate)) {
                 t->ctx->log.log(RK_LOG_WARN, "audio stream {}: cannot convert its samples; skipped", sidx);
                 continue;
             }
-            a->swr.reset(swr);
             rt = a.get();
             audio.push_back(std::move(a));
         }
         rk_audio_info ai{sizeof ai};
-        ai.sample_rate = rt->dec->sample_rate;
+        ai.sample_rate = rt->out_rate;
         ai.channels = rt->layout.nb_channels;
         alayout.push_back(layout_name(rt->layout));
         ai.channel_layout = alayout.back().c_str();
@@ -248,8 +277,8 @@ void run(rk_transcode* t) {
     }
 
     // ---- decode loop ----
-    PacketPtr pkt = make_packet();
-    FramePtr frame = make_frame();
+    PacketPtr pkt(checked(av_packet_alloc()));
+    FramePtr frame(checked(av_frame_alloc()));
     FramePtr conv;
     std::unique_ptr<SwsContext, SwsDeleter> sws;
     int64_t next_index = 0;
@@ -267,7 +296,7 @@ void run(rk_transcode* t) {
             // The stream changed format or size mid-way: bring it back to the format the graph was built for.
             sws.reset(sws_getCachedContext(sws.release(), f->width, f->height, (AVPixelFormat)f->format, vinfo.width, vinfo.height, native,
                                            SWS_BICUBIC, nullptr, nullptr, nullptr));
-            conv = make_frame();
+            conv.reset(checked(av_frame_alloc()));
             conv->format = native;
             conv->width = vinfo.width;
             conv->height = vinfo.height;
@@ -320,6 +349,33 @@ void run(rk_transcode* t) {
             if (!pushed) return false;
         }
     };
+    // Converts in_n samples (nullptr, 0: what swr still buffers) to the declared output and
+    // feeds them to the export.
+    auto convert_audio = [&](AudioRt& a, const uint8_t** in, int in_n) -> bool {
+        int out_n = swr_get_out_samples(a.swr.get(), in_n);
+        if (out_n < 0) {
+            err = "Cannot size converted audio samples: " + av_err(out_n);
+            return false;
+        }
+        if (out_n == 0) return true;
+        FramePtr fl(checked(av_frame_alloc()));
+        fl->format = AV_SAMPLE_FMT_FLTP;
+        fl->nb_samples = out_n;
+        av_channel_layout_copy(&fl->ch_layout, &a.layout);
+        fl->sample_rate = a.out_rate;
+        if (int ar = av_frame_get_buffer(fl.get(), 0); ar < 0) {
+            err = "Cannot allocate converted audio samples: " + av_err(ar);
+            return false;
+        }
+        int n = swr_convert(a.swr.get(), fl->data, out_n, in, in_n);
+        if (n < 0) {
+            err = "Cannot convert audio samples: " + av_err(n);
+            return false;
+        }
+        for (uint32_t idx : a.export_inputs)
+            if (n > 0 && export_push_audio(ex.get(), idx, (const float* const*)fl->extended_data, n) != RK_OK) return false;
+        return true;
+    };
     auto drain_audio = [&](AudioRt& a) -> bool {
         for (;;) {
             int r = avcodec_receive_frame(a.dec.get(), frame.get());
@@ -329,32 +385,32 @@ void run(rk_transcode* t) {
                 err = "Audio decoder failed: " + av_err(r);
                 return false;
             }
-            int out_n = swr_get_out_samples(a.swr.get(), frame->nb_samples);
-            if (out_n < 0) {
-                err = "Cannot size converted audio samples: " + av_err(out_n);
-                av_frame_unref(frame.get());
-                return false;
+            const int in_rate = frame->sample_rate > 0 ? frame->sample_rate : a.in_rate;
+            AVChannelLayout in_layout = frame_layout(frame.get());
+            const auto in_fmt = static_cast<AVSampleFormat>(frame->format);
+            if (in_fmt != a.in_fmt || in_rate != a.in_rate || av_channel_layout_compare(&in_layout, &a.in_layout) != 0) {
+                // Keep what the old converter still holds, then convert the new input to the
+                // same declared output: the export can't change rate or channels mid-file.
+                bool flushed = convert_audio(a, nullptr, 0);
+                bool rebuilt = flushed && setup_swr(a, in_layout, in_fmt, in_rate);
+                if (rebuilt)
+                    t->ctx->log.log(RK_LOG_INFO, "audio stream {}: input changed to {} Hz, {} ch, {}; converting to {} Hz, {} ch",
+                                    a.stream, in_rate, in_layout.nb_channels, av_get_sample_fmt_name(in_fmt) ? av_get_sample_fmt_name(in_fmt) : "?",
+                                    a.out_rate, a.layout.nb_channels);
+                else if (flushed)
+                    err = "Cannot convert audio samples after the stream's format changed.";
+                av_channel_layout_uninit(&in_layout);
+                if (!rebuilt) {
+                    av_frame_unref(frame.get());
+                    return false;
+                }
+            } else {
+                av_channel_layout_uninit(&in_layout);
             }
-            FramePtr fl = make_frame();
-            fl->format = AV_SAMPLE_FMT_FLTP;
-            fl->nb_samples = out_n;
-            av_channel_layout_copy(&fl->ch_layout, &a.layout);
-            fl->sample_rate = a.dec->sample_rate;
-            if (int ar = av_frame_get_buffer(fl.get(), 0); ar < 0) {
-                err = "Cannot allocate converted audio samples: " + av_err(ar);
-                av_frame_unref(frame.get());
-                return false;
-            }
-            int n = swr_convert(a.swr.get(), fl->data, out_n, (const uint8_t**)frame->extended_data, frame->nb_samples);
-            a.seconds += (double)frame->nb_samples / a.dec->sample_rate;
+            a.seconds += (double)frame->nb_samples / in_rate;
+            bool pushed = convert_audio(a, (const uint8_t**)frame->extended_data, frame->nb_samples);
             av_frame_unref(frame.get());
-            if (n < 0) {
-                err = "Cannot convert audio samples: " + av_err(n);
-                return false;
-            }
-            if (n == 0) continue;
-            for (uint32_t idx : a.export_inputs)
-                if (export_push_audio(ex.get(), idx, (const float* const*)fl->extended_data, n) != RK_OK) return false;
+            if (!pushed) return false;
         }
     };
     auto report = [&] {
@@ -427,6 +483,7 @@ void run(rk_transcode* t) {
                 ok = false;
             }
             if (ok) ok = drain_audio(*a);
+            if (ok) ok = convert_audio(*a, nullptr, 0);  // a resampler (after a rate change) holds a tail
         }
     }
     const bool decode_failed = !ok && !t->cancel;
@@ -509,7 +566,7 @@ rk_result transcode_start(rk_context* ctx, const rk_transcode_desc* d, rk_transc
             run(raw);
         } catch (const std::exception& e) {
             std::lock_guard lk(raw->mu);
-            raw->result = RK_E_INTERNAL;
+            raw->result = dynamic_cast<const std::bad_alloc*>(&e) ? RK_E_OUT_OF_MEMORY : RK_E_INTERNAL;
             raw->error = e.what();
             raw->state = RK_TRANSCODE_FAILED;
         }

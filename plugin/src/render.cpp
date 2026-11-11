@@ -419,9 +419,18 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             c.log(RK_LOG_INFO, "using the scene saved with these export settings (rev " + std::to_string(si.revision) +
                                    "); the library has rev " + std::to_string(s.revision));
     rk_scene* scene = nullptr;
-    c.api.rk_scene_load_json(c.ctx, scene_json.c_str(), &scene);
+    if (c.api.rk_scene_load_json(c.ctx, scene_json.c_str(), &scene) != RK_OK || !scene) {
+        std::string err = c.api.rk_context_last_error(c.ctx);
+        in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, err.empty() ? "The scene could not be loaded." : err);
+        return exportReturn_ErrLastErrorSet;
+    }
 
     in.time->GetTicksPerSecond(&job.ticks_per_second);
+    if (job.ticks_per_second <= 0) {  // durations and sample counts below divide by it
+        c.api.rk_scene_destroy(scene);
+        in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, "Premiere gave no time base for this export.");
+        return exportReturn_ErrLastErrorSet;
+    }
     const PrTime duration = rec->endTime - rec->startTime;
 
     // ---- video settings (Premiere's standard params) ----
@@ -440,6 +449,11 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         in.params->GetParamValue(exID, 0, ADBEVideoAspect, &par);
         in.params->GetParamValue(exID, 0, ADBEVideoFieldType, &field);
         job.ticks_per_frame = fps.value.timeValue;
+        if (job.ticks_per_frame <= 0) {  // every frame count below divides by it
+            c.api.rk_scene_destroy(scene);
+            in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, "Premiere gave no frame rate for this export. Check the Video settings.");
+            return exportReturn_ErrLastErrorSet;
+        }
         auto& vi = job.vi;
         vi.struct_size = sizeof vi;
         vi.width = w.value.intValue;

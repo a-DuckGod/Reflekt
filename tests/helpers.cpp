@@ -103,6 +103,19 @@ json simple_scene(const std::string& venc, json vdata, const std::string& muxer,
     return s;
 }
 
+void approve(const json& sj) {
+    for (auto& n : sj["nodes"]) {
+        const json& d = n.contains("data") ? n["data"] : json::object();
+        if (n["type"] == "output.network" && d.contains("url"))
+            REQUIRE(rk_store_set_destination_trusted(ctx(), "network", d["url"].get<std::string>().c_str(), 1) == RK_OK);
+        if (n["type"] == "output.file" && d.contains("filename"))
+            REQUIRE(rk_store_set_destination_trusted(ctx(), "file", d["filename"].get<std::string>().c_str(), 1) == RK_OK);
+        if (n["type"] == "muxer" && d.contains("attachments"))
+            for (auto& a : d["attachments"])
+                REQUIRE(rk_store_set_destination_trusted(ctx(), "attachment", a["path"].get<std::string>().c_str(), 1) == RK_OK);
+    }
+}
+
 // ---------------------------------------------------------------- encode
 
 EncodeResult encode(const json& sj, const std::string& out, const EncodeOpts& o) {

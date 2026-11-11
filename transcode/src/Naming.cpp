@@ -37,7 +37,8 @@ QString outputPathFor(const QString& source, const QString& sceneName, const QSt
         name += " (Reflekt)";
         out = build(name);
     }
-    for (int i = 2; exists(out) && i < 10000; ++i) out = build(QString("%1 (%2)").arg(name).arg(i));
+    // One arg() call: chained arg()s would also replace a "%1" or "%2" inside the file name.
+    for (int i = 2; exists(out) && i < 10000; ++i) out = build(QString("%1 (%2)").arg(name, QString::number(i)));
     return out;
 }
 

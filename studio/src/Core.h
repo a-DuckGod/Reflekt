@@ -41,6 +41,8 @@ public:
     int syncLibrary();
     bool isCommandTrusted(const QString& command, const QString& workingDir);
     bool setCommandTrusted(const QString& command, const QString& workingDir, bool trusted);
+    bool isDestinationTrusted(const QString& kind, const QString& value);  // see rk_store_is_destination_trusted
+    bool setDestinationTrusted(const QString& kind, const QString& value, bool trusted);
     Validation validate(const QJsonObject& scene);
 
     // Receives every core log line (any thread). One sink at a time.

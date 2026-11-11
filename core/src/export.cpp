@@ -4,6 +4,7 @@
 #include "postprocess.h"
 #include "store.h"
 #include "tokens.h"
+#include "trust.h"
 #include "vuya420.h"
 
 #include <windows.h>
@@ -321,7 +322,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         ex->fail("Encoder '" + enc_node.str("encoder") + "' not available.");
         return false;
     }
-    c.graph.reset(avfilter_graph_alloc());
+    c.graph.reset(checked(avfilter_graph_alloc()));
     c.graph->nb_threads = 0;
     std::string tail;
 
@@ -357,8 +358,8 @@ bool build_chain(rk_export* ex, ChainRt& c) {
                       col.range == AVCOL_RANGE_MPEG && !getenv("REFLEKT_NO_FAST_VUYA");
         if (c.fast_vuya) src_fmt = AV_PIX_FMT_YUV420P;  // the graph's scale step is then a pass-through
 
-        c.src = avfilter_graph_alloc_filter(c.graph.get(), avfilter_get_by_name("buffer"), "in");
-        AVBufferSrcParameters* par = av_buffersrc_parameters_alloc();
+        c.src = checked(avfilter_graph_alloc_filter(c.graph.get(), avfilter_get_by_name("buffer"), "in"));
+        AVBufferSrcParameters* par = checked(av_buffersrc_parameters_alloc());
         par->format = src_fmt;
         par->width = v.width;
         par->height = v.height;
@@ -389,7 +390,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
             tail = sws + ",";
         tail += std::string("format=pix_fmts=") + av_get_pix_fmt_name(dst);
 
-        c.enc.reset(avcodec_alloc_context3(codec));
+        c.enc.reset(checked(avcodec_alloc_context3(codec)));
         c.enc->color_range = col.range;
         c.enc->colorspace = col.space;
         c.enc->color_primaries = col.prim;
@@ -417,7 +418,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         std::string layout = choose_layout(codec, enc_node.str("channelLayout"), src_layout);
         tail = std::format("aformat=sample_fmts={}:sample_rates={}:channel_layouts={}", av_get_sample_fmt_name(sf), sr, layout);
         c.src_layout = src_layout;  // takes ownership
-        c.enc.reset(avcodec_alloc_context3(codec));
+        c.enc.reset(checked(avcodec_alloc_context3(codec)));
     }
 
     if (avfilter_graph_create_filter(&c.sink, avfilter_get_by_name(c.video ? "buffersink" : "abuffersink"), "out", nullptr, nullptr,
@@ -576,6 +577,10 @@ void network_writer(rk_export* ex, MuxTarget* t) {
         if (r < 0) {
             if (t->fail_on_error) {
                 ex->fail("Writing to " + t->url + " failed: " + av_err(r));
+                // fail() closes the chains' queues, not this one: an encoder waiting for room
+                // in it (the server was slow before it failed) would wait forever, and with it
+                // export_finish and export_destroy.
+                t->packets->close();
                 return;
             }
             t->dead = true;
@@ -588,6 +593,10 @@ bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
     for (auto& [t, idx] : c.outs) {
         if (t->dead) continue;
         PacketPtr p(av_packet_clone(pkt));
+        if (!p) {
+            ex->fail("Out of memory writing " + t->url + ".");
+            return false;
+        }
         p->stream_index = idx;
         AVStream* st = t->oc->streams[idx];
         av_packet_rescale_ts(p.get(), c.enc->time_base, st->time_base);
@@ -650,6 +659,10 @@ bool drain_sink(rk_export* ex, ChainRt& c, Emit&& emit) {
     AVRational tb = av_buffersink_get_time_base(c.sink);
     while (true) {
         FramePtr f = make_frame();
+        if (!f) {
+            ex->fail("Out of memory in the filter graph.");
+            return false;
+        }
         int r = av_buffersink_get_frame(c.sink, f.get());
         if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
         if (r < 0) {
@@ -671,10 +684,12 @@ bool filter_loop(rk_export* ex, ChainRt& c, Emit&& emit) {
         const auto t0 = Clock::now();
         if (c.fast_vuya && f->format == AV_PIX_FMT_VUYA) {  // not already converted in the push call
             FramePtr y = make_frame();
-            y->format = AV_PIX_FMT_YUV420P;
-            y->width = f->width;
-            y->height = f->height;
-            if (av_frame_get_buffer(y.get(), 0) < 0) {
+            if (y) {
+                y->format = AV_PIX_FMT_YUV420P;
+                y->width = f->width;
+                y->height = f->height;
+            }
+            if (!y || av_frame_get_buffer(y.get(), 0) < 0) {
                 ex->fail("Out of memory converting a video frame.");
                 return false;
             }
@@ -777,6 +792,7 @@ void close_targets(rk_export* ex, bool write_trailer) {
     PhaseScope ps(RK_PHASE_CLOSE);
     for (auto& t : ex->targets) {
         t->stop_writer();  // flushes what the network writer still holds
+        std::lock_guard lk(t->mu);  // export_progress reads oc->pb under it, possibly from another thread
         if (!t->oc) continue;
         if (write_trailer && t->header_written && !t->dead) {
             int r = av_write_trailer(t->oc);
@@ -833,9 +849,11 @@ void join_workers(rk_export* ex) {
 
 // ---------------------------------------------------------------- public
 
-rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt) {
-    PhaseScope ps(RK_PHASE_PRE_INIT);
-    if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
+namespace {
+
+// export_begin's body. Every path that returns a handle hands `ex` to *out; export_begin
+// cleans up if a scene value of the wrong type throws part-way.
+rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr<rk_export>& ex, rk_export** out) {
     // Input problems are reported through rk_context_last_error (no export handle exists yet).
     auto bad_input = [ctx](const std::string& msg) {
         ctx->log.log(RK_LOG_ERROR, "{}", msg);
@@ -843,9 +861,6 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         ctx->last_error = msg;
         return RK_E_INVALID_ARG;
     };
-    auto ex = std::make_unique<rk_export>();
-    ex->ctx = ctx;
-    ex->native_fmt = native_fmt;
     ex->scene = d->scene->scene;
     ex->host_path = d->host_output_path ? d->host_output_path : "";
     ex->flags = d->flags;
@@ -892,6 +907,12 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
     auto findings = validate_scene(ctx, ex->scene, ex->has_video ? &ex->video : nullptr, d->audio_count ? d->audio : nullptr);
     std::string errors;
     for (auto& f : findings) {
+        // Scene Test discards file output, so where a file would have gone needs no approval
+        // (network outputs still send, so they still need it).
+        if ((ex->flags & RK_EXPORT_NULL_OUTPUT) && f.code == "E_OUTPUT_UNAPPROVED") {
+            const Node* n = ex->scene.find(f.nodeId);
+            if (n && n->type == NodeType::OutputFile) continue;
+        }
         rk_log_level l = f.severity == Severity::Error ? RK_LOG_ERROR : f.severity == Severity::Warning ? RK_LOG_WARN : RK_LOG_INFO;
         ctx->log.log(l, "[{}] {}: {}", f.code, f.nodeId, f.message);
         if (f.severity == Severity::Error) errors += (errors.empty() ? "" : "\n") + f.message;
@@ -944,6 +965,10 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         tc.fps = (double)ex->video.fps_num / ex->video.fps_den;
     }
     ex->tokens = tc;
+    // In file names the scene name is one path component: "Clips/Final" must not point
+    // into a folder "Clips" (which usually doesn't exist, so the export failed).
+    TokenContext file_tc = tc;
+    file_tc.scene = sanitize_component(tc.scene);
     std::set<std::string> used_paths;
     for (auto& rm : ex->graph.muxers) {
         std::vector<std::pair<int, size_t>> streams;  // (pin, rt chain)
@@ -962,7 +987,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
                     t->url = "NUL";
                     t->is_file = false;
                 } else {
-                    t->url = sanitize_filename(expand_tokens(o->str("filename", "{host_path}"), tc));
+                    t->url = sanitize_filename(expand_tokens(o->str("filename", "{host_path}"), file_tc));
                     if (t->url.empty()) {
                         ex->fail(o->label + ": no output path (the host gave none and the node has no filename).");
                         break;
@@ -987,7 +1012,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
             t->ex = ex.get();
             t->oc->interrupt_callback = {io_interrupt, t.get()};
             for (auto& [pin, ci] : streams) {
-                AVStream* st = avformat_new_stream(t->oc, nullptr);
+                AVStream* st = checked(avformat_new_stream(t->oc, nullptr));
                 ex->chains[ci]->outs.emplace_back(t.get(), st->index);
             }
             ex->targets.push_back(std::move(t));
@@ -1044,7 +1069,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
                 if (v.is_string()) av_dict_set(&t->oc->metadata, k.c_str(), v.get<std::string>().c_str(), 0);
         if (mn.str("chapters", "markers") != "none") {
             for (size_t i = 0; i < ex->chapters.size(); ++i) {
-                auto* ch = (AVChapter*)av_mallocz(sizeof(AVChapter));
+                auto* ch = checked((AVChapter*)av_mallocz(sizeof(AVChapter)));
                 ch->id = (int64_t)i + 1;
                 ch->time_base = {1, 1000000};
                 ch->start = ex->chapters[i].start_us;
@@ -1056,15 +1081,19 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
         if (mn.str("format") == "matroska" && mn.data.contains("attachments")) {
             for (auto& a : mn.data["attachments"]) {
                 std::string path = a.value("path", "");
+                if (!is_destination_trusted(ctx->store_dir, "attachment", path)) {
+                    ctx->log.log(RK_LOG_WARN, "attachment '{}' not approved on this PC; left out (approve it in Reflekt Studio)", path);
+                    continue;
+                }
                 auto bytes = read_text_file(widen(path));
                 if (!bytes) {
                     ctx->log.log(RK_LOG_WARN, "attachment '{}' not readable; skipped", path);
                     continue;
                 }
-                AVStream* st = avformat_new_stream(t->oc, nullptr);
+                AVStream* st = checked(avformat_new_stream(t->oc, nullptr));
                 st->codecpar->codec_type = AVMEDIA_TYPE_ATTACHMENT;
                 st->codecpar->codec_id = AV_CODEC_ID_BIN_DATA;
-                st->codecpar->extradata = (uint8_t*)av_mallocz(bytes->size() + AV_INPUT_BUFFER_PADDING_SIZE);
+                st->codecpar->extradata = checked((uint8_t*)av_mallocz(bytes->size() + AV_INPUT_BUFFER_PADDING_SIZE));
                 memcpy(st->codecpar->extradata, bytes->data(), bytes->size());
                 st->codecpar->extradata_size = (int)bytes->size();
                 auto fname = std::filesystem::path(widen(path)).filename().wstring();
@@ -1139,6 +1168,34 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
     return RK_OK;
 }
 
+}  // namespace
+
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt) {
+    PhaseScope ps(RK_PHASE_PRE_INIT);
+    if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
+    auto ex = std::make_unique<rk_export>();
+    ex->ctx = ctx;
+    ex->native_fmt = native_fmt;
+    try {
+        return begin_export(ctx, d, ex, out);
+    } catch (const std::exception& e) {
+        // A scene value of the wrong type (say "bitrate": 8000000 instead of "8M") throws from
+        // the JSON library, possibly after some encoder workers started. Stop them before the
+        // handle goes: destroying a running std::thread would end the host process.
+        if (!ex) throw;
+        const bool scene_value = dynamic_cast<const json::exception*>(&e) != nullptr;
+        const bool no_memory = dynamic_cast<const std::bad_alloc*>(&e) != nullptr;
+        ex->fail(scene_value ? std::string("The scene has a setting of the wrong type: ") + e.what()
+                 : no_memory ? std::string("Out of memory starting the export.")
+                             : std::string("The export could not start: ") + e.what());
+        join_workers(ex.get());
+        close_targets(ex.get(), false);
+        delete_partial_files(ex.get());
+        *out = ex.release();
+        return scene_value ? RK_E_SCENE_INVALID : no_memory ? RK_E_OUT_OF_MEMORY : RK_E_INTERNAL;
+    }
+}
+
 rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
     if (ex->cancelled) return RK_E_CANCELLED;
     if (ex->failed || !ex->started) return RK_E_INTERNAL;
@@ -1153,12 +1210,17 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
             return RK_E_INVALID_ARG;
         }
         FramePtr host = make_frame();  // a header over the host's memory, nothing allocated
+        FramePtr f = make_frame();
+        if (!host || !f) {
+            if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
+            ex->fail("Out of memory converting a video frame.");
+            return RK_E_OUT_OF_MEMORY;
+        }
         host->format = AV_PIX_FMT_VUYA;
         host->width = v.width;
         host->height = v.height;
         host->data[0] = const_cast<uint8_t*>(fr->planes[0]);
         host->linesize[0] = fr->strides[0];  // negative for bottom-up: rows are still found by y * stride
-        FramePtr f = make_frame();
         f->format = AV_PIX_FMT_YUV420P;
         f->width = v.width;
         f->height = v.height;
@@ -1195,6 +1257,10 @@ rk_result export_push_frame(rk_export* ex, FramePtr f) {
     for (auto& c : ex->chains) {
         if (!c->video) continue;
         FramePtr ref(av_frame_clone(f.get()));
+        if (!ref) {
+            ex->fail("Out of memory queueing a video frame.");
+            return RK_E_OUT_OF_MEMORY;
+        }
         ref->color_range = c->src_range;
         ref->colorspace = c->src_space;
         ref->color_primaries = c->src_prim;
@@ -1218,6 +1284,10 @@ rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* pla
     for (auto& c : ex->chains) {
         if (c->video || c->host_audio != (int)idx) continue;
         FramePtr ref(av_frame_clone(f.get()));
+        if (!ref) {
+            ex->fail("Out of memory queueing audio.");
+            return RK_E_OUT_OF_MEMORY;
+        }
         if (av_channel_layout_compare(&ref->ch_layout, &c->src_layout) != 0) {
             av_channel_layout_uninit(&ref->ch_layout);
             av_channel_layout_copy(&ref->ch_layout, &c->src_layout);
@@ -1230,6 +1300,7 @@ rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* pla
 rk_result export_finish(rk_export* ex) {
     if (ex->finished) return ex->success ? RK_OK : RK_E_INTERNAL;
     ex->finished = true;
+    if (!ex->started) return RK_E_INTERNAL;  // a handle from a failed export_begin: nothing was exported
     {
         PhaseScope ps(RK_PHASE_PRE_CLOSE);
         join_workers(ex);
@@ -1241,7 +1312,8 @@ rk_result export_finish(rk_export* ex) {
     int64_t frames = 0;
     for (auto& c : ex->chains)
         if (c->video) { frames = c->frames_out; break; }
-    ex->final_fps = secs > 0 ? frames / secs : 0;
+    const double fps = secs > 0 ? frames / secs : 0;
+    ex->final_fps = fps;
     if (!ok) {
         delete_partial_files(ex);
         ex->ctx->log.log(ex->cancelled ? RK_LOG_INFO : RK_LOG_ERROR, "export {}", ex->cancelled ? "cancelled" : "failed");
@@ -1250,7 +1322,7 @@ rk_result export_finish(rk_export* ex) {
     ex->success = true;
     {
         PhaseScope ps(RK_PHASE_CLOSE);
-        ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, ex->final_fps);
+        ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, fps);
         for (auto& c : ex->chains) {
             if (!c->video || c->frames_out == 0) continue;
             const double n = (double)c->frames_out, pushed = ex->frames_pushed > 0 ? (double)ex->frames_pushed : n;
@@ -1282,7 +1354,8 @@ void export_progress(rk_export* ex, rk_progress* p) {
         if (c->video) { frames = c->frames_out; break; }
     p->frames_encoded = frames;
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - ex->t_start).count();
-    p->encode_fps = ex->finished ? ex->final_fps : (secs > 0 ? frames / secs : 0);
+    const double final_fps = ex->final_fps;  // 0 until export_finish has measured it
+    p->encode_fps = ex->finished && final_fps > 0 ? final_fps : (secs > 0 ? frames / secs : 0);
     int64_t bytes = 0;
     for (auto& t : ex->targets) {
         std::lock_guard lk(t->mu);
