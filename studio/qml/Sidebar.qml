@@ -93,7 +93,7 @@ Rectangle {
                 id: row
                 required property var modelData
                 width: ListView.view.width
-                height: 34
+                height: Math.max(34, implicitHeight)  // the rename field is taller than a plain row
                 readonly property bool isOpen: !!studio.current && studio.current.sceneId === modelData.id
                 background: Rectangle {
                     radius: Theme.radiusControl
@@ -110,16 +110,26 @@ Rectangle {
                         font.weight: row.isOpen ? Font.DemiBold : Font.Normal
                     }
                     TextField {
+                        id: renameField
                         visible: side.renaming === row.modelData.id
                         Layout.fillWidth: true
                         text: row.modelData.name
-                        onVisibleChanged: if (visible) { forceActiveFocus(); selectAll() }
-                        onAccepted: { studio.renameScene(row.modelData.id, text); side.renaming = "" }
+                        function begin() { forceActiveFocus(); selectAll() }
+                        onVisibleChanged: if (visible) begin()
+                        Component.onCompleted: if (visible) begin()  // row rebuilt while renaming
+                        // Enter, or clicking anywhere else, keeps the new name; Escape closes
+                        // the field first, so nothing is saved.
+                        onEditingFinished: {
+                            if (side.renaming !== row.modelData.id) return
+                            side.renaming = ""
+                            const name = text.trim()
+                            if (name !== "" && name !== row.modelData.name) studio.renameScene(row.modelData.id, name)
+                        }
                         Keys.onEscapePressed: side.renaming = ""
                     }
                     Text { text: "r" + row.modelData.revision; color: Theme.text3; font.pixelSize: 11 }
                 }
-                onClicked: studio.openScene(modelData.id)
+                onClicked: { forceActiveFocus(); studio.openScene(modelData.id) }  // focus first: an open rename field finishes
                 onDoubleClicked: side.renaming = modelData.id
                 TapHandler { acceptedButtons: Qt.RightButton; onTapped: ctx.popup() }
                 Menu {

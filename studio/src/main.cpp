@@ -165,7 +165,9 @@ int main(int argc, char* argv[]) {
                              {"graph", "light", "13-graph-encoder-light-tr", "venc", "tr"},
                              {"graph", "light", "14-postprocess-light", "+postprocess"},
                              {"graph", "dark", "15-network-dark", "+output.network"},
-                             {"quick", "light", "16-keyboard-focus-light", "!tab"}};
+                             {"quick", "light", "16-keyboard-focus-light", "!tab"},
+                             {"graph", "light", "17-sidebar-rename-light", "!rename"},
+                             {"graph", "light", "18-sidebar-rename-closed-light", "!tab"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -193,6 +195,11 @@ int main(int argc, char* argv[]) {
                     QGuiApplication::sendEvent(window, &press);
                     QGuiApplication::sendEvent(window, &release);
                 }
+            }
+            if (node == "!rename") {  // the scene list's rename field: it must fit its row
+                node.clear();
+                if (auto* side = window->findChild<QObject*>("sidebar"); side && !studio.scenes().isEmpty())
+                    side->setProperty("renaming", studio.scenes().first().toMap()["id"].toString());
             }
             if (node.startsWith('+') && studio.current()) {  // add a node of that type and select it
                 const QString type = node.mid(1);
