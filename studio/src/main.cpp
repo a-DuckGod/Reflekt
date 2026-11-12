@@ -10,10 +10,13 @@
 
 #include <QCommandLineParser>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QMutex>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QQmlContext>
@@ -26,6 +29,7 @@
 #include <QTimer>
 #include <QTranslator>
 
+#include <cmath>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Reflekt_UiPlugin)
@@ -174,7 +178,7 @@ int main(int argc, char* argv[]) {
             if (!*first) return;
             *first = false;
             fprintf(stderr, "startup: first frame %.0f ms after the process started\n", studio::msSinceProcessStart());
-            QTimer::singleShot(5000, &app, [&] {
+            QTimer::singleShot(qEnvironmentVariableIsSet("REFLEKT_MEASURE_MOTION") ? 9000 : 5000, &app, [&] {
                 fprintf(stderr, "idle: private %.1f MB, working set %.1f MB\n", studio::privateMemoryMb(), studio::workingSetMb());
                 QCoreApplication::exit(0);
             });
@@ -185,11 +189,94 @@ int main(int argc, char* argv[]) {
         // REFLEKT_MEASURE_GRAB=file.png: what is on the screen where the window is, three
         // seconds in - the composited result, system backdrop included (grabWindow() on the
         // window itself would return only what Qt drew).
-        if (const QString grab = qEnvironmentVariable("REFLEKT_MEASURE_GRAB"); !grab.isEmpty())
-            QTimer::singleShot(3000, &app, [window, grab] {
-                const QRect g = window->frameGeometry();
-                window->screen()->grabWindow(0, g.x() - window->screen()->geometry().x(), g.y() - window->screen()->geometry().y(), g.width(), g.height()).save(grab);
+        auto grabScreen = [window](const QString& file) {
+            const QRect g = window->frameGeometry(), s = window->screen()->geometry();
+            const QImage img = window->screen()->grabWindow(0, g.x() - s.x(), g.y() - s.y(), g.width(), g.height()).toImage();
+            img.save(file);
+            // The strip between the window edge and the first panel shows the backdrop alone:
+            // one flat colour is a solid fill (Mica's look while the window is inactive, or
+            // our own flat colour); many colours are the wallpaper showing through Mica.
+            const QPoint client = window->geometry().topLeft() - g.topLeft();
+            const qreal dpr = img.devicePixelRatio();
+            QSet<QRgb> colours;
+            for (int y = int((client.y() + 60) * dpr); y < img.height() - int(60 * dpr); y += 3) colours << img.pixel(int((client.x() + 3) * dpr), y);
+            fprintf(stderr, "screen capture %s: window %s, backdrop strip has %d colour(s), first #%06x\n", qPrintable(QFileInfo(file).fileName()),
+                    window->isActive() ? "active" : "inactive", int(colours.size()), colours.isEmpty() ? 0u : (*colours.begin() & 0xffffff));
+        };
+        if (const QString grab = qEnvironmentVariable("REFLEKT_MEASURE_GRAB"); !grab.isEmpty()) {
+            QTimer::singleShot(2500, window, [window] { window->requestActivate(); });
+            QTimer::singleShot(3000, &app, [grabScreen, grab] { grabScreen(grab); });
+        }
+        // REFLEKT_MEASURE_MOTION=<dir>: frame pacing while pages change, the encoder form opens
+        // and the window is resized; with screen captures during and after the resize.
+        if (const QString dir = qEnvironmentVariable("REFLEKT_MEASURE_MOTION"); !dir.isEmpty()) {
+            struct Rec {
+                QMutex m;
+                QElapsedTimer clock;
+                QString phase;
+                QList<QPair<QString, qint64>> frames;  // (phase, ns)
+            };
+            auto* rec = new Rec;
+            rec->clock.start();
+            // Stamped on the render thread, right after each present.
+            QObject::connect(window, &QQuickWindow::frameSwapped, window, [rec] {
+                QMutexLocker lk(&rec->m);
+                if (!rec->phase.isEmpty()) rec->frames.append({rec->phase, rec->clock.nsecsElapsed()});
+            }, Qt::DirectConnection);
+            // Keep the window rendering every refresh while measuring, so a long gap between
+            // two frames is a missed refresh and not just nothing to draw.
+            QObject::connect(window, &QQuickWindow::frameSwapped, window, [window, rec] {
+                if (!rec->phase.isEmpty()) window->update();
+            }, Qt::QueuedConnection);
+            auto setPhase = [rec, window](const QString& p) {
+                QMutexLocker lk(&rec->m);
+                rec->phase = p;
+                window->update();
+            };
+            const int w0 = window->width();
+            int t = 1500;
+            const QStringList pages = {"quick", "library", "graph", "settings", "test", "diff", "library", "quick", "graph", "settings", "graph"};
+            for (const QString& p : pages) {  // one phase per change: which page is slow to appear
+                QTimer::singleShot(t, &app, [&studio, setPhase, p] { setPhase("to " + p); studio.setPage(p); });
+                t += 300;
+            }
+            QTimer::singleShot(t, &app, [setPhase, window] { setPhase("encoder form"); window->setProperty("selectedNode", "venc"); });
+            for (int i = 0; i < 4; ++i) {
+                t += 300;
+                QTimer::singleShot(t, &app, [window, i] {
+                    if (auto* insp = window->findChild<QObject*>("inspector")) insp->setProperty("advancedOpen", i % 2 == 0);
+                });
+            }
+            t += 400;
+            QTimer::singleShot(t, &app, [setPhase] { setPhase("window resize"); });
+            for (int ms = 0; ms <= 1000; ms += 5)  // 300 px narrower and back, like a drag of the edge
+                QTimer::singleShot(t + ms, Qt::PreciseTimer, &app, [window, w0, ms] { window->setWidth(w0 - int(150 * (1 - std::cos(ms / 1000.0 * 6.28318)))); });
+            QTimer::singleShot(t + 500, &app, [grabScreen, dir] { grabScreen(dir + "/resize-mid.png"); });
+            t += 1300;
+            QTimer::singleShot(t, &app, [grabScreen, dir] { grabScreen(dir + "/resize-after.png"); });
+            QTimer::singleShot(t + 100, &app, [rec, window] {
+                QMutexLocker lk(&rec->m);
+                rec->phase.clear();
+                const double period = 1000.0 / window->screen()->refreshRate();
+                fprintf(stderr, "motion: display %.0f Hz, %.2f ms per refresh\n", window->screen()->refreshRate(), period);
+                QStringList order;
+                QHash<QString, QList<double>> gaps;
+                for (int i = 1; i < rec->frames.size(); ++i) {
+                    if (rec->frames[i].first != rec->frames[i - 1].first) continue;
+                    if (!order.contains(rec->frames[i].first)) order << rec->frames[i].first;
+                    gaps[rec->frames[i].first] << (rec->frames[i].second - rec->frames[i - 1].second) / 1e6;
+                }
+                for (const QString& phase : order) {
+                    QList<double> g = gaps[phase];
+                    std::sort(g.begin(), g.end());
+                    int missed = 0, late = 0;
+                    for (double v : g)
+                        if (v > 1.5 * period) { ++late; missed += int(std::lround(v / period)) - 1; }
+                    fprintf(stderr, "motion: %-13s %4d frames, median %.2f ms, 99%% %.2f ms, worst %.1f ms; %d late frame(s), %d refresh(es) missed of %d\n",
+                            qPrintable(phase), int(g.size()), g[g.size() / 2], g[int(g.size() * 0.99)], g.last(), late, missed, int(g.size()) + missed);
+                }
             });
+        }
     }
     if (screenshots) {
         // Render each page into PNGs for visual review; exit code = number of QML warnings.

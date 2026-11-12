@@ -131,7 +131,11 @@ ApplicationWindow {
                         id: pages
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        // A page change settles in over a few frames instead of snapping.
+                        // A page change settles in over a few frames instead of snapping. While it
+                        // fades the page is one texture: fading its items one by one made the
+                        // renderer rebuild every text and card each frame (11 ms a frame on the
+                        // Library page, two refreshes at 180 Hz).
+                        layer.enabled: pageIn.running
                         onCurrentIndexChanged: pageIn.restart()
                         NumberAnimation { id: pageIn; target: pages; property: "opacity"; from: 0.0; to: 1.0; duration: Theme.medium; easing.type: Theme.ease }
                         currentIndex: {

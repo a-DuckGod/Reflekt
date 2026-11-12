@@ -63,26 +63,38 @@ Item {
     onHeightChanged: Qt.callLater(fitIfNew)
     onNodesChanged: links_.requestPaint()
     onLivePosChanged: links_.requestPaint()
-    onZoomChanged: { links_.requestPaint(); grid.requestPaint() }
-    onPanXChanged: { links_.requestPaint(); grid.requestPaint() }
-    onPanYChanged: { links_.requestPaint(); grid.requestPaint() }
+    onZoomChanged: links_.requestPaint()
+    onPanXChanged: links_.requestPaint()
+    onPanYChanged: links_.requestPaint()
     onConnectPointChanged: links_.requestPaint()
 
     Rectangle { anchors.fill: parent; color: Theme.canvas; visible: !Theme.translucent }  // in glass mode the page sheet is the canvas
 
-    // dot grid
-    Canvas {
+    // dot grid: one dot, drawn once per zoom level and tiled by the GPU; panning and
+    // resizing only move or stretch the tiled rectangle. (It was a Canvas whose script drew
+    // every dot, about 5,000 calls and a full-size texture upload, on each pan and resize step.)
+    Item {
         id: grid
         anchors.fill: parent
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            const step = 16 * page.zoom
-            if (step < 6) return
-            ctx.fillStyle = Theme.dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.09)"
-            const ox = ((page.panX % step) + step) % step, oy = ((page.panY % step) + step) % step
-            for (let x = ox; x < width; x += step)
-                for (let y = oy; y < height; y += step) ctx.fillRect(x, y, 1.5, 1.5)
+        clip: true
+        readonly property real step: 16 * page.zoom
+        readonly property int tile: Math.max(1, Math.round(step))  // a tile is whole pixels...
+        visible: step >= 6
+        Image {
+            readonly property real k: grid.step / grid.tile          // ...stretched to the exact step
+            x: ((page.panX % grid.step) + grid.step) % grid.step - grid.step
+            y: ((page.panY % grid.step) + grid.step) % grid.step - grid.step
+            width: (grid.width + 2 * grid.step) / k
+            height: (grid.height + 2 * grid.step) / k
+            scale: k
+            transformOrigin: Item.TopLeft
+            fillMode: Image.Tile
+            horizontalAlignment: Image.AlignLeft
+            verticalAlignment: Image.AlignTop
+            cache: false
+            sourceSize: Qt.size(grid.tile, grid.tile)
+            source: "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='" + grid.tile + "' height='" + grid.tile
+                    + "'><rect width='1.5' height='1.5' fill='" + (Theme.dark ? "white" : "black") + "' fill-opacity='" + (Theme.dark ? "0.08" : "0.09") + "'/></svg>")
         }
     }
 
