@@ -98,6 +98,24 @@ $f = run "audio / big call refused on the audio thread" "x264.json" "audio-threa
 expect ((audio_md5 $f) -eq $ref -and ((newest_log) -match 'refused an audio blip')) "same audio after dropping to small calls on the thread"
 $f = run "audio / cancel while the audio thread waits" "x264.json" "audio-cancel.mkv" @('--frames', '300', '--cancel-after', '40', '--audio-latency', '30')
 expect (-not (Test-Path $f)) "cancelled, partial file deleted"
+# 1e) the audio thread keeps pace with the video. Here the host's audio is instant and the
+# video isn't: unpaced, all 20 s of audio would be fetched before the first second of video,
+# and the muxer (which holds back at most 10 s of one stream) would write audio seconds
+# away from its video.
+function av_distance($file) {  # worst gap in seconds between an audio packet and the video packet written before it
+    $lastV = $null; $worst = 0.0
+    & "$ff\ffprobe.exe" -v error -show_entries packet=stream_index,pts_time,pos -of csv=p=0 $file | ForEach-Object {
+        $a = $_.Split(',')
+        if ($a.Count -ge 3 -and $a[1] -ne 'N/A' -and $a[2] -ne 'N/A') { [pscustomobject]@{ s = [int]$a[0]; t = [double]$a[1]; pos = [long]$a[2] } }
+    } | Sort-Object pos | ForEach-Object {
+        if ($_.s -eq 0) { $lastV = $_.t } elseif ($null -ne $lastV) { $worst = [math]::Max($worst, [math]::Abs($_.t - $lastV)) }
+    }
+    return $worst
+}
+$f = run "audio / paced to the video" "x264.json" "audio-paced.mkv" @('--frames', '1200', '--fps', '60')
+$gap = av_distance $f
+expect ($gap -lt 3) "audio stays within 3 s of its video in the file (worst $([math]::Round($gap, 2)) s)"
+expect ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=1200') "1200 frames"
 
 # 1b) fallbacks to 8-bit BGRA: forced, refused by the host, or another format delivered
 $env:REFLEKT_PR_RGB = '1'

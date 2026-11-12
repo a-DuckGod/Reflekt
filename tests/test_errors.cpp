@@ -152,6 +152,9 @@ TEST_CASE("errors: encoder that can't take the frame size") {
         return;
     }
     CHECK(!r.error.empty());
+    // FFmpeg only says "Generic error in an external library": the reason has to come from us.
+    CHECK_MESSAGE(r.error.find("321x181") != std::string::npos, r.error);
+    CHECK_MESSAGE(r.error.find("even") != std::string::npos, r.error);
     CHECK_FALSE(exists(out));
 }
 

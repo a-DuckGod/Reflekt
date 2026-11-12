@@ -20,6 +20,7 @@
 #include <thread>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <numeric>
 #include <vector>
@@ -67,6 +68,16 @@ struct ExportJob {
     std::string audio_error;  // fail() called on the audio thread lands here
     bool want_audio_thread = false;
     double audio_thread_ms = 0;
+    // The audio thread stays about a second ahead of the video and no more. Left alone it
+    // finishes the whole timeline's audio while the video is still near the start, and the
+    // muxer, which holds back at most 10 s of one stream waiting for the other, then writes
+    // audio far from its video (measured: up to 46 s apart in a 60 s file), which players
+    // reading from a slow disk or the network have to seek back and forth for.
+    std::atomic<int64_t> video_frames{0};  // frames_sent, for the audio thread
+    std::atomic<bool> video_done{false};
+    std::mutex pace_mu;
+    std::condition_variable pace_cv;
+    double paced_ms = 0;  // time the audio thread spent waiting for the video
 
     // Where the time goes in the push loop, logged at the end of the export: time inside
     // our callback (video push, audio pull) vs time Premiere spends between callbacks.
@@ -204,9 +215,19 @@ struct ExportJob {
         audio_thread = std::thread([this] {
             audio_tid = std::this_thread::get_id();
             const auto t0 = Timing::clock::now();
-            while (samples_sent < total_samples && !aborted && audio_error.empty())
+            const int64_t lead = (int64_t)sample_rate;  // one second
+            while (samples_sent < total_samples && !aborted && audio_error.empty()) {
+                if (!video_done && samples_sent > samples_for_frames(video_frames) + lead) {
+                    const auto w0 = Timing::clock::now();
+                    std::unique_lock lk(pace_mu);
+                    // The timeout covers a wake-up sent between the check above and the wait.
+                    pace_cv.wait_for(lk, std::chrono::milliseconds(50));
+                    paced_ms += Timing::ms(w0, Timing::clock::now());
+                    continue;
+                }
                 if (!pull_audio_until(samples_sent + max_blip)) break;
-            audio_thread_ms = Timing::ms(t0, Timing::clock::now());
+            }
+            audio_thread_ms = Timing::ms(t0, Timing::clock::now()) - paced_ms;
         });
     }
 
@@ -215,6 +236,8 @@ struct ExportJob {
     // finishes the audio serially from a rewound position.
     void join_audio_thread(bool stopping) {
         if (!audio_thread.joinable()) return;
+        video_done = true;  // nothing left to keep pace with: fetch the rest
+        pace_cv.notify_all();
         if (stopping) c.api.rk_export_cancel(ex);
         audio_thread.join();
         audio_thread = std::thread();
@@ -284,6 +307,8 @@ struct ExportJob {
             if (r != RK_OK) return fail(c.api.rk_export_last_error(ex));
             ++frames_sent;
         }
+        video_frames = frames_sent;
+        pace_cv.notify_one();
         auto t1 = Timing::clock::now();
         if (want_audio_thread) start_audio_thread();
         bool ok = audio_thread.joinable() || pull_audio_until(samples_for_frames(frames_sent));
@@ -304,7 +329,9 @@ struct ExportJob {
                  (long long)t.callbacks, t.threads.size(), t.max_inside, t.callback_ms / n, t.video_ms / n, t.audio_ms / n,
                  t.max_callback_ms, t.callbacks > 1 ? t.between_ms / (n - 1) : 0.0, (long long)audio_calls);
         std::string out = buf;
-        if (audio_thread_ms > 0) out += ", fetched on the audio thread in " + std::to_string(audio_thread_ms / 1000).substr(0, 5) + " s";
+        if (audio_thread_ms > 0)
+            out += ", fetched on the audio thread in " + std::to_string(audio_thread_ms / 1000).substr(0, 5) + " s (plus " +
+                   std::to_string(paced_ms / 1000).substr(0, 5) + " s waiting for the video)";
         return out;
     }
 };

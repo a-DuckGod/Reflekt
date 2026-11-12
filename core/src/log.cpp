@@ -169,4 +169,22 @@ std::string narrow(std::wstring_view w) {
     return s;
 }
 
+std::wstring long_path(const std::wstring& path) {
+    if (path.size() < 240 || path.starts_with(L"\\\\?\\")) return path;  // 248 is the lowest Win32 limit (folders)
+    // The prefix turns off Windows' own clean-up, so the path has to be absolute and
+    // normalised first (no "..", no forward slashes).
+    std::wstring full(path.size() + 64, L'\0');
+    for (;;) {
+        const DWORD n = GetFullPathNameW(path.c_str(), (DWORD)full.size(), full.data(), nullptr);
+        if (n == 0) return path;
+        if (n < full.size()) {
+            full.resize(n);
+            break;
+        }
+        full.resize(n + 1);
+    }
+    if (full.starts_with(L"\\\\")) return L"\\\\?\\UNC\\" + full.substr(2);  // \\server\share\...
+    return L"\\\\?\\" + full;
+}
+
 }  // namespace rk

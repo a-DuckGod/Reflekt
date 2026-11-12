@@ -19,6 +19,10 @@ namespace rk {
 
 std::wstring widen(std::string_view utf8);
 std::string narrow(std::wstring_view wide);
+// For Win32 and std::filesystem calls, which stop at MAX_PATH: a long path comes back
+// absolute with the \\?\ prefix, a short one unchanged. (FFmpeg does this itself when it
+// opens a file, so an export to a long path works; our own calls on that file must too.)
+std::wstring long_path(const std::wstring& path);
 
 inline std::string av_err(int err) {
     char buf[AV_ERROR_MAX_STRING_SIZE] = {};
