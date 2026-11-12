@@ -10,6 +10,7 @@ add_library(reflekt_premiere SHARED
   src/plugin_main.cpp
   src/params.cpp
   src/render.cpp
+  src/remote.cpp
   src/host.cpp
 )
 set_target_properties(reflekt_premiere PROPERTIES

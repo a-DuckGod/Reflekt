@@ -9,6 +9,7 @@
 #include "render.h"
 
 #include "params.h"
+#include "remote.h"
 
 #include <reflekt/product_config.h>
 
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <memory>
 #include <numeric>
 #include <vector>
 
@@ -103,6 +105,39 @@ struct ExportJob {
     } timing;
 
     explicit ExportJob(Instance& i, exDoExportRec2* r, bool lut) : in(i), rec(r), has_lut(lut), c(core()) {}
+
+    // ---- the export itself: inside the host, or in reflekt-encoder.exe ----
+    // REFLEKT_PR_OUT_OF_PROCESS=1 runs it in a process of its own, so a crash in FFmpeg, an
+    // encoder library or a GPU driver ends that process and fails the export, not the host.
+    // It costs one more copy of each frame (into shared memory). If the process can't be
+    // started the export runs inside the host as usual.
+    std::unique_ptr<RemoteExport> remote;
+    std::string scene_json;
+    rk_result begin(const rk_export_desc& d) {
+        if (RemoteExport::wanted()) {
+            remote = std::make_unique<RemoteExport>(c);
+            bool started = false;
+            const rk_result r = remote->begin(scene_json, d, started);
+            if (started) return r;
+            log(RK_LOG_WARN, "the encoder process is not available (" + remote->last_error() + "); encoding inside the host");
+            remote.reset();
+        }
+        return c.api.rk_export_begin(c.ctx, &d, &ex);
+    }
+    std::string begin_error() { return remote ? remote->last_error() : ex ? c.api.rk_export_last_error(ex) : c.api.rk_context_last_error(c.ctx); }
+    rk_result push_video(const rk_video_frame& f) { return remote ? remote->push_video(f) : c.api.rk_export_push_video(ex, &f); }
+    rk_result push_audio(const float* const* planes, int n) { return remote ? remote->push_audio(planes, channels, n) : c.api.rk_export_push_audio(ex, 0, planes, n); }
+    std::string last_error() { return remote ? remote->last_error() : std::string(c.api.rk_export_last_error(ex)); }
+    void cancel() {
+        if (remote) remote->cancel();
+        else c.api.rk_export_cancel(ex);
+    }
+    rk_result finish() { return remote ? remote->finish() : c.api.rk_export_finish(ex); }
+    void destroy() {
+        remote.reset();
+        c.api.rk_export_destroy(ex);
+        ex = nullptr;
+    }
 
     void log(rk_log_level l, const std::string& m) const { c.log(l, m); }
 
@@ -186,8 +221,8 @@ struct ExportJob {
             }
             if (e != malNoError) return fail("Premiere could not render audio (error " + std::to_string(e) + ").");
             std::vector<const float*> cptrs(ptrs.begin(), ptrs.end());
-            rk_result r = c.api.rk_export_push_audio(ex, 0, cptrs.data(), n);
-            if (r != RK_OK) return fail(c.api.rk_export_last_error(ex));
+            rk_result r = push_audio(cptrs.data(), n);
+            if (r != RK_OK) return fail(last_error());
             samples_sent += n;
         }
         return true;
@@ -238,7 +273,7 @@ struct ExportJob {
         if (!audio_thread.joinable()) return;
         video_done = true;  // nothing left to keep pace with: fetch the rest
         pace_cv.notify_all();
-        if (stopping) c.api.rk_export_cancel(ex);
+        if (stopping) cancel();
         audio_thread.join();
         audio_thread = std::thread();
         if (!audio_error.empty() && !stopping && !aborted) {
@@ -299,12 +334,12 @@ struct ExportJob {
         auto t0 = Timing::clock::now();
         for (int i = 0; i < std::max(1, repeat); ++i) {
             f.pts = frame_index + i;
-            rk_result r = c.api.rk_export_push_video(ex, &f);
+            rk_result r = push_video(f);
             if (r == RK_E_CANCELLED) {
                 aborted = true;
                 return false;
             }
-            if (r != RK_OK) return fail(c.api.rk_export_last_error(ex));
+            if (r != RK_OK) return fail(last_error());
             ++frames_sent;
         }
         video_frames = frames_sent;
@@ -436,6 +471,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
 
     // ---- scene ----
     std::string scene_json = effective_scene_json(in, exID);
+    job.scene_json = scene_json;
     SceneInfo si = inspect(scene_json);
     if (!si.valid || si.errors) {
         in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, si.valid ? si.firstError : "No valid scene selected.");
@@ -498,7 +534,16 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         const bool force_vuya = GetEnvironmentVariableW(L"REFLEKT_PR_VUYA", rgb_env, 4) > 0 && rgb_env[0] == L'1';
         const bool planar420 = hdr == "none" && !force_rgb && !force_vuya &&
                                si.hints["video"].value(deep ? "chroma420deep" : "chroma420", false) && vi.field_order == RK_FIELD_PROGRESSIVE;
-        job.set_depth(!deep ? 8 : hdr == "none" ? 16 : 32, hdr == "none" && !force_rgb, planar420);
+        // HDR frames are 32-bit float BGRA. REFLEKT_PR_HDR16=1 asks for 16-bit BGRA instead:
+        // half the data to read (reading the frame is what limits a 4K HDR export), and its
+        // 15 bits per channel are more than the 10 or 12 the file keeps; PQ and HLG signals
+        // stay within 0..1, so nothing lies above the 16-bit range. Off by default until it
+        // has been compared in Premiere itself: the test host can't show whether Premiere's
+        // colour-managed renderer delivers the same picture at 16-bit. If Premiere refuses
+        // 16-bit, the export starts over with float frames.
+        wchar_t hdr16_env[4];
+        const bool hdr16 = hdr != "none" && GetEnvironmentVariableW(L"REFLEKT_PR_HDR16", hdr16_env, 4) > 0 && hdr16_env[0] == L'1';
+        job.set_depth(!deep ? 8 : hdr == "none" || hdr16 ? 16 : 32, hdr == "none" && !force_rgb, planar420);
         // Colour of the RGB frames we asked Premiere for (see query_color_space).
         vi.color_space = hdr == "none" ? 1 : 9;       // bt709 / bt2020nc: matrix the core converts with
         vi.color_primaries = hdr == "none" ? 1 : 9;   // bt709 / bt2020
@@ -565,11 +610,11 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
     c.log(RK_LOG_INFO, "export '" + si.name + "' -> " + out + " (" + std::to_string(job.vi.width) + "x" + std::to_string(job.vi.height) +
                            ", " + std::to_string(job.total_frames) + " frames, " + (job.video ? std::string(job.format_name()) + " frames" : std::string("no video")) + ", hdr=" + hdr +
                            ", audio " + (job.audio ? layout : "off") + ", " + std::to_string(chapters.size()) + " chapters)");
-    rk_result r = c.api.rk_export_begin(c.ctx, &d, &job.ex);
+    rk_result r = job.begin(d);
     if (r != RK_OK) {
-        std::string err = job.ex ? c.api.rk_export_last_error(job.ex) : c.api.rk_context_last_error(c.ctx);
+        std::string err = job.begin_error();
         if (err.empty()) err = "The export could not start (code " + std::to_string((int)r) + "). See the Reflekt log in %LOCALAPPDATA%\\Reflekt\\logs.";
-        c.api.rk_export_destroy(job.ex);
+        job.destroy();
         c.api.rk_scene_destroy(scene);
         in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, err);
         return exportReturn_ErrLastErrorSet;
@@ -641,12 +686,12 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                                        (job.error.empty() ? "" : ": " + job.error) + "); retrying with " + job.format_name() + " frames");
                 job.error.clear();
                 job.format_refused = false;
-                c.api.rk_export_cancel(job.ex);
-                c.api.rk_export_destroy(job.ex);
+                job.cancel();
+                job.destroy();
                 job.ex = nullptr;
                 d.video = &job.vi;
-                if (c.api.rk_export_begin(c.ctx, &d, &job.ex) != RK_OK) {
-                    job.fail(job.ex ? c.api.rk_export_last_error(job.ex) : c.api.rk_context_last_error(c.ctx));
+                if (job.begin(d) != RK_OK) {
+                    job.fail(job.begin_error());
                 } else {
                     if (job.audio_open && job.samples_sent > 0) in.audio->ResetAudioToBeginning(job.audio_id);
                     job.samples_sent = 0;
@@ -664,7 +709,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 job.fail("Premiere's render loop stopped (error " + std::to_string(e) + ").");
             }
         }
-        if (pull && !job.aborted && job.error.empty()) {
+        while (pull && !job.aborted && job.error.empty()) {
             mode = "pull (colour-managed)";
             job.want_audio_thread = false;  // only the push loop is measured with it
             csSDK_uint32 renderer = 0;
@@ -706,6 +751,23 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 }
                 in.render->ReleaseVideoRenderer(exID, renderer);
             }
+            // 16-bit HDR frames refused (the first frame failed, or came back in another
+            // format): start over with float frames, which every Premiere render path has.
+            if (!(hdr != "none" && job.depth() == 16 && job.frames_sent == 0 && !job.aborted && !job.error.empty())) break;
+            c.log(RK_LOG_WARN, "the colour-managed renderer refused 16-bit HDR frames (" + job.error + "); retrying with float frames");
+            job.error.clear();
+            job.format_refused = false;
+            job.set_depth(32);
+            job.cancel();
+            job.destroy();
+            job.ex = nullptr;
+            d.video = &job.vi;
+            if (job.begin(d) != RK_OK) {
+                job.fail(job.begin_error());
+                break;
+            }
+            if (job.audio_open && job.samples_sent > 0) in.audio->ResetAudioToBeginning(job.audio_id);
+            job.samples_sent = 0;
         }
     }
 
@@ -731,17 +793,17 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
     // ---- finish ----
     prMALError result = malNoError;
     if (job.aborted) {
-        c.api.rk_export_cancel(job.ex);
-        c.api.rk_export_finish(job.ex);  // removes the partial file
+        job.cancel();
+        job.finish();  // removes the partial file
         c.log(RK_LOG_INFO, "export cancelled by the user after " + std::to_string(job.frames_sent) + " frames");
         result = exportReturn_Abort;
     } else if (!job.error.empty()) {
-        c.api.rk_export_cancel(job.ex);
-        c.api.rk_export_finish(job.ex);
+        job.cancel();
+        job.finish();
         in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, job.error);
         result = exportReturn_ErrLastErrorSet;
-    } else if (c.api.rk_export_finish(job.ex) != RK_OK) {
-        in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, c.api.rk_export_last_error(job.ex));
+    } else if (job.finish() != RK_OK) {
+        in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, job.last_error());
         result = exportReturn_ErrLastErrorSet;
     } else {
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -758,7 +820,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                  process_s, secs > 0 ? process_s / secs : 0.0, job.timing.callback_cpu_ms / 1000);
         c.log(RK_LOG_INFO, buf);
     }
-    c.api.rk_export_destroy(job.ex);
+    job.destroy();
     c.api.rk_scene_destroy(scene);
     return result;
 }

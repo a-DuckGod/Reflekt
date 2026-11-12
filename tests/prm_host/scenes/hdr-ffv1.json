@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-0000000000f1",
+  "nodes": [
+    {
+      "type": "input.video",
+      "id": "vin",
+      "data": {
+        "colorTransfer": "smpte2084",
+        "colorPrimaries": "bt2020",
+        "colorSpace": "bt2020nc"
+      }
+    },
+    {
+      "type": "encoder",
+      "id": "venc",
+      "data": {
+        "media": "video",
+        "encoder": "ffv1",
+        "pixelFormat": "yuv420p10le",
+        "options": {
+          "level": "3"
+        }
+      },
+      "label": "ffv1"
+    },
+    {
+      "type": "muxer",
+      "id": "mux",
+      "data": {
+        "format": "matroska"
+      }
+    },
+    {
+      "type": "output.file",
+      "id": "out",
+      "data": {}
+    },
+    {
+      "type": "input.audio",
+      "id": "ain",
+      "data": {
+        "tracks": "mix"
+      }
+    },
+    {
+      "type": "encoder",
+      "id": "aenc",
+      "data": {
+        "media": "audio",
+        "encoder": "flac"
+      }
+    }
+  ],
+  "revision": 1,
+  "links": [
+    {
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      },
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      },
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "out",
+        "pin": "in"
+      },
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      },
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      },
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      }
+    }
+  ],
+  "name": "Harness HDR10 lossless"
+}

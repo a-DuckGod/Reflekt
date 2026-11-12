@@ -160,6 +160,25 @@ $f = run "HDR10 / x265" "hdr.json" "hdr.mkv" @('--frames', '20')
 $p = probe $f 'stream=codec_name,pix_fmt,color_transfer,color_primaries,color_space'
 expect ($p -match 'codec_name=hevc.*pix_fmt=yuv420p10le.*color_space=bt2020nc.*color_transfer=smpte2084.*color_primaries=bt2020') "HEVC 10-bit tagged BT.2020 / PQ"
 expect ($lastFormat -eq 'BGRA 32f') "HDR renders 32-bit float frames (got $lastFormat)"
+# 3b) REFLEKT_PR_HDR16=1: the same export from 16-bit frames (half the data). Same tags, and
+# the picture matches the float one to well under one 10-bit code value on average; a host
+# that refuses 16-bit gets float frames instead.
+$ref = run "HDR10 lossless / float frames" "hdr-ffv1.json" "hdr-ffv1-float.mkv" @('--frames', '10')
+$env:REFLEKT_PR_HDR16 = '1'
+$hdr16 = run "HDR10 lossless / 16-bit frames" "hdr-ffv1.json" "hdr-ffv1-16.mkv" @('--frames', '10')
+$f = run "HDR10 / 16-bit frames (REFLEKT_PR_HDR16=1)" "hdr.json" "hdr16.mkv" @('--frames', '20')
+expect ($lastFormat -eq 'BGRA 16u') "HDR renders 16-bit frames when asked (got $lastFormat)"
+expect ((probe $f 'stream=pix_fmt,color_transfer,color_primaries,color_space,nb_read_frames') -match 'pix_fmt=yuv420p10le.*color_space=bt2020nc.*color_transfer=smpte2084.*color_primaries=bt2020.*nb_read_frames=20') "same 10-bit BT.2020 / PQ file, 20 frames"
+# Luma comes out identical. Chroma differs only at one-pixel edges of the test picture (its
+# moving stripe, the patch's border), where swscale's 4:2:0 filter rings a few code values
+# differently for 16-bit than for float input: under 1% of the chroma samples.
+$line = (& "$ff\ffmpeg.exe" -hide_banner -i $hdr16 -i $ref -lavfi "[0:v][1:v]psnr" -f null - 2>&1 | Select-String 'PSNR y:') | Select-Object -Last 1
+$py = if ("$line" -match 'y:([\d.]+|inf)') { $Matches[1] } else { '0' }
+$pa = if ("$line" -match 'average:([\d.]+|inf)') { $Matches[1] } else { '0' }
+expect ($py -eq 'inf' -and ($pa -eq 'inf' -or [double]$pa -gt 50)) "16-bit and float frames, compared losslessly: identical luma (PSNR $py), chroma apart only at one-pixel edges (average $pa dB)"
+$f = run "HDR10 / host refuses 16-bit" "hdr.json" "hdr16-refused.mkv" @('--frames', '20', '--refuse-16u-pull')
+expect ($lastFormat -eq 'BGRA 32f' -and ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=20') -and ((newest_log) -match 'refused 16-bit HDR frames')) "fell back to float frames, 20 frames (got $lastFormat)"
+Remove-Item Env:REFLEKT_PR_HDR16
 
 # 4) 5.1 audio
 $f = run "5.1 audio" "x264.json" "surround.mkv" @('--frames', '30', '--audio', '5.1')
@@ -177,6 +196,42 @@ expect (-not (Test-Path $f)) "partial file deleted"
 # 7) no frame rate from the host (a broken preset): refused with a reason, not a divide-by-zero crash
 $f = run "no frame rate" "x264.json" "no-fps.mkv" @('--frames', '10', '--zero-fps-param', '--expect-error', 'frame rate')
 expect (-not (Test-Path $f)) "nothing written"
+
+# 8) REFLEKT_PR_OUT_OF_PROCESS=1: the export runs in reflekt-encoder.exe. Same file as inside the
+# host; Cancel still removes the partial file; and when the encoder process dies mid-export (a
+# crash in FFmpeg or a driver), the host gets an error message instead of going down with it.
+function video_md5($file) { (& "$ff\ffmpeg.exe" -v error -i $file -map 0:v -f md5 - 2>&1) -join '' }
+function encoders { @(Get-Process reflekt-encoder -ErrorAction SilentlyContinue).Count }
+$f = run "in-process reference" "x264.json" "inproc.mkv" @('--frames', '120')
+$refVideo = video_md5 $f; $refAudio = audio_md5 $f
+$env:REFLEKT_PR_OUT_OF_PROCESS = '1'
+$f = run "out of process / push, audio on its own thread" "x264.json" "remote.mkv" @('--frames', '120')
+expect ((video_md5 $f) -eq $refVideo -and (audio_md5 $f) -eq $refAudio -and ((newest_log) + (Get-ChildItem "$out\store\logs" | Sort-Object LastWriteTime | Select-Object -Last 2 | Get-Content -Raw) -match 'encoding in a separate process')) "same video and audio as inside the host, encoded in reflekt-encoder.exe"
+$f = run "out of process / colour-managed pull (HDR)" "hdr.json" "remote-hdr.mkv" @('--frames', '20')
+expect ((probe $f 'stream=color_transfer,nb_read_frames') -match 'color_transfer=smpte2084.*nb_read_frames=20') "HDR10 through the encoder process, 20 frames"
+$f = run "out of process / cancel" "x264.json" "remote-cancel.mkv" @('--frames', '300', '--cancel-after', '40')
+expect (-not (Test-Path $f)) "cancelled, partial file deleted"
+$f = run "out of process / scene refused" "x264.json" "remote-nofps.mkv" @('--frames', '10', '--zero-fps-param', '--expect-error', 'frame rate')
+expect (-not (Test-Path $f)) "a refused export writes nothing"
+Start-Sleep -Milliseconds 300
+expect ((encoders) -eq 0) "no encoder process left behind"
+# The encoder process is killed two seconds into a long export.
+$f = "$out\remote-killed.mkv"
+Write-Host "== out of process / encoder process killed mid-export"
+$h = Start-Process -PassThru -NoNewWindow -FilePath "$bin\reflekt-prm-harness.exe" -RedirectStandardOutput "$out\killed.out" -RedirectStandardError "$out\killed.err" `
+    -ArgumentList "`"$bin\Reflekt.prm`"", "`"$PSScriptRoot\scenes\x264.json`"", "`"$f`"", '--frames', '100000', '--size', '1280x720', '--expect-error', '"encoder process stopped"'
+$deadline = (Get-Date).AddSeconds(15)
+while ((encoders) -eq 0 -and (Get-Date) -lt $deadline -and -not $h.HasExited) { Start-Sleep -Milliseconds 50 }
+Start-Sleep -Seconds 2
+$wasEncoding = (Test-Path $f) -and -not $h.HasExited
+Get-Process reflekt-encoder -ErrorAction SilentlyContinue | Stop-Process -Force
+$exited = $h.WaitForExit(30000)
+if (-not $exited) { $h.Kill() }
+$text = (Get-Content "$out\killed.out", "$out\killed.err" -ErrorAction SilentlyContinue) -join "`n"
+expect $wasEncoding "the export was under way when the encoder process was killed"
+expect ($exited -and $h.ExitCode -eq 0 -and $text -match 'encoder process stopped unexpectedly') "the host survived and was told why (harness exit $($h.ExitCode))"
+expect (-not (Test-Path $f)) "the partial file was removed"
+Remove-Item Env:REFLEKT_PR_OUT_OF_PROCESS
 
 Write-Host ""
 if ($failed) { Write-Host "$failed check(s) failed" -ForegroundColor Red; exit 1 } else { Write-Host "all plug-in harness checks passed" -ForegroundColor Green }

@@ -61,6 +61,7 @@ struct Opts {
     std::string scene_path;
     int frames = 60, cancel_after = -1;
     bool pull = false, deep = false, video = true, refuse_vuya = false, refuse_420 = false, deliver_bgra = false, fast = false;
+    bool refuse_16u_pull = false;  // --refuse-16u-pull: the colour-managed renderer fails when asked for 16-bit BGRA
     int max_audio = 0;  // --max-audio N: GetAudio fails above N samples (and still moves on)
     int audio_latency_ms = 0;
     int64_t audio_fail_at = -1;
@@ -391,6 +392,7 @@ PrSDKSequenceRenderSuite make_render_suite() {
     s.ReleaseVideoRenderer = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
     s.RenderColorManagedVideoFrame2 = [](csSDK_uint32, PrTime t, SequenceRender_ParamsRecExt2* p, PrRenderCacheType,
                                          SequenceRender_GetFrameReturnRec* r) -> prSuiteError {
+        if (g.refuse_16u_pull && p->inRequestedPixelFormatArray[0] == PrPixelFormat_BGRA_4444_16u) return suiteError_RenderInvalidPixelFormat;
         r->outFrame = make_ppix(p->inRequestedPixelFormatArray[0], (int)(t / g.tpf));
         r->repeatCount = 1;
         g_frames_rendered++;
@@ -568,6 +570,7 @@ int main(int argc, char** argv) {
         else if (a == "--video") g.video = std::string(argv[++i]) != "none";
         else if (a == "--refuse-vuya") g.refuse_vuya = true;
         else if (a == "--refuse-420") g.refuse_420 = true;
+        else if (a == "--refuse-16u-pull") g.refuse_16u_pull = true;
         else if (a == "--max-audio") g.max_audio = atoi(argv[++i]);
         else if (a == "--deliver-bgra") g.deliver_bgra = true;
         else if (a == "--fast") g.fast = true;

@@ -88,6 +88,7 @@ Name: "sendto"; Description: "{cm:TaskSendTo}"; Components: transcode; Flags: un
 ; core + CLI
 Source: "{#Stage}\bin\reflekt_core.dll"; DestDir: "{app}\bin"; Components: core; Flags: ignoreversion
 Source: "{#Stage}\bin\reflekt-cli.exe"; DestDir: "{app}\bin"; Components: core; Flags: ignoreversion
+Source: "{#Stage}\bin\reflekt-encoder.exe"; DestDir: "{app}\bin"; Components: core; Flags: ignoreversion
 Source: "{#Stage}\library\*.json"; DestDir: "{app}\library"; Components: core; Flags: ignoreversion
 Source: "{#Stage}\licenses\*"; DestDir: "{app}\licenses"; Components: core; Flags: ignoreversion
 ; FFmpeg (GPL build, private DLL names)
