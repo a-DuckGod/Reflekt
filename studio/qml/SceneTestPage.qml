@@ -142,7 +142,7 @@ Item {
                     visible: page.t.result !== "" || page.t.running
                     text: page.t.running ? qsTr("running") : page.t.success ? qsTr("passed") : qsTr("failed")
                     glyph: page.t.running ? "…" : page.t.success ? "✓" : "✖"
-                    tone: page.t.running ? Theme.accent : page.t.success ? Theme.ok : Theme.err
+                    tone: page.t.running ? Theme.accentText : page.t.success ? Theme.ok : Theme.err
                     filled: true
                 }
                 Text { text: qsTr("%1 frames · %2 fps").arg(page.t.framesDone).arg(page.t.fps.toFixed(1)); color: Theme.text2; visible: page.t.framesDone > 0 }

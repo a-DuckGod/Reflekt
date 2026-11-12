@@ -104,7 +104,7 @@ Item {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: { page.platform = chip.modelData; page.changed() }
                             Keys.onReturnPressed: { page.platform = chip.modelData; page.changed() }
-                            Text { id: chipText; anchors.centerIn: parent; text: studio.platformNames[chip.modelData]; color: chip.on ? Theme.accent : Theme.text; font.weight: chip.on ? Font.DemiBold : Font.Normal }
+                            Text { id: chipText; anchors.centerIn: parent; text: studio.platformNames[chip.modelData]; color: chip.on ? Theme.accentText : Theme.text; font.weight: chip.on ? Font.DemiBold : Font.Normal }
                             MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; onClicked: { page.platform = chip.modelData; page.changed() } }
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: studio.platformNames[modelData]

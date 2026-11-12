@@ -541,4 +541,58 @@ bool SceneDoc::overwriteStore() {
     diskBase_ = disk;  // the user chose to replace what's there
     return save();
 }
+
+QString SceneDoc::ffmpegArgs(const QString& id) const {
+    const QJsonObject n = nodeObj(id);
+    const QJsonObject d = n["data"].toObject();
+    const QString type = n["type"].toString();
+    QStringList out;
+    auto quoted = [](const QString& v) {
+        static const QRegularExpression plain("^[A-Za-z0-9_.,:=+@%/-]+$");
+        if (plain.match(v).hasMatch()) return v;
+        QString q = v;
+        return "\"" + q.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    };
+    auto arg = [&](const QString& flag, const QJsonValue& v) {
+        if (v.isString() && !v.toString().isEmpty()) out << flag << quoted(v.toString());
+        else if (v.isDouble()) out << flag << QString::number(v.toInteger());
+    };
+    // The core passes on only string-valued options (see export.cpp dict_from).
+    auto options = [&] {
+        const QJsonObject o = d["options"].toObject();
+        for (auto it = o.begin(); it != o.end(); ++it)
+            if (it.value().isString()) out << "-" + it.key() << quoted(it.value().toString());
+    };
+    if (type == "encoder") {
+        const bool video = d["media"].toString() == "video";
+        const QJsonObject g = d["global"].toObject();
+        arg(video ? "-c:v" : "-c:a", d["encoder"]);
+        if (video) {
+            arg("-pix_fmt", d["pixelFormat"]);
+        } else {
+            arg("-sample_fmt", d["sampleFormat"]);
+            arg("-ar", d["sampleRate"]);
+            arg("-channel_layout", d["channelLayout"]);
+        }
+        arg(video ? "-b:v" : "-b:a", g["bitrate"]);
+        if (video) {
+            arg("-maxrate", g["maxrate"]);
+            arg("-bufsize", g["bufsize"]);
+            arg("-g", g["g"]);
+            arg("-bf", g["bf"]);
+        }
+        arg("-threads", g["threads"]);
+        if (video) {
+            arg("-slices", g["slices"]);
+            arg("-tag:v", g["codecTag"]);
+        }
+        if (d["allowExperimental"].toBool()) out << "-strict" << "experimental";
+        options();
+    } else if (type == "muxer") {
+        arg("-f", d["format"]);
+        options();
+    }
+    return out.join(' ');
+}
+
 }  // namespace studio

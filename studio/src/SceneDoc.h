@@ -81,6 +81,9 @@ public:
 
     // ---- node editing (all undoable) ----
     Q_INVOKABLE QVariantMap node(const QString& id) const;
+    // An encoder or muxer node's settings as the ffmpeg command-line arguments that mean the
+    // same (empty for other nodes). For reading and copying: Reflekt doesn't run ffmpeg.exe.
+    Q_INVOKABLE QString ffmpegArgs(const QString& id) const;
     Q_INVOKABLE void setNodeField(const QString& id, const QString& key, const QVariant& value);     // data[key]; null removes
     Q_INVOKABLE void setNodeSub(const QString& id, const QString& group, const QString& key, const QVariant& value);  // data[group][key]
     Q_INVOKABLE void setNodeLabel(const QString& id, const QString& label);

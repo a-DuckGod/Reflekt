@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumHeight: 700
     visible: true
     title: (doc ? doc.name + (doc.dirty ? " •" : "") + " — " : "") + "Reflekt Studio"
-    color: Theme.bg  // solid: Mica is on the title bar only
+    color: studio.micaActive ? "transparent" : Theme.bg  // transparent: the system backdrop (Mica) shows between the panels
     font.family: Theme.fontFamily
     font.pixelSize: Theme.body
 
@@ -23,6 +23,7 @@ ApplicationWindow {
     onDocChanged: selectedNode = ""
 
     Component.onCompleted: {
+        Theme.translucent = true  // Studio's chrome is glass: floating panels over the backdrop
         Theme.dark = Qt.binding(function() {
             return studio.theme === "dark" || (studio.theme === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         })
@@ -58,9 +59,12 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+2"; onActivated: studio.page = "graph" }
     Shortcut { sequence: "F5"; enabled: !!win.doc; onActivated: { studio.page = "test"; studio.sceneTest.run(win.doc.document) } }
 
+    background: Backdrop { visible: !studio.micaActive }  // our own backdrop where Windows has none to give
+
     RowLayout {
         anchors.fill: parent
-        spacing: 0
+        anchors.margins: Theme.gap
+        spacing: Theme.gap
 
         Sidebar {
             objectName: "sidebar"
@@ -68,108 +72,122 @@ ApplicationWindow {
             Layout.preferredWidth: 248
         }
 
-        Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border }
-
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 0
+            spacing: Theme.gap
 
             SceneTabs {
                 Layout.fillWidth: true
                 doc: win.doc
             }
 
-            // ---- banners ----
-            UpdateBanner { Layout.fillWidth: true; u: updater; onOpenSettings: studio.page = "settings" }
-            Rectangle {
-                Layout.fillWidth: true
-                visible: !studio.coreOk
-                color: Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.12)
-                implicitHeight: coreErr.implicitHeight + 16
-                Text {
-                    id: coreErr
-                    anchors.fill: parent; anchors.margins: 8
-                    wrapMode: Text.Wrap
-                    color: Theme.err
-                    text: qsTr("The Reflekt core could not start: %1").arg(studio.coreError)
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                visible: !!win.doc && (win.doc.changedOnDisk || win.doc.saveError !== "")
-                color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
-                implicitHeight: 44
-                RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: Theme.s4; anchors.rightMargin: Theme.s4
-                    Text {
-                        Layout.fillWidth: true
-                        color: Theme.warn
-                        elide: Text.ElideRight
-                        text: win.doc ? (win.doc.changedOnDisk ? qsTr("This scene was changed elsewhere (Premiere, another window) while you were editing it.")
-                                                               : qsTr("Not saved: %1").arg(win.doc.saveError)) : ""
-                    }
-                    PillButton { compact: true; text: qsTr("Load their version"); visible: !!win.doc && win.doc.changedOnDisk; onClicked: win.doc.reloadFromStore() }
-                    PillButton { compact: true; text: qsTr("Keep mine"); visible: !!win.doc && win.doc.changedOnDisk; onClicked: win.doc.overwriteStore() }
-                }
-            }
-
-            StackLayout {
+            // The page sheet: banners and the current page share one glass panel, so every
+            // piece of page text sits on a panel (never on the bare backdrop).
+            GlassPanel {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: {
-                    if (win.docPage && !win.doc) return 0
-                    switch (studio.page) {
-                    case "quick": return 1
-                    case "graph": return 2
-                    case "test": return 3
-                    case "library": return 4
-                    case "diff": return 5
-                    case "settings": return 6
-                    }
-                    return 0
-                }
+                clip: true
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 1  // inside the hairline border
+                    spacing: 0
 
-                // 0: nothing open
-                Item {
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: Theme.s4
-                        width: 440
-                        Text { text: qsTr("No scene open"); color: Theme.text; font.pixelSize: Theme.display; font.family: Theme.fontDisplay; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                    // ---- banners ----
+                    UpdateBanner { Layout.fillWidth: true; u: updater; onOpenSettings: studio.page = "settings" }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: !studio.coreOk
+                        color: Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.12)
+                        implicitHeight: coreErr.implicitHeight + 16
                         Text {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
+                            id: coreErr
+                            anchors.fill: parent; anchors.margins: 8
                             wrapMode: Text.Wrap
-                            color: Theme.text2
-                            text: qsTr("A scene describes how Reflekt encodes: inputs, filters, encoders, container and outputs. Start from a ready-made preset or let Quick mode build one.")
-                        }
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
-                            spacing: Theme.s2
-                            PillButton { kind: "primary"; text: qsTr("New Quick scene"); onClicked: studio.newScene("quick") }
-                            PillButton { text: qsTr("Browse presets"); onClicked: studio.page = "library" }
+                            color: Theme.err
+                            text: qsTr("The Reflekt core could not start: %1").arg(studio.coreError)
                         }
                     }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: !!win.doc && (win.doc.changedOnDisk || win.doc.saveError !== "")
+                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
+                        implicitHeight: 44
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: Theme.s4; anchors.rightMargin: Theme.s4
+                            Text {
+                                Layout.fillWidth: true
+                                color: Theme.warn
+                                elide: Text.ElideRight
+                                text: win.doc ? (win.doc.changedOnDisk ? qsTr("This scene was changed elsewhere (Premiere, another window) while you were editing it.")
+                                                                       : qsTr("Not saved: %1").arg(win.doc.saveError)) : ""
+                            }
+                            PillButton { compact: true; text: qsTr("Load their version"); visible: !!win.doc && win.doc.changedOnDisk; onClicked: win.doc.reloadFromStore() }
+                            PillButton { compact: true; text: qsTr("Keep mine"); visible: !!win.doc && win.doc.changedOnDisk; onClicked: win.doc.overwriteStore() }
+                        }
+                    }
+
+                    StackLayout {
+                        id: pages
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        // A page change settles in over a few frames instead of snapping.
+                        onCurrentIndexChanged: pageIn.restart()
+                        NumberAnimation { id: pageIn; target: pages; property: "opacity"; from: 0.0; to: 1.0; duration: Theme.medium; easing.type: Theme.ease }
+                        currentIndex: {
+                            if (win.docPage && !win.doc) return 0
+                            switch (studio.page) {
+                            case "quick": return 1
+                            case "graph": return 2
+                            case "test": return 3
+                            case "library": return 4
+                            case "diff": return 5
+                            case "settings": return 6
+                            }
+                            return 0
+                        }
+
+                        // 0: nothing open
+                        Item {
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                spacing: Theme.s4
+                                width: 440
+                                Text { text: qsTr("No scene open"); color: Theme.text; font.pixelSize: Theme.display; font.family: Theme.fontDisplay; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                                Text {
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    color: Theme.text2
+                                    text: qsTr("A scene describes how Reflekt encodes: inputs, filters, encoders, container and outputs. Start from a ready-made preset or let Quick mode build one.")
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    spacing: Theme.s2
+                                    PillButton { kind: "primary"; text: qsTr("New Quick scene"); onClicked: studio.newScene("quick") }
+                                    PillButton { text: qsTr("Browse presets"); onClicked: studio.page = "library" }
+                                }
+                            }
+                        }
+                        QuickPage { doc: win.doc }
+                        GraphPage {
+                            id: graph
+                            doc: win.doc
+                            selected: win.selectedNode
+                            onSelect: id => win.selectedNode = id
+                        }
+                        SceneTestPage { doc: win.doc }
+                        LibraryPage { }
+                        DiffPage { }
+                        SettingsPage { }
+                    }
                 }
-                QuickPage { doc: win.doc }
-                GraphPage {
-                    id: graph
-                    doc: win.doc
-                    selected: win.selectedNode
-                    onSelect: id => win.selectedNode = id
-                }
-                SceneTestPage { doc: win.doc }
-                LibraryPage { }
-                DiffPage { }
-                SettingsPage { }
             }
         }
 
-        Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border; visible: inspector.visible }
-
         Inspector {
             id: inspector
+            objectName: "inspector"
             Layout.fillHeight: true
             Layout.preferredWidth: win.narrow ? 320 : 360
             visible: win.docPage && !!win.doc
@@ -179,7 +197,14 @@ ApplicationWindow {
         }
     }
 
-    footer: StatusBar { doc: win.doc }
+    footer: Item {
+        implicitHeight: status.implicitHeight + Theme.gap
+        StatusBar {
+            id: status
+            doc: win.doc
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Theme.gap; rightMargin: Theme.gap }
+        }
+    }
 
     // ---- toast ----
     Rectangle {

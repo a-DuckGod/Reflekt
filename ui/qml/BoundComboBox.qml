@@ -11,4 +11,17 @@ ComboBox {
     currentIndex: boundIndex
     onBoundIndexChanged: currentIndex = boundIndex
     onModelChanged: Qt.callLater(() => { c.currentIndex = Qt.binding(() => c.boundIndex) })
+
+    // The same shape as Field, so a form's inputs line up.
+    implicitHeight: 36
+    font.family: Theme.fontFamily
+    font.pixelSize: Theme.body
+    background: Rectangle {
+        implicitWidth: 120
+        radius: Theme.radiusControl
+        color: c.down ? Theme.hover : Theme.surfaceSolid
+        border.width: 1
+        border.color: c.visualFocus || c.popup.visible ? Theme.accent : c.hovered ? Theme.borderStrong : Theme.border
+        Behavior on border.color { ColorAnimation { duration: Theme.fast } }
+    }
 }

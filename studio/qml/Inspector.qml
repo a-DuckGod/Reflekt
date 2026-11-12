@@ -6,12 +6,11 @@ import Reflekt.Ui
 
 // Right-hand inspector. No node selected: scene properties, checks and JSON.
 // A node selected: a typed form for that node (never a modal dialog).
-Rectangle {
+GlassPanel {
     id: insp
     property var doc
     property string nodeId: ""
     signal clearSelection()
-    color: Theme.surface
 
     readonly property var n: { const dep = doc ? doc.nodes : null; return doc && nodeId !== "" ? doc.node(nodeId) : null }
     readonly property var d: n ? n.data : ({})
@@ -28,19 +27,25 @@ Rectangle {
         property string placeholder
         property string help
         property bool mono: false
+        property var check: null  // function(text): "" or what is wrong with it; runs as you type
+        readonly property string problem: check ? check(input.text) : ""
         signal commit(string v)
         Layout.fillWidth: true
         spacing: 2
         Text { text: lt.label; color: Theme.text2; font.pixelSize: Theme.caption }
-        TextField {
+        Field {
+            id: input
             Layout.fillWidth: true
             text: lt.value
             placeholderText: lt.placeholder
             font.family: lt.mono ? Theme.mono : Theme.fontFamily
-            onEditingFinished: if (text !== lt.value) lt.commit(text)
+            invalid: lt.problem !== ""
+            // A value that fails its check stays in the box, marked, and out of the scene.
+            onEditingFinished: if (text !== lt.value && lt.problem === "") lt.commit(text)
             Accessible.name: lt.label
         }
-        Text { visible: lt.help !== ""; text: lt.help; color: Theme.text3; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Text { visible: lt.problem !== ""; text: lt.problem; color: Theme.err; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; Accessible.role: Accessible.AlertMessage }
+        Text { visible: lt.help !== "" && lt.problem === ""; text: lt.help; color: Theme.text3; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
     component LCombo: ColumnLayout {
         id: lc
@@ -98,6 +103,45 @@ Rectangle {
         Switch { checked: lsw.checked; onToggled: lsw.commit(checked); Accessible.name: lsw.label }
     }
 
+    // ---- live checks for the typed fields (what the scene schema and FFmpeg accept) ----
+    function rateCheck(v) { return v === "" || /^\d+(\.\d+)?[kKmMgG]?$/.test(v.trim()) ? "" : qsTr("A number, with k or M if you like: 8M, 320k") }
+    function intCheck(min) { return v => v === "" || (/^-?\d+$/.test(v.trim()) && parseInt(v) >= min) ? "" : qsTr("A whole number, %1 or more").arg(min) }
+    function numberCheck(v) { return v === "" || !isNaN(Number(v)) ? "" : qsTr("Expects a number") }
+
+    // Encoder form: whether the Advanced part is open (kept while moving between nodes).
+    property bool advancedOpen: false
+    component Disclosure: ItemDelegate {
+        id: dis
+        property string label
+        property string note
+        property bool open: false
+        Layout.fillWidth: true
+        Layout.topMargin: Theme.s2
+        implicitHeight: 38
+        hoverEnabled: true
+        Accessible.role: Accessible.Button
+        Accessible.name: dis.label + (dis.open ? qsTr(", open") : qsTr(", closed"))
+        background: Rectangle {
+            radius: Theme.radiusControl
+            color: dis.down ? Theme.border : dis.hovered ? Theme.hover : "transparent"
+            border.width: 1
+            border.color: Theme.border
+            Behavior on color { ColorAnimation { duration: Theme.fast } }
+        }
+        contentItem: RowLayout {
+            spacing: Theme.s2
+            Text {
+                text: "›"
+                color: Theme.text2
+                font.pixelSize: 16
+                rotation: dis.open ? 90 : 0
+                Behavior on rotation { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
+            }
+            Text { text: dis.label; color: Theme.text; font.weight: Font.DemiBold }
+            Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; text: dis.note; color: Theme.text2; font.pixelSize: Theme.caption }
+        }
+    }
+
     readonly property var autoItem: [{ v: "auto", t: qsTr("Auto (from host)") }]
     readonly property var rangeItems: autoItem.concat([{ v: "tv", t: qsTr("Limited (TV)") }, { v: "pc", t: qsTr("Full (PC)") }])
     readonly property var spaceItems: autoItem.concat([{ v: "bt709", t: "BT.709" }, { v: "bt2020nc", t: "BT.2020 NCL" }, { v: "smpte170m", t: "BT.601 (SMPTE 170M)" }])
@@ -105,6 +149,12 @@ Rectangle {
     readonly property var trcItems: autoItem.concat([{ v: "bt709", t: "BT.709 (SDR)" }, { v: "smpte2084", t: "PQ / ST 2084 (HDR10)" }, { v: "arib-std-b67", t: "HLG" }, { v: "iec61966-2-1", t: "sRGB" }])
 
     onNodeIdChanged: scroll.contentItem.contentY = 0  // each node's form starts at the top
+    // Opens the encoder form's Advanced part and brings its end into view (the self-test's screenshots).
+    function revealAdvanced() {
+        advancedOpen = true
+        revealTimer.restart()  // after the form has grown
+    }
+    Timer { id: revealTimer; interval: 250; onTriggered: scroll.contentItem.contentY = Math.max(0, scroll.contentItem.contentHeight - scroll.height) }
 
     ScrollView {
         id: scroll
@@ -134,6 +184,18 @@ Rectangle {
                 PillButton { visible: !!insp.n; compact: true; kind: "ghost"; text: qsTr("Close"); onClicked: insp.clearSelection() }
             }
             Text { visible: !!insp.n; text: insp.n ? insp.n.type : ""; color: Theme.text3; font.family: Theme.mono; font.pixelSize: 11 }
+            // What the checks say about this node, updated as it is edited.
+            Repeater {
+                model: insp.n && insp.doc ? insp.doc.findings.filter(f => f.nodeId === insp.n.id) : []
+                delegate: RowLayout {
+                    id: nf
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Theme.s2
+                    Chip { Layout.alignment: Qt.AlignTop; text: nf.modelData.severity; tone: Theme.severityColor(nf.modelData.severity); filled: true }
+                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: nf.modelData.message; color: Theme.text }
+                }
+            }
 
             // ---------------- scene (nothing selected) ----------------
             ColumnLayout {
@@ -385,14 +447,14 @@ Rectangle {
                     required property string modelData
                     Layout.fillWidth: true
                     Text { text: modelData; font.family: Theme.mono; color: Theme.text; Layout.preferredWidth: 110; elide: Text.ElideRight }
-                    TextField { Layout.fillWidth: true; font.family: Theme.mono; text: String(insp.d.protocolOptions[modelData]); onEditingFinished: insp.sub("protocolOptions", modelData, text); Accessible.name: modelData }
+                    Field { Layout.fillWidth: true; font.family: Theme.mono; text: String(insp.d.protocolOptions[modelData]); onEditingFinished: insp.sub("protocolOptions", modelData, text); Accessible.name: modelData }
                     PillButton { compact: true; kind: "ghost"; text: "×"; onClicked: insp.sub("protocolOptions", modelData, ""); Accessible.name: qsTr("Remove %1").arg(modelData) }
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
-                TextField { id: poKey; Layout.preferredWidth: 110; placeholderText: "rw_timeout"; font.family: Theme.mono; Accessible.name: qsTr("Option name") }
-                TextField { id: poVal; Layout.fillWidth: true; placeholderText: qsTr("value"); font.family: Theme.mono; Accessible.name: qsTr("Option value") }
+                Field { id: poKey; Layout.preferredWidth: 110; placeholderText: "rw_timeout"; font.family: Theme.mono; Accessible.name: qsTr("Option name") }
+                Field { id: poVal; Layout.fillWidth: true; placeholderText: qsTr("value"); font.family: Theme.mono; Accessible.name: qsTr("Option value") }
                 PillButton { compact: true; text: qsTr("Add"); enabled: poKey.text !== ""; onClicked: { insp.sub("protocolOptions", poKey.text, poVal.text); poKey.text = ""; poVal.text = "" } }
             }
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Examples: rw_timeout (µs), latency and passphrase (SRT), rtmp_live, pkt_size (UDP).") }
@@ -455,12 +517,26 @@ Rectangle {
             readonly property var opts: studio.encoderOptions(insp.d.encoder)
             readonly property bool video: insp.d.media === "video"
             property string search: ""
-            readonly property var shown: {
-                const s = search.toLowerCase()
-                const set = opts.filter(o => insp.opt(o.name) !== "")
-                const rest = opts.filter(o => insp.opt(o.name) === "" && (s === "" || (o.name + " " + (o.help || "")).toLowerCase().indexOf(s) >= 0))
-                return set.concat(s === "" ? rest.slice(0, 30) : rest)
+            // The options most presets are built from, in the order people reach for them.
+            // The ones this encoder has come first; everything else is under Advanced.
+            readonly property var keyNames: ["preset", "tune", "rc", "crf", "cq", "qp", "global_quality", "profile", "level", "quality", "compression_level", "vbr", "application"]
+            readonly property var basic: {
+                const byName = {}
+                for (const o of opts) byName[o.name] = o
+                const out = keyNames.filter(k => byName[k]).map(k => byName[k])
+                for (const o of opts) if (insp.opt(o.name) !== "" && keyNames.indexOf(o.name) < 0) out.push(o)  // whatever the scene sets stays in view
+                return out
             }
+            readonly property var rest: {
+                // By name: the same option read twice from the list is not the same object.
+                const s = search.toLowerCase(), shown = new Set(basic.map(o => o.name))
+                return opts.filter(o => !shown.has(o.name) && (s === "" || (o.name + " " + (o.help || "")).toLowerCase().indexOf(s) >= 0))
+            }
+            // Options the scene sets that aren't in this encoder's own list.
+            readonly property var foreign: Object.keys(insp.d.options || {}).filter(k => !opts.some(o => o.name === k))
+            readonly property var pixelFormats: (info.pixelFormats || []).filter(p => p.indexOf("cuda") < 0 && p.indexOf("d3d") < 0 && p.indexOf("qsv") < 0 && p.indexOf("vulkan") < 0)
+            readonly property string args: { const dep = insp.d; return insp.n ? insp.doc.ffmpegArgs(insp.n.id) : "" }
+            readonly property int advancedSet: ["maxrate", "bufsize", "g", "bf", "threads", "slices", "codecTag"].filter(k => insp.g(k) !== "").length + (insp.d.sideData ? 1 : 0)
 
             Flow {
                 Layout.fillWidth: true
@@ -471,13 +547,49 @@ Rectangle {
             }
             Text { visible: !!enc.info.reason; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.err; text: enc.info.reason || "" }
 
-            SectionHeader { text: enc.video ? qsTr("Format") : qsTr("Audio format") }
+            // ---------------- what FFmpeg gets ----------------
+            SectionHeader { text: qsTr("FFmpeg arguments") }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: argsText.implicitHeight + 16
+                radius: Theme.radiusControl
+                color: Theme.canvas
+                border.width: 1
+                border.color: Theme.border
+                Text {
+                    id: argsText
+                    x: 8; y: 8
+                    width: parent.width - 16
+                    wrapMode: Text.Wrap
+                    color: Theme.text
+                    font.family: Theme.mono
+                    font.pixelSize: 12
+                    text: enc.args
+                    Accessible.name: qsTr("FFmpeg arguments: %1").arg(enc.args)
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("This node's settings, written the way ffmpeg.exe takes them. It follows every change.") }
+                PillButton { compact: true; text: qsTr("Copy"); onClicked: { studio.copyText(enc.args); studio.showToast(qsTr("Copied")) } }
+            }
+
+            // ---------------- basics ----------------
+            SectionHeader { text: qsTr("Basics") }
             LCombo {
                 visible: enc.video
                 label: qsTr("Pixel format")
-                items: [{ v: "auto", t: qsTr("Auto (deepest the source needs)") }].concat((enc.info.pixelFormats || []).filter(p => p.indexOf("cuda") < 0 && p.indexOf("d3d") < 0 && p.indexOf("qsv") < 0 && p.indexOf("vulkan") < 0).map(p => ({ v: p, t: p })))
+                items: [{ v: "auto", t: qsTr("Auto (deepest the source needs)") }].concat(enc.pixelFormats.map(p => ({ v: p, t: p })))
                 value: insp.d.pixelFormat || "auto"
                 onCommit: v => insp.set("pixelFormat", v === "auto" ? null : v)
+            }
+            Text {
+                visible: enc.video && !!insp.d.pixelFormat && enc.pixelFormats.length > 0 && enc.pixelFormats.indexOf(insp.d.pixelFormat) < 0
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.err
+                font.pixelSize: 11
+                text: qsTr("The scene asks for %1, which %2 doesn't take. Pick one from the list.").arg(insp.d.pixelFormat || "").arg(insp.d.encoder || "")
             }
             LCombo {
                 visible: !enc.video
@@ -500,29 +612,9 @@ Rectangle {
                 value: insp.d.channelLayout || "auto"
                 onCommit: v => insp.set("channelLayout", v === "auto" ? null : v)
             }
-
-            SectionHeader { text: qsTr("Rate and structure") }
-            LText { label: qsTr("Bitrate (b)"); value: insp.g("bitrate"); placeholder: qsTr("e.g. %1").arg(enc.video ? "12M" : "320k"); onCommit: v => insp.sub("global", "bitrate", v) }
-            LText { visible: enc.video; label: qsTr("Max rate (maxrate)"); value: insp.g("maxrate"); placeholder: qsTr("e.g. %1").arg("40M"); onCommit: v => insp.sub("global", "maxrate", v) }
-            LText { visible: enc.video; label: qsTr("Buffer size (bufsize)"); value: insp.g("bufsize"); placeholder: qsTr("e.g. %1").arg("80M"); onCommit: v => insp.sub("global", "bufsize", v) }
-            RowLayout {
-                visible: enc.video
-                Layout.fillWidth: true
-                LText { label: qsTr("GOP (g)"); value: insp.g("g"); placeholder: qsTr("auto"); onCommit: v => insp.sub("global", "g", v === "" ? null : parseInt(v)) }
-                LText { label: qsTr("B-frames (bf)"); value: insp.g("bf"); placeholder: qsTr("auto"); onCommit: v => insp.sub("global", "bf", v === "" ? null : parseInt(v)) }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                LText { label: qsTr("Threads"); value: insp.g("threads"); placeholder: qsTr("auto"); onCommit: v => insp.sub("global", "threads", v === "" ? null : parseInt(v)) }
-                LText { visible: !!enc.info.sliceThreads; label: qsTr("Slices"); value: insp.g("slices"); placeholder: qsTr("auto"); onCommit: v => insp.sub("global", "slices", v === "" ? null : parseInt(v)) }
-                LText { visible: enc.video; label: qsTr("Codec tag"); value: insp.g("codecTag"); placeholder: { const e = insp.d.encoder || ""; return e.indexOf("hevc") >= 0 || e.indexOf("265") >= 0 ? "hvc1" : e.indexOf("264") >= 0 ? "avc1" : "" } onCommit: v => insp.sub("global", "codecTag", v) }
-            }
-            LSwitch { visible: !!enc.info.experimental; label: qsTr("Allow experimental encoder"); checked: !!insp.d.allowExperimental; onCommit: v => insp.set("allowExperimental", v ? true : null) }
-
-            SectionHeader { text: qsTr("Encoder options (%1)").arg(enc.opts.length) }
-            TextField { Layout.fillWidth: true; placeholderText: qsTr("Filter options…"); onTextChanged: enc.search = text; Accessible.name: qsTr("Filter options") }
+            LText { label: qsTr("Bitrate (b)"); value: insp.g("bitrate"); placeholder: qsTr("e.g. %1").arg(enc.video ? "12M" : "320k"); check: insp.rateCheck; onCommit: v => insp.sub("global", "bitrate", v) }
             Repeater {
-                model: enc.shown
+                model: enc.basic
                 delegate: OptionField {
                     required property var modelData
                     Layout.fillWidth: true
@@ -531,65 +623,149 @@ Rectangle {
                     onEdited: v => insp.sub("options", modelData.name, v)
                 }
             }
-            Text { visible: enc.search === "" && enc.opts.length > 30; text: qsTr("Showing the first 30 – search to see all."); color: Theme.text3; font.pixelSize: 11 }
-            RowLayout {
-                Layout.fillWidth: true
-                TextField { id: customKey; Layout.preferredWidth: 120; placeholderText: qsTr("option"); font.family: Theme.mono }
-                TextField { id: customVal; Layout.fillWidth: true; placeholderText: qsTr("value"); font.family: Theme.mono }
-                PillButton { compact: true; text: qsTr("Add"); enabled: customKey.text !== ""; onClicked: { insp.sub("options", customKey.text, customVal.text); customKey.text = ""; customVal.text = "" } }
-            }
-
-            ColumnLayout {
-                id: hdr
-                visible: enc.video
-                Layout.fillWidth: true
-                spacing: Theme.s2
-                readonly property var sd: insp.d.sideData || ({})
-                readonly property var md: sd.masteringDisplay || ({})
-                readonly property var cl: sd.contentLight || ({})
-                function setSide(key, value) { const s = Object.assign({}, sd); if (value === null) delete s[key]; else s[key] = value; insp.set("sideData", Object.keys(s).length ? s : null) }
-                function setMd(key, value) { const m = Object.assign({}, md); m[key] = value; setSide("masteringDisplay", m) }
-                SectionHeader { text: qsTr("HDR and side data") }
-                LSwitch {
-                    label: qsTr("Mastering display (SMPTE ST 2086)")
-                    checked: !!hdr.sd.masteringDisplay
-                    onCommit: v => hdr.setSide("masteringDisplay", v ? { r: [0.68, 0.32], g: [0.265, 0.69], b: [0.15, 0.06], whitePoint: [0.3127, 0.329], minLuminance: 0.0001, maxLuminance: 1000 } : null)
-                }
-                Repeater {
-                    model: hdr.sd.masteringDisplay ? [["r", qsTr("Red")], ["g", qsTr("Green")], ["b", qsTr("Blue")], ["whitePoint", qsTr("White point")]] : []
-                    delegate: RowLayout {
-                        id: prim
-                        required property var modelData
-                        readonly property var pair: hdr.md[modelData[0]] || [0, 0]
+            Repeater {
+                model: enc.foreign
+                delegate: ColumnLayout {
+                    id: fo
+                    required property string modelData
+                    Layout.fillWidth: true
+                    spacing: 2
+                    RowLayout {
                         Layout.fillWidth: true
-                        Text { text: prim.modelData[1]; color: Theme.text2; Layout.preferredWidth: 80 }
-                        TextField { Layout.fillWidth: true; text: String(prim.pair[0]); Accessible.name: prim.modelData[1] + " x"; onEditingFinished: hdr.setMd(prim.modelData[0], [parseFloat(text), prim.pair[1]]) }
-                        TextField { Layout.fillWidth: true; text: String(prim.pair[1]); Accessible.name: prim.modelData[1] + " y"; onEditingFinished: hdr.setMd(prim.modelData[0], [prim.pair[0], parseFloat(text)]) }
+                        spacing: Theme.s1
+                        Text { text: fo.modelData; color: Theme.text; font.weight: Font.DemiBold; font.family: Theme.mono; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideRight }
+                        PillButton { compact: true; kind: "ghost"; text: qsTr("Remove"); onClicked: insp.sub("options", fo.modelData, ""); Accessible.name: qsTr("Remove %1").arg(fo.modelData) }
+                    }
+                    Field {
+                        Layout.fillWidth: true
+                        font.family: Theme.mono
+                        text: insp.opt(fo.modelData)
+                        onEditingFinished: if (text !== insp.opt(fo.modelData)) insp.sub("options", fo.modelData, text)
+                        Accessible.name: fo.modelData
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.warn
+                        font.pixelSize: 11
+                        text: qsTr("Not in %1's own option list. FFmpeg still takes it if it is a general codec option; otherwise the export log says it wasn't recognised.").arg(insp.d.encoder || "")
                     }
                 }
-                RowLayout {
-                    visible: !!hdr.sd.masteringDisplay
-                    Layout.fillWidth: true
-                    LText { label: qsTr("Min nits"); value: hdr.md.minLuminance !== undefined ? String(hdr.md.minLuminance) : ""; onCommit: v => hdr.setMd("minLuminance", parseFloat(v)) }
-                    LText { label: qsTr("Max nits"); value: hdr.md.maxLuminance !== undefined ? String(hdr.md.maxLuminance) : ""; onCommit: v => hdr.setMd("maxLuminance", parseFloat(v)) }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    LText { label: qsTr("MaxCLL"); value: hdr.cl.maxCLL !== undefined ? String(hdr.cl.maxCLL) : ""; placeholder: "1000"; onCommit: v => hdr.setSide("contentLight", v === "" ? null : { maxCLL: parseInt(v), maxFALL: hdr.cl.maxFALL || 400 }) }
-                    LText { label: qsTr("MaxFALL"); value: hdr.cl.maxFALL !== undefined ? String(hdr.cl.maxFALL) : ""; placeholder: "400"; onCommit: v => hdr.setSide("contentLight", v === "" ? null : { maxCLL: hdr.cl.maxCLL || 1000, maxFALL: parseInt(v) }) }
-                }
-                LCombo { label: qsTr("Stereo 3D"); items: [{ v: "none", t: qsTr("None") }, { v: "sbs", t: qsTr("Side by side") }, { v: "tb", t: qsTr("Top/bottom") }, { v: "frame-sequence", t: qsTr("Frame sequence") }]; value: hdr.sd.stereo3d || "none"; onCommit: v => hdr.setSide("stereo3d", v === "none" ? null : v) }
-                LCombo { label: qsTr("Spherical (360°)"); items: [{ v: "none", t: qsTr("None") }, { v: "equirectangular", t: qsTr("Equirectangular") }, { v: "cubemap", t: qsTr("Cubemap") }]; value: hdr.sd.spherical || "none"; onCommit: v => hdr.setSide("spherical", v === "none" ? null : v) }
             }
 
-            SectionHeader { text: qsTr("Will send") }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: sendText.implicitHeight + 16
-                radius: Theme.radiusControl
-                color: Theme.canvas
-                Text { id: sendText; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: JSON.stringify(insp.d, null, 2) }
+            // ---------------- advanced ----------------
+            Disclosure {
+                label: qsTr("Advanced")
+                note: (enc.advancedSet > 0 ? qsTr("%1 set").arg(enc.advancedSet) + " · " : "") + qsTr("%1 more options").arg(enc.opts.length - enc.basic.length)
+                open: insp.advancedOpen
+                onClicked: insp.advancedOpen = !insp.advancedOpen
             }
+            ColumnLayout {
+                visible: insp.advancedOpen
+                Layout.fillWidth: true
+                spacing: Theme.s2
+
+                SectionHeader { text: qsTr("Rate control and structure"); first: true }
+                LText { visible: enc.video; label: qsTr("Max rate (maxrate)"); value: insp.g("maxrate"); placeholder: qsTr("e.g. %1").arg("40M"); check: insp.rateCheck; onCommit: v => insp.sub("global", "maxrate", v) }
+                LText { visible: enc.video; label: qsTr("Buffer size (bufsize)"); value: insp.g("bufsize"); placeholder: qsTr("e.g. %1").arg("80M"); check: insp.rateCheck; onCommit: v => insp.sub("global", "bufsize", v) }
+                RowLayout {
+                    visible: enc.video
+                    Layout.fillWidth: true
+                    LText { Layout.alignment: Qt.AlignTop; label: qsTr("GOP (g)"); value: insp.g("g"); placeholder: qsTr("auto"); check: insp.intCheck(0); onCommit: v => insp.sub("global", "g", v === "" ? null : parseInt(v)) }
+                    LText { Layout.alignment: Qt.AlignTop; label: qsTr("B-frames (bf)"); value: insp.g("bf"); placeholder: qsTr("auto"); check: insp.intCheck(-1); onCommit: v => insp.sub("global", "bf", v === "" ? null : parseInt(v)) }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    LText { Layout.alignment: Qt.AlignTop; label: qsTr("Threads"); value: insp.g("threads"); placeholder: qsTr("auto"); check: insp.intCheck(0); onCommit: v => insp.sub("global", "threads", v === "" ? null : parseInt(v)) }
+                    LText { Layout.alignment: Qt.AlignTop; visible: !!enc.info.sliceThreads; label: qsTr("Slices"); value: insp.g("slices"); placeholder: qsTr("auto"); check: insp.intCheck(0); onCommit: v => insp.sub("global", "slices", v === "" ? null : parseInt(v)) }
+                    LText { Layout.alignment: Qt.AlignTop; visible: enc.video; label: qsTr("Codec tag"); value: insp.g("codecTag"); placeholder: { const e = insp.d.encoder || ""; return e.indexOf("hevc") >= 0 || e.indexOf("265") >= 0 ? "hvc1" : e.indexOf("264") >= 0 ? "avc1" : "" } check: v => v.length <= 4 ? "" : qsTr("At most 4 characters"); onCommit: v => insp.sub("global", "codecTag", v) }
+                }
+                LSwitch { visible: !!enc.info.experimental; label: qsTr("Allow experimental encoder"); checked: !!insp.d.allowExperimental; onCommit: v => insp.set("allowExperimental", v ? true : null) }
+
+                SectionHeader { text: qsTr("All other options (%1)").arg(enc.opts.length - enc.basic.length) }
+                Field { Layout.fillWidth: true; placeholderText: qsTr("Filter options…"); onTextChanged: enc.search = text; Accessible.name: qsTr("Filter options") }
+                // A list, not a column of every option: only the rows in view exist, and
+                // they are reused while scrolling (some encoders have 150 options).
+                ListView {
+                    id: optionList
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(contentHeight, 420)
+                    visible: count > 0
+                    clip: true
+                    reuseItems: true
+                    spacing: Theme.s2
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: enc.rest
+                    ScrollBar.vertical: ScrollBar { policy: optionList.contentHeight > optionList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                    delegate: OptionField {
+                        required property var modelData
+                        width: ListView.view.width - 14  // room for the scroll bar
+                        option: modelData
+                        value: insp.opt(modelData.name)
+                        onEdited: v => insp.sub("options", modelData.name, v)
+                    }
+                }
+                Text { visible: optionList.count === 0; text: qsTr("No option matches."); color: Theme.text3; font.pixelSize: 11 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Field { id: customKey; Layout.preferredWidth: 120; placeholderText: qsTr("option"); font.family: Theme.mono; Accessible.name: qsTr("Option name") }
+                    Field { id: customVal; Layout.fillWidth: true; placeholderText: qsTr("value"); font.family: Theme.mono; Accessible.name: qsTr("Option value") }
+                    PillButton { compact: true; text: qsTr("Add"); enabled: customKey.text !== ""; onClicked: { insp.sub("options", customKey.text, customVal.text); customKey.text = ""; customVal.text = "" } }
+                }
+
+                ColumnLayout {
+                    id: hdr
+                    visible: enc.video
+                    Layout.fillWidth: true
+                    spacing: Theme.s2
+                    readonly property var sd: insp.d.sideData || ({})
+                    readonly property var md: sd.masteringDisplay || ({})
+                    readonly property var cl: sd.contentLight || ({})
+                    function setSide(key, value) { const s = Object.assign({}, sd); if (value === null) delete s[key]; else s[key] = value; insp.set("sideData", Object.keys(s).length ? s : null) }
+                    function setMd(key, value) { const m = Object.assign({}, md); m[key] = value; setSide("masteringDisplay", m) }
+                    SectionHeader { text: qsTr("HDR and side data") }
+                    LSwitch {
+                        label: qsTr("Mastering display (SMPTE ST 2086)")
+                        checked: !!hdr.sd.masteringDisplay
+                        onCommit: v => hdr.setSide("masteringDisplay", v ? { r: [0.68, 0.32], g: [0.265, 0.69], b: [0.15, 0.06], whitePoint: [0.3127, 0.329], minLuminance: 0.0001, maxLuminance: 1000 } : null)
+                    }
+                    Repeater {
+                        model: hdr.sd.masteringDisplay ? [["r", qsTr("Red")], ["g", qsTr("Green")], ["b", qsTr("Blue")], ["whitePoint", qsTr("White point")]] : []
+                        delegate: RowLayout {
+                            id: prim
+                            required property var modelData
+                            readonly property var pair: hdr.md[modelData[0]] || [0, 0]
+                            Layout.fillWidth: true
+                            Text { text: prim.modelData[1]; color: Theme.text2; Layout.preferredWidth: 80 }
+                            Field { Layout.fillWidth: true; text: String(prim.pair[0]); invalid: isNaN(parseFloat(text)); Accessible.name: prim.modelData[1] + " x"; onEditingFinished: if (!invalid) hdr.setMd(prim.modelData[0], [parseFloat(text), prim.pair[1]]) }
+                            Field { Layout.fillWidth: true; text: String(prim.pair[1]); invalid: isNaN(parseFloat(text)); Accessible.name: prim.modelData[1] + " y"; onEditingFinished: if (!invalid) hdr.setMd(prim.modelData[0], [prim.pair[0], parseFloat(text)]) }
+                        }
+                    }
+                    RowLayout {
+                        visible: !!hdr.sd.masteringDisplay
+                        Layout.fillWidth: true
+                        LText { Layout.alignment: Qt.AlignTop; label: qsTr("Min nits"); value: hdr.md.minLuminance !== undefined ? String(hdr.md.minLuminance) : ""; check: insp.numberCheck; onCommit: v => hdr.setMd("minLuminance", parseFloat(v)) }
+                        LText { Layout.alignment: Qt.AlignTop; label: qsTr("Max nits"); value: hdr.md.maxLuminance !== undefined ? String(hdr.md.maxLuminance) : ""; check: insp.numberCheck; onCommit: v => hdr.setMd("maxLuminance", parseFloat(v)) }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        LText { Layout.alignment: Qt.AlignTop; label: qsTr("MaxCLL"); value: hdr.cl.maxCLL !== undefined ? String(hdr.cl.maxCLL) : ""; placeholder: "1000"; check: insp.intCheck(0); onCommit: v => hdr.setSide("contentLight", v === "" ? null : { maxCLL: parseInt(v), maxFALL: hdr.cl.maxFALL || 400 }) }
+                        LText { Layout.alignment: Qt.AlignTop; label: qsTr("MaxFALL"); value: hdr.cl.maxFALL !== undefined ? String(hdr.cl.maxFALL) : ""; placeholder: "400"; check: insp.intCheck(0); onCommit: v => hdr.setSide("contentLight", v === "" ? null : { maxCLL: hdr.cl.maxCLL || 1000, maxFALL: parseInt(v) }) }
+                    }
+                    LCombo { label: qsTr("Stereo 3D"); items: [{ v: "none", t: qsTr("None") }, { v: "sbs", t: qsTr("Side by side") }, { v: "tb", t: qsTr("Top/bottom") }, { v: "frame-sequence", t: qsTr("Frame sequence") }]; value: hdr.sd.stereo3d || "none"; onCommit: v => hdr.setSide("stereo3d", v === "none" ? null : v) }
+                    LCombo { label: qsTr("Spherical (360°)"); items: [{ v: "none", t: qsTr("None") }, { v: "equirectangular", t: qsTr("Equirectangular") }, { v: "cubemap", t: qsTr("Cubemap") }]; value: hdr.sd.spherical || "none"; onCommit: v => hdr.setSide("spherical", v === "none" ? null : v) }
+                }
+
+                SectionHeader { text: qsTr("Will send") }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: sendText.implicitHeight + 16
+                    radius: Theme.radiusControl
+                    color: Theme.canvas
+                    Text { id: sendText; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: JSON.stringify(insp.d, null, 2) }
+                }
+            }
+            Item { height: Theme.s3 }
         }
     }
 }

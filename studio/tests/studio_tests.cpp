@@ -9,6 +9,9 @@
 #include "UpdateCheck.h"
 #include "Updater.h"
 
+#include <QSet>
+#include <QUuid>
+#include <QDir>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -103,6 +106,24 @@ static QJsonObject firstOfType(const QJsonObject& scene, const QString& type, co
         if (n["type"].toString() == type && (media.isEmpty() || n["data"].toObject()["media"].toString() == media)) return n;
     }
     return {};
+}
+
+// Same shape, and every number an integer where the other is (48000 vs 48000.0 compare equal).
+static bool sameNumberTypes(const QJsonValue& a, const QJsonValue& b) {
+    if (a.type() != b.type()) return false;
+    if (a.isDouble()) return a.toVariant().typeId() == b.toVariant().typeId();
+    if (a.isArray()) {
+        const QJsonArray x = a.toArray(), y = b.toArray();
+        if (x.size() != y.size()) return false;
+        for (int i = 0; i < x.size(); ++i)
+            if (!sameNumberTypes(x[i], y[i])) return false;
+    }
+    if (a.isObject()) {
+        const QJsonObject x = a.toObject(), y = b.toObject();
+        for (auto it = x.begin(); it != x.end(); ++it)
+            if (!sameNumberTypes(it.value(), y[it.key()])) return false;
+    }
+    return true;
 }
 
 class StudioTests : public QObject {
@@ -289,6 +310,90 @@ private slots:
         QCOMPARE(Core::instance().readScene(s["id"].toString())["name"].toString(), QString("Mine"));
     }
 
+    // ---------------- schema v1 round trip ----------------
+    // Every shipped preset: opening it changes nothing, an edit undone changes nothing, and
+    // what Studio saves is what the plug-in's core reads back: same values, same number
+    // types (the core tells 48000 from 48000.0), same verdict, same hints for the plug-in.
+    void presetsRoundTripThroughStudio() {
+        const QStringList files = QDir(QStringLiteral(REFLEKT_SOURCE_LIBRARY)).entryList({"*.json"}, QDir::Files);
+        QVERIFY(files.size() >= 10);
+        const QSet<QString> bookkeeping{"revision", "modifiedAt", "createdWith"};  // stamped by every save
+        for (const QString& file : files) {
+            const QJsonObject original = loadLibrary(file);
+            QVERIFY2(!original.isEmpty(), qPrintable(file));
+            QCOMPARE(original["schemaVersion"].toInt(), 1);
+
+            SceneDoc opened(original);
+            QVERIFY2(opened.document() == original, qPrintable(file + ": changed by opening"));
+            QVERIFY2(!opened.dirty() && !opened.readOnly(), qPrintable(file));
+            QVERIFY2(QJsonDocument::fromJson(opened.jsonText().toUtf8()).object() == original, qPrintable(file + ": JSON text differs"));
+
+            const QString firstNode = original["nodes"].toArray().first().toObject()["id"].toString();
+            opened.setNodeLabel(firstNode, "renamed");
+            QVERIFY(opened.dirty());
+            opened.undo();
+            QVERIFY2(opened.document() == original, qPrintable(file + ": undo didn't restore it"));
+
+            QJsonObject mine = original;
+            mine["id"] = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            mine["revision"] = 0;
+            qint64 rev = 0;
+            QString err;
+            QVERIFY2(Core::instance().saveScene(mine, 0, &rev, &err), qPrintable(file + ": " + err));
+            SceneDoc doc(Core::instance().readScene(mine["id"].toString()));
+            doc.setDescription(mine["description"].toString() + " (edited)");
+            QVERIFY2(doc.save(), qPrintable(file + ": " + doc.saveError()));
+            const QJsonObject stored = Core::instance().readScene(mine["id"].toString());
+            QJsonObject expect = mine;
+            expect["description"] = mine["description"].toString() + " (edited)";
+            for (const QString& key : expect.keys()) {
+                if (bookkeeping.contains(key)) continue;
+                QVERIFY2(stored[key] == expect[key], qPrintable(file + ": '" + key + "' changed on the way through Studio"));
+                QVERIFY2(sameNumberTypes(stored[key], expect[key]), qPrintable(file + ": a number in '" + key + "' changed type"));
+            }
+            for (const QString& key : stored.keys())
+                QVERIFY2(expect.contains(key) || bookkeeping.contains(key), qPrintable(file + ": Studio added '" + key + "'"));
+
+            const Validation before = Core::instance().validate(expect), after = Core::instance().validate(stored);
+            QVERIFY2(after.parsed, qPrintable(file + ": " + after.parseError));
+            QCOMPARE(after.findings, before.findings);
+            QCOMPARE(after.hints, before.hints);  // what the plug-in derives: frame format, depth, HDR
+            QCOMPARE(after.extension, before.extension);
+        }
+    }
+    void unknownFieldsSurviveEditing() {
+        // A newer build, or a hand edit, may add fields this one doesn't know: editing must keep them.
+        QJsonObject s = loadLibrary("youtube-1080p60-nvenc-hevc.json");
+        s["x-studio-note"] = QJsonObject{{"keep", true}};
+        QJsonArray nodes = s["nodes"].toArray();
+        QJsonObject n0 = nodes[0].toObject(), data = n0["data"].toObject();
+        data["futureField"] = 42;
+        n0["data"] = data;
+        nodes[0] = n0;
+        s["nodes"] = nodes;
+        SceneDoc d(s);
+        d.setNodeSub("venc", "options", "cq", "21");
+        d.setName("Renamed");
+        QCOMPARE(d.document()["x-studio-note"].toObject()["keep"].toBool(), true);
+        QCOMPARE(d.document()["nodes"].toArray()[0].toObject()["data"].toObject()["futureField"].toInt(), 42);
+    }
+    void ffmpegArgsMirrorTheScene() {
+        SceneDoc d(loadLibrary("youtube-1080p60-nvenc-hevc.json"));
+        const QString v = d.ffmpegArgs("venc");
+        QVERIFY2(v.startsWith("-c:v hevc_nvenc -pix_fmt p010le"), qPrintable(v));
+        for (const char* part : {"-maxrate 40M", "-bufsize 80M", "-g 120", "-bf 3", "-preset p6", "-cq 19", "-profile main10"})
+            QVERIFY2(v.contains(part), qPrintable(QString("%1 missing in: %2").arg(part, v)));
+        QVERIFY2(!v.contains("-b:v"), qPrintable(v));  // the scene sets no bitrate
+        QVERIFY2(d.ffmpegArgs("aenc").startsWith("-c:a aac"), qPrintable(d.ffmpegArgs("aenc")));
+        QVERIFY2(d.ffmpegArgs("mux").startsWith("-f mp4"), qPrintable(d.ffmpegArgs("mux")));
+        QCOMPARE(d.ffmpegArgs("vin"), QString());
+        // Values with spaces or quotes stay one argument.
+        d.setNodeSub("venc", "options", "x265-params", "aq-mode=3 psy=\"1\"");
+        QVERIFY2(d.ffmpegArgs("venc").contains("-x265-params \"aq-mode=3 psy=\\\"1\\\"\""), qPrintable(d.ffmpegArgs("venc")));
+        // The preview follows edits.
+        d.setNodeSub("venc", "global", "bitrate", "12M");
+        QVERIFY(d.ffmpegArgs("venc").contains("-b:v 12M"));
+    }
     void importIdsTheStoreCanTake() {
         // Scenes written by other tools may carry an uppercase UUID: kept, in the store's form.
         QCOMPARE(Studio::storeIdFor("ABCDEF01-2345-4678-9ABC-DEF012345678"), QString("abcdef01-2345-4678-9abc-def012345678"));

@@ -3,12 +3,12 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Reflekt.Ui
 
-Rectangle {
+GlassPanel {
     id: bar
     property var doc
     implicitHeight: 28
-    color: Theme.surface
-    Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.border }
+    radius: Theme.translucent ? 10 : 0
+    Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.border; visible: !Theme.translucent }
 
     component Cell: Text {
         color: Theme.text2

@@ -5,9 +5,8 @@ import QtQuick.Dialogs
 import Reflekt.Ui
 
 // Left column: scene list (open / rename / duplicate / export / delete) and tools.
-Rectangle {
+GlassPanel {
     id: side
-    color: Theme.surface
     property string filter: ""
     property string renaming: ""
 
@@ -72,7 +71,7 @@ Rectangle {
             }
         }
 
-        TextField {
+        Field {
             Layout.fillWidth: true
             placeholderText: qsTr("Search scenes")
             onTextChanged: side.filter = text.toLowerCase()
@@ -98,6 +97,7 @@ Rectangle {
                 background: Rectangle {
                     radius: Theme.radiusControl
                     color: row.isOpen ? Theme.accentSoft : row.hovered ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
                 contentItem: RowLayout {
                     spacing: Theme.s2
@@ -106,10 +106,10 @@ Rectangle {
                         Layout.fillWidth: true
                         text: row.modelData.name
                         elide: Text.ElideRight
-                        color: row.isOpen ? Theme.accent : Theme.text
+                        color: row.isOpen ? Theme.accentText : Theme.text
                         font.weight: row.isOpen ? Font.DemiBold : Font.Normal
                     }
-                    TextField {
+                    Field {
                         id: renameField
                         visible: side.renaming === row.modelData.id
                         Layout.fillWidth: true
@@ -127,7 +127,7 @@ Rectangle {
                         }
                         Keys.onEscapePressed: side.renaming = ""
                     }
-                    Text { text: "r" + row.modelData.revision; color: Theme.text3; font.pixelSize: 11 }
+                    Text { text: "r" + row.modelData.revision; color: row.isOpen ? Theme.text2 : Theme.text3; font.pixelSize: 11 }
                 }
                 onClicked: { forceActiveFocus(); studio.openScene(modelData.id) }  // focus first: an open rename field finishes
                 onDoubleClicked: side.renaming = modelData.id
@@ -167,8 +167,12 @@ Rectangle {
                 text: modelData.label
                 readonly property bool active: studio.page === modelData.page
                 onClicked: studio.page = modelData.page
-                background: Rectangle { radius: Theme.radiusControl; color: parent.active ? Theme.accentSoft : parent.hovered ? Theme.hover : "transparent" }
-                contentItem: Text { text: parent.text; color: parent.active ? Theme.accent : Theme.text; font.weight: parent.active ? Font.DemiBold : Font.Normal; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle {
+                    radius: Theme.radiusControl
+                    color: parent.active ? Theme.accentSoft : parent.hovered ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fast } }
+                }
+                contentItem: Text { text: parent.text; color: parent.active ? Theme.accentText : Theme.text; font.weight: parent.active ? Font.DemiBold : Font.Normal; verticalAlignment: Text.AlignVCenter }
             }
         }
     }

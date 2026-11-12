@@ -68,7 +68,7 @@ Item {
     onPanYChanged: { links_.requestPaint(); grid.requestPaint() }
     onConnectPointChanged: links_.requestPaint()
 
-    Rectangle { anchors.fill: parent; color: Theme.canvas }
+    Rectangle { anchors.fill: parent; color: Theme.canvas; visible: !Theme.translucent }  // in glass mode the page sheet is the canvas
 
     // dot grid
     Canvas {

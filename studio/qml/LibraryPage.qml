@@ -26,7 +26,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Text { text: qsTr("Preset library"); color: Theme.text; font.pixelSize: Theme.title; font.family: Theme.fontDisplay; font.weight: Font.DemiBold; Layout.fillWidth: true }
-            TextField { Layout.preferredWidth: 260; placeholderText: qsTr("Search presets…"); onTextChanged: page.query = text; Accessible.name: qsTr("Search presets") }
+            Field { Layout.preferredWidth: 260; placeholderText: qsTr("Search presets…"); onTextChanged: page.query = text; Accessible.name: qsTr("Search presets") }
         }
         Flow {
             Layout.fillWidth: true

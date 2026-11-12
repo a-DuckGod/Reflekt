@@ -49,7 +49,7 @@ Item {
                     Accessible.name: qsTr("Language")
                 }
             }
-            Text { color: Theme.text3; font.pixelSize: 11; text: studio.micaActive ? qsTr("Mica title bar active; the window content uses solid colours.") : qsTr("Solid background (Mica is unavailable or turned off).") }
+            Text { color: Theme.text3; font.pixelSize: 11; text: studio.micaActive ? qsTr("Windows' Mica backdrop shows behind the panels.") : qsTr("Reflekt's own backdrop (Mica is unavailable or turned off).") }
 
             SectionHeader { text: qsTr("Logging") }
             RowLayout {
@@ -88,7 +88,7 @@ Item {
             }
             RowLayout {
                 Layout.fillWidth: true
-                TextField { Layout.fillWidth: true; text: studio.ffmpegDir; placeholderText: qsTr("Default (next to reflekt_core.dll)"); onEditingFinished: studio.ffmpegDir = text; Accessible.name: qsTr("FFmpeg folder") }
+                Field { Layout.fillWidth: true; text: studio.ffmpegDir; placeholderText: qsTr("Default (next to reflekt_core.dll)"); onEditingFinished: studio.ffmpegDir = text; Accessible.name: qsTr("FFmpeg folder") }
                 PillButton { compact: true; text: qsTr("Browse…"); onClicked: ffDialog.open() }
                 PillButton { compact: true; kind: "ghost"; text: qsTr("Default"); enabled: studio.ffmpegDir !== ""; onClicked: studio.ffmpegDir = "" }
             }

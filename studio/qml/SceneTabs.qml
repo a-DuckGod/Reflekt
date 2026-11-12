@@ -4,11 +4,10 @@ import QtQuick.Layouts
 import Reflekt.Ui
 
 // Open scenes as tabs + Quick/Advanced switch + undo/redo/save.
-Rectangle {
+GlassPanel {
     id: bar
     property var doc
     implicitHeight: 52
-    color: Theme.surface
 
     RowLayout {
         anchors.fill: parent
@@ -31,7 +30,9 @@ Rectangle {
                 readonly property bool active: index === studio.currentIndex
                 height: 34
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                width: Math.min(240, tabLabel.implicitWidth + 56)
+                // Never wider than the strip: in a narrow window the name shortens with "…" and
+                // the close button stays in reach, instead of both sliding under the mode switch.
+                width: Math.min(240, tabLabel.implicitWidth + 56, Math.max(96, tabs.width))
                 radius: Theme.radiusControl
                 color: active ? Theme.surfaceSolid : tabMouse.containsMouse ? Theme.hover : "transparent"
                 border.width: active ? 1 : 0
@@ -130,5 +131,5 @@ Rectangle {
             ToolTip.text: qsTr("Save to the shared scene library (Ctrl+S). Premiere and Media Encoder see it immediately.")
         }
     }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border; visible: !Theme.translucent }
 }

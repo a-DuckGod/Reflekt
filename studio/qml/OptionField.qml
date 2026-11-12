@@ -20,6 +20,28 @@ ColumnLayout {
     readonly property bool isInt: type === "int" || type === "int64" || type === "uint" || type === "uint64"
     readonly property bool sliderable: isInt && !isChoice && option.max !== undefined && option.min !== undefined
                                        && option.max - option.min > 0 && option.max - option.min <= 1000
+    readonly property bool isNumber: isInt || type === "float" || type === "double"
+    // What is being typed right now (the text control reports it); checked as it changes.
+    property string draft: value
+    onValueChanged: draft = value
+    readonly property string problem: check(draft)
+
+    // "" when FFmpeg will take `v` for this option, else what is wrong with it. Numbers may
+    // carry FFmpeg's size suffixes (5M, 192k); a list option takes only its own names.
+    function check(v) {
+        if (v === "") return ""
+        if (isChoice) return choices.some(c => c.name === v || String(c.value) === v) ? "" : qsTr("\"%1\" isn't one of this encoder's values for %2").arg(v).arg(option.name)
+        if (!isNumber) return ""
+        const m = /^([-+]?\d+(?:\.\d+)?)([kKmMgG]?)$/.exec(v.trim())
+        if (!m) return qsTr("Expects a number")
+        const x = Number(m[1]) * ({ "": 1, k: 1e3, m: 1e6, g: 1e9 })[m[2].toLowerCase()]
+        if (isInt && !Number.isInteger(x)) return qsTr("Expects a whole number")
+        const lo = option.min, hi = option.max
+        const bounded = lo !== undefined && hi !== undefined && Math.abs(lo) < 1e12 && Math.abs(hi) < 1e12
+        if (bounded && (x < lo || x > hi)) return qsTr("Allowed: %1 to %2").arg(lo).arg(hi)
+        return ""
+    }
+
     readonly property string defaultText: {
         if (option.default === undefined) return ""
         if (isChoice) { for (const c of choices) if (c.value === option.default) return c.name }
@@ -57,8 +79,17 @@ ColumnLayout {
     }
     Text {
         Layout.fillWidth: true
+        visible: f.problem !== ""
+        text: f.problem
+        wrapMode: Text.Wrap
+        color: Theme.err
+        font.pixelSize: 11
+        Accessible.role: Accessible.AlertMessage
+    }
+    Text {
+        Layout.fillWidth: true
         text: f.option.help || ""
-        visible: text !== ""
+        visible: text !== "" && f.problem === ""
         wrapMode: Text.Wrap
         color: Theme.text3
         font.pixelSize: 11
@@ -99,7 +130,7 @@ ColumnLayout {
                 onMoved: f.edited(String(Math.round(value)))
                 Accessible.name: f.option.name
             }
-            TextField {
+            Field {
                 Layout.preferredWidth: 64
                 text: f.isSet ? f.value : ""
                 placeholderText: f.defaultText
@@ -110,10 +141,13 @@ ColumnLayout {
     }
     Component {
         id: textC
-        TextField {
+        Field {
             text: f.value
             placeholderText: f.defaultText !== "" ? f.defaultText : qsTr("not set")
-            onEditingFinished: if (text !== f.value) f.edited(text)
+            invalid: f.problem !== ""
+            onTextChanged: f.draft = text
+            // A value FFmpeg would refuse stays in the box, marked, and out of the scene.
+            onEditingFinished: if (text !== f.value && f.check(text) === "") f.edited(text)
             Accessible.name: f.option.name
         }
     }

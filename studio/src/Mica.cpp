@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <dwmapi.h>
+#include <psapi.h>
 
 namespace studio {
 
@@ -37,16 +38,38 @@ void bringToFront(QWindow* window) {
     window->requestActivate();
 }
 
+bool micaSupported() { return windowsBuild() >= 22621; }
+
 bool enableMica(QWindow* window, bool dark) {
-    if (!window || windowsBuild() < 22621) return false;
+    if (!window || !micaSupported()) return false;
     HWND hwnd = reinterpret_cast<HWND>(window->winId());
     setDarkTitleBar(window, dark);
+    // The backdrop is drawn behind the frame; a frame that covers the whole client area
+    // puts it behind the content too. It shows wherever the content is transparent, which
+    // takes a swap chain with an alpha channel: without one the client area came out
+    // black, then white (the first attempt at this).
+    const MARGINS whole{-1, -1, -1, -1};
+    if (FAILED(DwmExtendFrameIntoClientArea(hwnd, &whole))) return false;
     int type = kBackdropMainWindow;
     if (FAILED(DwmSetWindowAttribute(hwnd, kDwmaSystemBackdropType, &type, sizeof type))) return false;
-    // Mica on the title bar only. Extending it into the client area doesn't composite
-    // with Qt Quick's Direct3D swap chain (content showed black, then white), so the
-    // window content uses solid theme colours.
     return true;
 }
+
+double msSinceProcessStart() {
+    FILETIME created, e, k, u, now;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &e, &k, &u)) return 0;
+    GetSystemTimeAsFileTime(&now);
+    auto ticks = [](FILETIME f) { return ((unsigned long long)f.dwHighDateTime << 32) | f.dwLowDateTime; };
+    return (double)(ticks(now) - ticks(created)) / 1e4;
+}
+
+static PROCESS_MEMORY_COUNTERS_EX memoryCounters() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof pmc;
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc);
+    return pmc;
+}
+double privateMemoryMb() { return (double)memoryCounters().PrivateUsage / 1048576.0; }
+double workingSetMb() { return (double)memoryCounters().WorkingSetSize / 1048576.0; }
 
 }  // namespace studio

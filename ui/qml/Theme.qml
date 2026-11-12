@@ -4,7 +4,13 @@ import QtQuick
 // Design tokens (docs/design-spec.md). `dark` is bound from Main.qml.
 QtObject {
     property bool dark: false
-    property bool translucent: false   // true when the window shows the Mica backdrop
+    // Glass mode (Reflekt Studio): panels are translucent layers over the window's backdrop.
+    // Rules that keep text at WCAG AA (4.5:1) there, checked with tests/ui/contrast.py:
+    //   - text and text2 may sit on any panel or card; text3 only on a panel or card, never
+    //     on a selected row or on the bare backdrop;
+    //   - text in the accent colour uses accentText, not accent (accent is for fills);
+    //   - nothing but primary text goes on the bare backdrop.
+    property bool translucent: false
 
     // colour
     readonly property color bg: dark ? "#15161A" : "#F3F4F7"
@@ -15,18 +21,29 @@ QtObject {
     readonly property color border: dark ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(15/255, 20/255, 30/255, 0.11)
     readonly property color borderStrong: dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(15/255, 20/255, 30/255, 0.22)
     readonly property color text: dark ? "#ECEEF2" : "#14161B"
-    readonly property color text2: dark ? "#A3A9B5" : "#5A606C"
-    readonly property color text3: dark ? "#757B87" : "#868B96"
+    readonly property color text2: dark ? "#A9AFBB" : "#535966"
+    readonly property color text3: dark ? "#8E94A1" : "#666C78"   // was #757B87 / #868B96: 4.3 and 3.5 to 1
     readonly property color accent: dark ? "#7C89FF" : "#4B5BFF"
     readonly property color accentSoft: dark ? Qt.rgba(124/255, 137/255, 1, 0.16) : Qt.rgba(75/255, 91/255, 1, 0.11)
+    readonly property color accentText: dark ? "#A5AEFF" : "#3C4BE0"  // accent as a text colour (5:1 on a selected row)
     readonly property color textOnAccent: "#FFFFFF"
     readonly property color video: dark ? "#5AB2FF" : "#2F9BFF"
     readonly property color audio: dark ? "#3FD69A" : "#1FB57A"
     readonly property color data: dark ? "#B994FF" : "#A06BFF"
-    readonly property color ok: dark ? "#3CC27D" : "#1E9E5A"
-    readonly property color warn: dark ? "#F0A43A" : "#C77700"
-    readonly property color err: dark ? "#FF6B6B" : "#D93B3B"
+    readonly property color ok: dark ? "#3CC27D" : "#127A43"     // light values darkened: they are text colours too
+    readonly property color warn: dark ? "#F0A43A" : "#9A5B00"
+    readonly property color err: dark ? "#FF7A7A" : "#C22F2F"
     readonly property color hover: dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.045)
+
+    // glass: the backdrop behind the panels, the light edge on top of a panel, and the
+    // soft dark ring that lifts opaque floating pieces (toast, minimap, popups)
+    readonly property color backdropTop: dark ? "#0E0F13" : "#E6EAF6"
+    readonly property color backdropBottom: dark ? "#16151D" : "#F3EFF8"
+    readonly property color glowA: dark ? Qt.rgba(124/255, 137/255, 1, 0.22) : Qt.rgba(75/255, 91/255, 1, 0.20)
+    readonly property color glowB: dark ? Qt.rgba(90/255, 178/255, 1, 0.14) : Qt.rgba(47/255, 155/255, 1, 0.16)
+    readonly property color glowC: dark ? Qt.rgba(1, 122/255, 200/255, 0.08) : Qt.rgba(1, 122/255, 200/255, 0.12)
+    readonly property color glassEdge: dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.85)
+    readonly property color shadow: dark ? Qt.rgba(0, 0, 0, 0.30) : Qt.rgba(30/255, 40/255, 80/255, 0.10)
 
     function mediaColor(m) { return m === "video" ? video : m === "audio" ? audio : data }
     function severityColor(s) { return s === "error" ? err : s === "warning" ? warn : s === "info" ? text2 : ok }
@@ -43,6 +60,7 @@ QtObject {
     readonly property int radiusControl: 6
     readonly property int radiusCard: 10
     readonly property int radiusPanel: 14
+    readonly property int gap: 8          // between floating panels, and from the window edge
     readonly property int controlHeight: 32
 
     // type
@@ -57,4 +75,5 @@ QtObject {
     // motion (0 when the OS asks for reduced motion is handled per-animation)
     readonly property int fast: 120
     readonly property int medium: 200
+    readonly property int ease: Easing.OutCubic
 }

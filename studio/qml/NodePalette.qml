@@ -56,7 +56,7 @@ Popup {
     ColumnLayout {
         anchors.fill: parent
         spacing: Theme.s2
-        TextField {
+        Field {
             id: search
             Layout.fillWidth: true
             placeholderText: qsTr("Search filters, encoders, containers…")

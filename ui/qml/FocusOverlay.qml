@@ -16,8 +16,10 @@ Item {
 
     function update() {
         if (!show) return
-        const p = target.mapToItem(overlay, 0, 0)
-        box = Qt.rect(p.x, p.y, target.width, target.height)
+        // The whole rectangle, not just its corner: an item inside a zoomed view (a graph
+        // node at 68%) is smaller on screen than its own width and height say.
+        const r = target.mapToItem(overlay, 0, 0, target.width, target.height)
+        box = Qt.rect(r.x, r.y, r.width, r.height)
     }
     onTargetChanged: update()
     onShowChanged: update()

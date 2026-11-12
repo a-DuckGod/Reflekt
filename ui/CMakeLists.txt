@@ -13,6 +13,9 @@ qt_add_qml_module(reflekt_ui
     qml/PillButton.qml
     qml/Chip.qml
     qml/Card.qml
+    qml/Field.qml
+    qml/GlassPanel.qml
+    qml/Backdrop.qml
     qml/SectionHeader.qml
     qml/LabeledSlider.qml
     qml/FocusOverlay.qml

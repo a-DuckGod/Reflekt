@@ -20,6 +20,7 @@
 #include <QQuickStyle>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QSettings>
 #include <QStyleHints>
 #include <QTimer>
@@ -66,9 +67,14 @@ int main(int argc, char* argv[]) {
     QCommandLineOption sceneOpt("scene", "Open this scene id.", "id");
     QCommandLineOption pageOpt("page", "Start on this page.", "page");
     QCommandLineOption selfTestOpt("self-test", "Render every page to PNG files in <dir> and exit.", "dir");
-    cli.addOptions({sceneOpt, pageOpt, selfTestOpt});
+    // Development: prints the time to the first frame and the memory after 5 idle seconds, then exits.
+    QCommandLineOption measureOpt("measure", "Print startup time and idle memory, then exit.");
+    measureOpt.setFlags(QCommandLineOption::HiddenFromHelp);
+    cli.addOptions({sceneOpt, pageOpt, selfTestOpt, measureOpt});
     cli.process(app);
-    const bool selfTest = cli.isSet(selfTestOpt);
+    const bool measure = cli.isSet(measureOpt);
+    const bool screenshots = cli.isSet(selfTestOpt);
+    const bool selfTest = screenshots || measure;  // both stay out of the user's settings and running instance
     // The self-test flips theme/language; keep that out of the user's settings.
     if (selfTest) QCoreApplication::setApplicationName(QString(REFLEKT_EDITOR_NAME) + " SelfTest");
 
@@ -86,6 +92,19 @@ int main(int argc, char* argv[]) {
     }
 
     g_prevHandler = qInstallMessageHandler(messageHandler);
+
+    // Mica behind the whole window needs a window surface with an alpha channel, and that is
+    // decided before the window exists. Off for the screenshot run (it has no real window),
+    // with the "mica" setting, with REFLEKT_NO_MICA=1, and before Windows 11 22H2.
+    const bool wantMica = !screenshots && QGuiApplication::platformName() == "windows" && !qEnvironmentVariableIsSet("REFLEKT_NO_MICA") &&
+                          QSettings().value("mica", true).toBool() && studio::micaSupported();
+    if (wantMica) {
+        QQuickWindow::setDefaultAlphaBuffer(true);
+        // And no redirection surface: that is the opaque (white) GDI bitmap every window has
+        // behind its Direct3D content. With it, the transparent parts of the content showed
+        // white instead of the backdrop. Qt reads this when it creates the window.
+        qputenv("QT_QPA_DISABLE_REDIRECTION_SURFACE", "1");
+    }
 
     QTranslator translator;
     loadLanguage(translator, QSettings().value("language", "en").toString());
@@ -116,7 +135,7 @@ int main(int argc, char* argv[]) {
     auto applyBackdrop = [&] {
         QString theme = studio.theme();
         bool dark = theme == "dark" || (theme == "system" && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
-        bool mica = !selfTest && QSettings().value("mica", true).toBool() && enableMica(window, dark);
+        bool mica = wantMica && enableMica(window, dark);
         if (!mica) setDarkTitleBar(window, dark);
         studio.setMicaActive(mica);
     };
@@ -149,11 +168,36 @@ int main(int argc, char* argv[]) {
     else studio.restoreTabs();
     if (cli.isSet(pageOpt)) studio.setPage(cli.value(pageOpt));
 
-    if (selfTest) {
+    if (measure) {
+        auto* first = new bool(true);
+        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&, first] {
+            if (!*first) return;
+            *first = false;
+            fprintf(stderr, "startup: first frame %.0f ms after the process started\n", studio::msSinceProcessStart());
+            QTimer::singleShot(5000, &app, [&] {
+                fprintf(stderr, "idle: private %.1f MB, working set %.1f MB\n", studio::privateMemoryMb(), studio::workingSetMb());
+                QCoreApplication::exit(0);
+            });
+        });
+        if (studio.docs().isEmpty() && !studio.scenes().isEmpty()) studio.openScene(studio.scenes().first().toMap()["id"].toString());
+        studio.setPage(qEnvironmentVariable("REFLEKT_MEASURE_PAGE", "graph"));
+        if (const QString theme = qEnvironmentVariable("REFLEKT_MEASURE_THEME"); !theme.isEmpty()) studio.setTheme(theme);
+        // REFLEKT_MEASURE_GRAB=file.png: what is on the screen where the window is, three
+        // seconds in - the composited result, system backdrop included (grabWindow() on the
+        // window itself would return only what Qt drew).
+        if (const QString grab = qEnvironmentVariable("REFLEKT_MEASURE_GRAB"); !grab.isEmpty())
+            QTimer::singleShot(3000, &app, [window, grab] {
+                const QRect g = window->frameGeometry();
+                window->screen()->grabWindow(0, g.x() - window->screen()->geometry().x(), g.y() - window->screen()->geometry().y(), g.width(), g.height()).save(grab);
+            });
+    }
+    if (screenshots) {
         // Render each page into PNGs for visual review; exit code = number of QML warnings.
         const QString dir = cli.value(selfTestOpt);
         QDir().mkpath(dir);
-        window->resize(1600, 960);
+        // REFLEKT_SELFTEST_SIZE=1280x800: the window a 150% display leaves room for.
+        const QStringList size = qEnvironmentVariable("REFLEKT_SELFTEST_SIZE", "1600x960").split('x');
+        window->resize(size.value(0).toInt(), size.value(1).toInt());
         if (studio.docs().isEmpty() && !studio.scenes().isEmpty()) studio.openScene(studio.scenes().first().toMap()["id"].toString());
         struct Shot { QString page, theme, file, node, lang; };
         QList<Shot> shots = {{"quick", "light", "01-quick-light"}, {"graph", "light", "02-graph-light"},
@@ -167,7 +211,12 @@ int main(int argc, char* argv[]) {
                              {"graph", "dark", "15-network-dark", "+output.network"},
                              {"quick", "light", "16-keyboard-focus-light", "!tab"},
                              {"graph", "light", "17-sidebar-rename-light", "!rename"},
-                             {"graph", "light", "18-sidebar-rename-closed-light", "!tab"}};
+                             {"graph", "light", "18-sidebar-rename-closed-light", "!tab"},
+                             {"graph", "light", "19-graph-encoder-advanced-light", "venc"},
+                             {"graph", "dark", "20-graph-encoder-advanced-dark", "venc"},
+                             {"graph", "dark", "21-graph-audio-encoder-dark", "aenc"},
+                             {"test", "dark", "22-scenetest-dark"}, {"settings", "dark", "23-settings-dark"},
+                             {"diff", "dark", "24-diff-dark"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -209,6 +258,10 @@ int main(int argc, char* argv[]) {
                 node = studio.current()->addNode(type, data, 1200, 120);
             }
             window->setProperty("selectedNode", node);
+            if (auto* insp = window->findChild<QObject*>("inspector")) {
+                insp->setProperty("advancedOpen", false);
+                if (s.file.contains("advanced")) QTimer::singleShot(300, insp, [insp] { QMetaObject::invokeMethod(insp, "revealAdvanced"); });
+            }
             if (s.page == "diff" && studio.current()) {  // make a revision so Compare has something to show
                 studio.current()->setNodeSub("venc", "options", "cq", "23");
                 studio.current()->save();
