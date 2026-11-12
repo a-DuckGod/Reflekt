@@ -65,6 +65,7 @@ New-Item -ItemType Directory -Force $prmDir, "$installDir\bin\ffmpeg", "$install
 Copy-Item "$bin\Reflekt.prm" $prmDir -Force
 Copy-Item "$bin\reflekt_core.dll" "$installDir\bin" -Force
 Copy-Item "$bin\reflekt-cli.exe" "$installDir\bin" -Force -ErrorAction SilentlyContinue
+Copy-Item "$bin\reflekt-encoder.exe" "$installDir\bin" -Force -ErrorAction SilentlyContinue  # the optional out-of-process encoder
 Copy-Item "$bin\ffmpeg\*.dll" "$installDir\bin\ffmpeg" -Force
 Copy-Item "$PSScriptRoot\..\library\*.json" "$installDir\library" -Force
 if ($studio) {

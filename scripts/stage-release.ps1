@@ -8,14 +8,14 @@ $root = (Resolve-Path "$PSScriptRoot\..").Path
 $bin = (Resolve-Path "$Build\bin").Path
 $stage = Join-Path (Resolve-Path $Build).Path 'stage'
 
-foreach ($f in 'Reflekt.prm', 'reflekt_core.dll', 'ReflektStudio.exe', 'ReflektTranscode.exe', 'reflekt-cli.exe', 'ffmpeg\rkcodec-62.dll') {
+foreach ($f in 'Reflekt.prm', 'reflekt_core.dll', 'ReflektStudio.exe', 'ReflektTranscode.exe', 'reflekt-cli.exe', 'reflekt-encoder.exe', 'ffmpeg\rkcodec-62.dll') {
     if (-not (Test-Path "$bin\$f")) { throw "Missing $bin\$f — run build.cmd first." }
 }
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$stage\bin\ffmpeg", "$stage\plugin", "$stage\library", "$stage\licenses" | Out-Null
 
 Copy-Item "$bin\Reflekt.prm" "$stage\plugin"
-Copy-Item "$bin\reflekt_core.dll", "$bin\ReflektStudio.exe", "$bin\ReflektTranscode.exe", "$bin\reflekt-cli.exe" "$stage\bin"
+Copy-Item "$bin\reflekt_core.dll", "$bin\ReflektStudio.exe", "$bin\ReflektTranscode.exe", "$bin\reflekt-cli.exe", "$bin\reflekt-encoder.exe" "$stage\bin"
 Copy-Item "$bin\ffmpeg\*.dll" "$stage\bin\ffmpeg"
 Copy-Item "$bin\Qt6*.dll", "$bin\dxcompiler.dll", "$bin\dxil.dll" "$stage\bin"
 foreach ($d in 'qml', 'platforms', 'imageformats') { Copy-Item "$bin\$d" "$stage\bin" -Recurse }
