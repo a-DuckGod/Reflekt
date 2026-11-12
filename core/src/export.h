@@ -10,6 +10,7 @@
 #include "frames.h"
 #include "tokens.h"
 #include "util.h"
+#include "vuya420.h"
 
 #include <atomic>
 #include <chrono>
@@ -93,7 +94,7 @@ struct MuxTarget {
 };
 
 struct ChainRt {
-    explicit ChainRt(bool is_video) : video(is_video), queue(is_video ? 8 : 32) {}
+    ChainRt(bool is_video, size_t queue_depth) : video(is_video), queue(queue_depth) {}
     ~ChainRt() { av_channel_layout_uninit(&src_layout); }
     const Chain* chain = nullptr;
     bool video = true;
@@ -101,6 +102,7 @@ struct ChainRt {
     AVColorSpace src_space = AVCOL_SPC_UNSPECIFIED;
     AVColorRange src_range = AVCOL_RANGE_UNSPECIFIED;
     bool fast_vuya = false;  // host VUYA -> yuv420p converted by vuya_to_yuv420p, not the graph
+    std::unique_ptr<Vuya420Converter> vuya;  // filter thread's converter, made with its first frame
     AVChannelLayout src_layout{};  // may differ from the host's by a 5.1 relabel
     // Copies of the encoder's tags for the host thread (the worker owns enc).
     AVColorPrimaries src_prim = AVCOL_PRI_UNSPECIFIED;
@@ -146,6 +148,7 @@ struct rk_export {
     rk::TokenContext tokens;  // filename tokens, reused for post-processing
     AVPixelFormat native_fmt = AV_PIX_FMT_NONE;  // set for decoded-file input
     bool direct_vuya = false;  // host VUYA frames converted to yuv420p in the push call
+    std::unique_ptr<rk::Vuya420Converter> vuya;  // the push call's converter: its threads live as long as the export
     rk::VideoFramePool frame_pool;  // buffers for the host's frames (copies and VUYA conversions)
     double push_import_ms = 0;  // host thread: copying / converting the host's frames, total
     int64_t frames_pushed = 0;

@@ -18,6 +18,7 @@ extern "C" {
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
@@ -312,16 +313,16 @@ double thread_cpu_ms() {
     return ms(k) + ms(u);
 }
 
-// libavcodec opens an encoder on one thread unless told otherwise (ffmpeg.exe passes
-// "threads auto" itself). These three cut each frame into slices that don't depend on
-// each other, so more threads write the very same packets: measured at 1080p on an
-// i7-8700K, ProRes HQ 7 -> 40 fps, DNxHR HQX 35 -> 73, FFV1 29 -> 63. Encoders where the
-// thread count changes the bitstream (mpeg2video adds slices) keep FFmpeg's default;
-// a scene's own "threads" always wins.
-bool threads_keep_output(const AVCodec* codec) {
-    for (const char* name : {"prores_ks", "dnxhd", "ffv1"})
-        if (strcmp(codec->name, name) == 0) return true;
-    return false;
+// How many host frames a video chain may hold waiting for its filter graph: enough to
+// keep the host and the encoder from waiting on each other, within a memory budget.
+// A 1080p frame is 3-8 MB and gets all 8; a 4K float frame is 133 MB, and 8 of those
+// were over a gigabyte for no gain in speed.
+size_t video_queue_depth(AVPixelFormat fmt, int width, int height) {
+    if (const char* fixed = getenv("REFLEKT_VIDEO_QUEUE")) return (size_t)std::clamp(atoi(fixed), 1, 64);  // A/B: 8 was the fixed depth
+    constexpr int64_t kBudget = 256ll << 20;
+    const int bytes = av_image_get_buffer_size(fmt, width, height, 1);
+    if (bytes <= 0) return 8;
+    return (size_t)std::clamp<int64_t>(kBudget / bytes, 2, 8);
 }
 
 // ---------------------------------------------------------------- per-chain setup
@@ -491,8 +492,14 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         av_buffersink_get_ch_layout(c.sink, &e->ch_layout);
         e->time_base = {1, e->sample_rate};
     }
+    // libavcodec opens an encoder on one thread unless told otherwise; ffmpeg.exe passes
+    // "threads auto" itself, and so does Reflekt, so a scene behaves like the command line
+    // it was written from. Measured at 1080p on an i7-8700K: ProRes HQ 7 -> 46 fps, DNxHR
+    // HQX 35 -> 124, FFV1 29 -> 63, same packets. A few encoders lay the frame out by
+    // thread (mpeg2video, mpeg4 and mjpeg add slices), so their files differ from a
+    // one-thread encode: a scene that needs those exact bytes sets "threads": 1.
     if (g.contains("threads")) e->thread_count = g["threads"].get<int>();
-    else if (threads_keep_output(codec)) e->thread_count = 0;  // every core
+    else e->thread_count = 0;  // 0 = one per logical core, at most 16
     for (const char* k : {"bitrate", "maxrate", "bufsize"}) {
         if (!g.contains(k)) continue;
         const char* opt = strcmp(k, "bitrate") == 0 ? "b" : k;
@@ -712,7 +719,8 @@ bool filter_loop(rk_export* ex, ChainRt& c, Emit&& emit) {
                 ex->fail("Out of memory converting a video frame.");
                 return false;
             }
-            vuya_to_yuv420p(f.get(), y.get(), vuya_threads());
+            if (!c.vuya) c.vuya = std::make_unique<Vuya420Converter>(vuya_threads());
+            c.vuya->convert(f.get(), y.get());
             av_frame_copy_props(y.get(), f.get());
             f = std::move(y);
         }
@@ -951,7 +959,14 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
     std::vector<int> chain_rt_index(ex->graph.chains.size(), -1);
     for (size_t i = 0; i < ex->graph.chains.size(); ++i) {
         const Chain& ch = ex->graph.chains[i];
-        auto rt = std::make_unique<ChainRt>(ch.input->type == NodeType::InputVideo);
+        const bool is_video = ch.input->type == NodeType::InputVideo;
+        size_t depth = 32;  // audio frames are small
+        if (is_video && ex->has_video) {
+            const AVPixelFormat fmt = ex->native_fmt != AV_PIX_FMT_NONE ? ex->native_fmt : host_av_format(ex->video.pixel_format);
+            depth = video_queue_depth(fmt, ex->video.width, ex->video.height);
+        }
+        auto rt = std::make_unique<ChainRt>(is_video, depth);
+        if (is_video && ex->has_video) ctx->log.log(RK_LOG_DEBUG, "{}: up to {} host frames queued", ch.encoder->label, depth);
         rt->chain = &ch;
         if (rt->video) {
             if (!ex->has_video) {
@@ -1246,7 +1261,10 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         f->width = v.width;
         f->height = v.height;
         const bool ok = ex->frame_pool.get_buffer(f.get());
-        if (ok) vuya_to_yuv420p(host.get(), f.get(), vuya_threads());
+        if (ok) {
+            if (!ex->vuya) ex->vuya = std::make_unique<Vuya420Converter>(vuya_threads());
+            ex->vuya->convert(host.get(), f.get());
+        }
         if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
         if (!ok) {
             ex->fail("Out of memory converting a video frame.");

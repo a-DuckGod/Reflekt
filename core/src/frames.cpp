@@ -146,7 +146,14 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
             for (int y = 0; y < h; ++y) {
                 auto* s = reinterpret_cast<const uint16_t*>(row(0, y));
                 auto* d = reinterpret_cast<uint16_t*>(f->data[0] + (ptrdiff_t)y * f->linesize[0]);
-                for (int x = 0; x < w * 4; ++x) d[x] = (uint16_t)std::min<uint32_t>(65535u, (uint32_t)s[x] * 2u);
+                // Doubled with saturation (x + x, clamped at 65535), 8 values per step: the
+                // scalar loop took 7 ms per 1080p frame on the host's push thread.
+                int x = 0;
+                for (; x + 8 <= w * 4; x += 8) {
+                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s + x));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(d + x), _mm_adds_epu16(v, v));
+                }
+                for (; x < w * 4; ++x) d[x] = (uint16_t)std::min<uint32_t>(65535u, (uint32_t)s[x] * 2u);
             }
             break;
         case RK_PIX_BGRA32F:  // packed BGRA float -> planar G,B,R,A

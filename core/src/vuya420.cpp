@@ -3,6 +3,9 @@
 #include <smmintrin.h>  // SSE4.1
 
 #include <algorithm>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <cstdint>
 #include <thread>
 #include <utility>
@@ -109,13 +112,26 @@ void vfilter(const int32_t* const r[8], int pairs, uint8_t* out) {
     }
 }
 
-void convert_band(const AVFrame* src, AVFrame* dst, int p0, int p1) {
+// What one band needs besides the frames; kept between frames by Vuya420Converter.
+struct Scratch {
+    int pairs = -1;
+    Split sp{0};
+    std::vector<int32_t> ring_u, ring_v;  // the last 8 horizontally filtered rows per chroma plane, keyed by source row
+    void fit(int p) {
+        if (p == pairs) return;
+        pairs = p;
+        sp = Split(p);
+        ring_u.assign(8 * (size_t)p, 0);
+        ring_v.assign(8 * (size_t)p, 0);
+    }
+};
+
+void convert_band(const AVFrame* src, AVFrame* dst, int p0, int p1, Scratch& sc) {
     const int w = src->width, h = src->height, pairs = w / 2;
-    Split sp(pairs);
-    // Ring of the last 8 horizontally filtered rows per chroma plane, keyed by source row.
-    std::vector<int32_t> ring_u(8 * (size_t)pairs), ring_v(8 * (size_t)pairs);
-    auto row_u = [&](int y) { return ring_u.data() + (size_t)(y & 7) * pairs; };
-    auto row_v = [&](int y) { return ring_v.data() + (size_t)(y & 7) * pairs; };
+    sc.fit(pairs);
+    Split& sp = sc.sp;
+    auto row_u = [&](int y) { return sc.ring_u.data() + (size_t)(y & 7) * pairs; };
+    auto row_v = [&](int y) { return sc.ring_v.data() + (size_t)(y & 7) * pairs; };
     auto load = [&](int y) {  // y may be outside the frame: replicate the edge row
         const int yc = std::clamp(y, 0, h - 1);
         const bool own_luma = y == yc && y >= 2 * p0 && y < 2 * p1;
@@ -136,19 +152,97 @@ void convert_band(const AVFrame* src, AVFrame* dst, int p0, int p1) {
     }
 }
 
+// Bands for a frame: never thinner than 16 chroma rows.
+int band_count(const AVFrame* src, int threads) { return std::clamp(threads, 1, std::max(1, src->height / 2 / 16)); }
+
 }  // namespace
 
 void vuya_to_yuv420p(const AVFrame* src, AVFrame* dst, int threads) {
     const int rows = src->height / 2;
-    const int n = std::clamp(threads, 1, std::max(1, rows / 16));
+    const int n = band_count(src, threads);
+    std::vector<Scratch> scratch(n);
     if (n == 1) {
-        convert_band(src, dst, 0, rows);
+        convert_band(src, dst, 0, rows, scratch[0]);
         return;
     }
     std::vector<std::thread> pool;
-    for (int i = 1; i < n; ++i) pool.emplace_back(convert_band, src, dst, rows * i / n, rows * (i + 1) / n);
-    convert_band(src, dst, 0, rows / n);
+    for (int i = 1; i < n; ++i) pool.emplace_back([&, i] { convert_band(src, dst, rows * i / n, rows * (i + 1) / n, scratch[i]); });
+    convert_band(src, dst, 0, rows / n, scratch[0]);
     for (auto& t : pool) t.join();
+}
+
+// ---- Vuya420Converter: the same bands on threads that stay between frames ----
+
+struct Vuya420Converter::Impl {
+    int threads = 1;
+    std::vector<std::thread> workers;  // band i + 1 belongs to workers[i]
+    std::vector<Scratch> scratch;
+    std::mutex m;
+    std::condition_variable work, done;
+    const AVFrame* src = nullptr;
+    AVFrame* dst = nullptr;
+    int bands = 0;
+    uint64_t job = 0;
+    int pending = 0;
+    bool quit = false;
+
+    void run(int band) {
+        uint64_t seen = 0;
+        for (;;) {
+            std::unique_lock lk(m);
+            work.wait(lk, [&] { return quit || job != seen; });
+            if (quit) return;
+            seen = job;
+            const AVFrame* s = src;
+            AVFrame* d = dst;
+            const int n = bands;
+            lk.unlock();
+            if (band < n) {
+                const int rows = s->height / 2;
+                convert_band(s, d, rows * band / n, rows * (band + 1) / n, scratch[band]);
+            }
+            lk.lock();
+            if (--pending == 0) done.notify_one();
+        }
+    }
+};
+
+Vuya420Converter::Vuya420Converter(int threads) : d_(std::make_unique<Impl>()) {
+    d_->threads = std::max(1, threads);
+    d_->scratch.resize(d_->threads);
+}
+
+Vuya420Converter::~Vuya420Converter() {
+    {
+        std::lock_guard lk(d_->m);
+        d_->quit = true;
+    }
+    d_->work.notify_all();
+    for (auto& t : d_->workers) t.join();
+}
+
+void Vuya420Converter::convert(const AVFrame* src, AVFrame* dst) {
+    Impl& d = *d_;
+    const int rows = src->height / 2;
+    const int n = band_count(src, d.threads);
+    if (n == 1) {
+        convert_band(src, dst, 0, rows, d.scratch[0]);
+        return;
+    }
+    if (d.workers.empty())  // started with the first frame that needs them
+        for (int i = 1; i < d.threads; ++i) d.workers.emplace_back([&d, i] { d.run(i); });
+    {
+        std::lock_guard lk(d.m);
+        d.src = src;
+        d.dst = dst;
+        d.bands = n;
+        d.pending = (int)d.workers.size();
+        ++d.job;
+    }
+    d.work.notify_all();
+    convert_band(src, dst, 0, rows / n, d.scratch[0]);
+    std::unique_lock lk(d.m);
+    d.done.wait(lk, [&] { return d.pending == 0; });
 }
 
 }  // namespace rk

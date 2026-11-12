@@ -173,3 +173,51 @@ TEST_CASE("repeated NVENC exports don't pile up handles or memory (skipped when 
     MESSAGE("16 NVENC exports: handles " << before << " -> " << after);
     CHECK(after - before < 10);
 }
+
+TEST_CASE("errors: the disk stops taking writes mid-export: a reason, no hang, no partial file") {
+    // A full disk can't be staged without administrator rights, so the same thing is forced
+    // on a real file: once the export has started, another handle locks the region just
+    // ahead of what has been written, and Windows refuses the writes that reach it (as it
+    // refuses them when no space is left). The muxer gets the same failed write either way.
+    rk_scene* s = nullptr;
+    REQUIRE(rk_scene_load_json(ctx(), simple_scene("ffv1", json::object(), "matroska").dump().c_str(), &s) == RK_OK);
+    rk_stream_info v{sizeof v};
+    v.width = 640; v.height = 360; v.fps_num = 30; v.fps_den = 1; v.pixel_format = RK_PIX_BGRA8; v.total_frames = -1;
+    auto out = out_path("write-fails.mkv");
+    rk_export_desc d{sizeof d};
+    d.scene = s; d.host_output_path = out.c_str(); d.video = &v;
+    rk_export* ex = nullptr;
+    REQUIRE(rk_export_begin(ctx(), &d, &ex) == RK_OK);
+
+    HANDLE other = CreateFileW(wide(out).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(other != INVALID_HANDLE_VALUE);
+    OVERLAPPED at{};
+    at.Offset = 512 * 1024;  // the first half megabyte goes through
+    REQUIRE(LockFileEx(other, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 0xFFFFFFFF, 0, &at));
+
+    std::vector<uint8_t> px(640 * 360 * 4);
+    rk_video_frame f{sizeof f};
+    f.planes[0] = px.data(); f.strides[0] = 640 * 4;
+    unsigned seed = 1;
+    rk_result pushed = RK_OK;
+    int frames = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (; frames < 600 && pushed == RK_OK; ++frames) {
+        for (auto& b : px) b = (uint8_t)((seed = seed * 1664525u + 1013904223u) >> 24);  // noise: lossless FFV1 can't shrink it
+        f.pts = frames;
+        pushed = rk_export_push_video(ex, &f);
+    }
+    const rk_result finished = rk_export_finish(ex);
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const std::string error = rk_export_last_error(ex);
+    rk_export_destroy(ex);
+    CloseHandle(other);
+    rk_scene_destroy(s);
+
+    MESSAGE("writes refused after " << frames << " frames, " << secs << " s: " << error);
+    CHECK(frames < 600);          // the export noticed and stopped taking frames
+    CHECK(finished != RK_OK);
+    CHECK(secs < 20);             // and didn't hang
+    CHECK_MESSAGE(error.find("write-fails.mkv") != std::string::npos, error);
+    CHECK_FALSE(fs::exists(wide(out)));
+}

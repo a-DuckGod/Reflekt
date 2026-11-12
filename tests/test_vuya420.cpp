@@ -2,6 +2,7 @@
 #include "helpers.h"
 #include "vuya420.h"
 
+#include <windows.h>
 #include <doctest/doctest.h>
 
 #include <chrono>
@@ -141,6 +142,33 @@ TEST_CASE("VUYA -> yuv420p fast path speed (1080p, informational)") {
         for (int i = 0; i < 100; ++i) vuya_to_yuv420p(src.get(), dst.get(), threads);
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100;
         MESSAGE("vuya_to_yuv420p 1080p, threads=" << threads << ": " << ms << " ms/frame");
+    }
+    // Threads kept between frames (what an export uses) against threads started per frame.
+    auto cpu_ms = [] {
+        FILETIME c, e, k, u;
+        GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u);
+        auto t = [](FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e4; };
+        return t(k) + t(u);
+    };
+    for (int threads : {3, 4}) {
+        FramePtr a = alloc(AV_PIX_FMT_YUV420P, 1920, 1080), b = alloc(AV_PIX_FMT_YUV420P, 1920, 1080);
+        const int frames = 400;
+        double c0 = cpu_ms();
+        auto w0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < frames; ++i) vuya_to_yuv420p(src.get(), a.get(), threads);
+        const double per_call_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count() / frames;
+        const double per_call_cpu = (cpu_ms() - c0) / frames;
+        Vuya420Converter conv(threads);
+        conv.convert(src.get(), b.get());  // starts its threads
+        c0 = cpu_ms();
+        w0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < frames; ++i) conv.convert(src.get(), b.get());
+        const double kept_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count() / frames;
+        const double kept_cpu = (cpu_ms() - c0) / frames;
+        MESSAGE("1080p, " << threads << " threads: started per frame " << per_call_ms << " ms (" << per_call_cpu << " ms CPU); kept " << kept_ms
+                          << " ms (" << kept_cpu << " ms CPU)");
+        CHECK(compare(a.get(), b.get()).luma_max == 0);
+        CHECK(compare(a.get(), b.get()).chroma_max == 0);  // same bands, same bytes
     }
     auto t0 = std::chrono::steady_clock::now();
     for (int i = 0; i < 20; ++i) via_scale_filter(src.get());

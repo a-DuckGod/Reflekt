@@ -16,4 +16,23 @@ namespace rk {
 constexpr int kVuya420MinSize = 64;
 void vuya_to_yuv420p(const AVFrame* src, AVFrame* dst, int threads);
 
+// The same conversion for a whole export: its helper threads and work buffers stay between
+// frames. vuya_to_yuv420p starts and joins threads - 1 threads on every call, which at
+// 1080p costs about as much as it saves (see the speed test in test_vuya420.cpp), and
+// inside a host every new thread is also announced to each DLL the host has loaded.
+// Same bands, so the same bytes. One caller at a time; owned by the export, not a global
+// (a DLL must not hold running threads when it is unloaded).
+class Vuya420Converter {
+public:
+    explicit Vuya420Converter(int threads);
+    ~Vuya420Converter();
+    Vuya420Converter(const Vuya420Converter&) = delete;
+    Vuya420Converter& operator=(const Vuya420Converter&) = delete;
+    void convert(const AVFrame* src, AVFrame* dst);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d_;
+};
+
 }  // namespace rk
