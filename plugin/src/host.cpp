@@ -344,9 +344,27 @@ std::string Instance::snapshot(csSDK_uint32 exID) const {
 
 void Instance::set_snapshot(csSDK_uint32 exID, const std::string& scene_json) const {
     if (!params) return;
+    invalidate_inspect_cache();
     std::string buf = scene_json;
     buf.push_back('\0');
     params->SetArbData(exID, 0, kSnapshotParam, (csSDK_int32)buf.size(), buf.data());
+}
+
+SceneInfo Instance::inspect_cached(const std::string& scene_json) const {
+    {
+        std::lock_guard lk(inspect_mu);
+        if (!scene_json.empty() && scene_json == cached_inspect_json) return cached_inspect_info;
+    }
+    SceneInfo si = inspect(scene_json);
+    std::lock_guard lk(inspect_mu);
+    cached_inspect_json = scene_json;
+    cached_inspect_info = si;
+    return si;
+}
+
+void Instance::invalidate_inspect_cache() const {
+    std::lock_guard lk(inspect_mu);
+    cached_inspect_json.clear();
 }
 
 void Instance::report(csSDK_uint32 exID, csSDK_uint32 type, const std::string& title, const std::string& text) const {

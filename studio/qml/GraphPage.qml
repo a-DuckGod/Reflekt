@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Reflekt.Ui
 
 // Advanced mode: the scene as a node graph. Pan with the empty canvas (or middle
@@ -23,11 +24,16 @@ Item {
     property string hoverTarget: ""
     property string hoverReason: ""
     readonly property var nodes: doc ? doc.nodes : []
+    readonly property var nodeMap: {
+        const m = {}
+        for (const n of nodes) m[n.id] = n
+        return m
+    }
     readonly property var links: doc ? doc.links : []
 
     readonly property int nodeW: 212
     function nodeH(n) { return 62 + Math.max(0, (n.inputs || []).length - 1) * 20 }
-    function nodeById(id) { for (const n of nodes) if (n.id === id) return n; return null }
+    function nodeById(id) { return nodeMap[id] || null }
     function posOf(n) { return livePos[n.id] || { x: n.x, y: n.y } }
     function toScreen(wx, wy) { return Qt.point(wx * zoom + panX, wy * zoom + panY) }
     function toWorld(sx, sy) { return Qt.point((sx - panX) / zoom, (sy - panY) / zoom) }
@@ -57,16 +63,10 @@ Item {
         panX = (width - (x1 - x0) * zoom) / 2 - x0 * zoom
         panY = (height - (y1 - y0) * zoom) / 2 - y0 * zoom
     }
-    onDocChanged: Qt.callLater(fitIfNew)
-    onVisibleChanged: Qt.callLater(fitIfNew)
-    onWidthChanged: Qt.callLater(fitIfNew)
-    onHeightChanged: Qt.callLater(fitIfNew)
-    onNodesChanged: links_.requestPaint()
-    onLivePosChanged: links_.requestPaint()
-    onZoomChanged: links_.requestPaint()
-    onPanXChanged: links_.requestPaint()
-    onPanYChanged: links_.requestPaint()
-    onConnectPointChanged: links_.requestPaint()
+    onDocChanged: if (doc && visible && width > 0 && height > 0 && fittedFor !== doc.sceneId) Qt.callLater(fitIfNew)
+    onVisibleChanged: if (doc && visible && width > 0 && height > 0 && fittedFor !== doc.sceneId) Qt.callLater(fitIfNew)
+    onWidthChanged: if (doc && visible && width > 0 && height > 0 && fittedFor !== doc.sceneId) Qt.callLater(fitIfNew)
+    onHeightChanged: if (doc && visible && width > 0 && height > 0 && fittedFor !== doc.sceneId) Qt.callLater(fitIfNew)
 
     Rectangle { anchors.fill: parent; color: Theme.canvas; visible: !Theme.translucent }  // in glass mode the page sheet is the canvas
 
@@ -78,10 +78,10 @@ Item {
         anchors.fill: parent
         clip: true
         readonly property real step: 16 * page.zoom
-        readonly property int tile: Math.max(1, Math.round(step))  // a tile is whole pixels...
+        readonly property int tile: 32
         visible: step >= 6
         Image {
-            readonly property real k: grid.step / grid.tile          // ...stretched to the exact step
+            readonly property real k: grid.step / grid.tile
             x: ((page.panX % grid.step) + grid.step) % grid.step - grid.step
             y: ((page.panY % grid.step) + grid.step) % grid.step - grid.step
             width: (grid.width + 2 * grid.step) / k
@@ -91,10 +91,10 @@ Item {
             fillMode: Image.Tile
             horizontalAlignment: Image.AlignLeft
             verticalAlignment: Image.AlignTop
-            cache: false
+            smooth: true
+            cache: true
             sourceSize: Qt.size(grid.tile, grid.tile)
-            source: "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='" + grid.tile + "' height='" + grid.tile
-                    + "'><rect width='1.5' height='1.5' fill='" + (Theme.dark ? "white" : "black") + "' fill-opacity='" + (Theme.dark ? "0.08" : "0.09") + "'/></svg>")
+            source: "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><rect width='3' height='3' fill='" + (Theme.dark ? "white" : "black") + "' fill-opacity='" + (Theme.dark ? "0.08" : "0.09") + "'/></svg>")
         }
     }
 
@@ -128,53 +128,77 @@ Item {
     }
 
     // links (screen space, so they stay crisp at any zoom)
-    Canvas {
-        id: links_
-        anchors.fill: parent
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            ctx.lineCap = "round"
-            function curve(a, b, color, dashed) {
-                const dx = Math.max(40, Math.abs(b.x - a.x) * 0.5)
-                ctx.beginPath()
-                ctx.setLineDash(dashed ? [6, 5] : [])
-                ctx.strokeStyle = color
-                ctx.lineWidth = 2.2 * Math.max(0.7, page.zoom)
-                ctx.moveTo(a.x, a.y)
-                ctx.bezierCurveTo(a.x + dx, a.y, b.x - dx, b.y, b.x, b.y)
-                ctx.stroke()
-            }
-            for (const l of page.links) {
-                const a = page.nodeById(l.from), b = page.nodeById(l.to)
-                if (!a || !b) continue
-                const pa = page.posOf(a), pb = page.posOf(b)
-                const pinIndex = Math.max(0, (b.inputs || []).indexOf(l.toPin))
-                const s = page.toScreen(pa.x + page.nodeW, pa.y + 46)
-                const e = page.toScreen(pb.x, pb.y + 46 + pinIndex * 20)
-                const disabled = !a.enabled || !b.enabled
-                curve(s, e, disabled ? Theme.text3 : String(Theme.mediaColor(l.media)), disabled)
-            }
-            if (page.connectFrom !== "") {
-                const a = page.nodeById(page.connectFrom)
-                if (a) {
-                    const pa = page.posOf(a)
-                    const ok = page.hoverTarget !== "" && page.hoverReason === ""
-                    const bad = page.hoverTarget !== "" && page.hoverReason !== ""
-                    curve(page.toScreen(pa.x + page.nodeW, pa.y + 46), page.connectPoint,
-                          bad ? String(Theme.err) : ok ? String(Theme.ok) : String(Theme.mediaColor(a.media)), true)
-                }
-            }
-        }
-    }
-
-    // nodes (world space)
+    // nodes + wires in world space so pan, zoom, and window resize just transform one Item on GPU
     Item {
         id: world
         x: page.panX
         y: page.panY
         scale: page.zoom
         transformOrigin: Item.TopLeft
+
+        Repeater {
+            model: page.links
+            delegate: Shape {
+                id: linkWire
+                required property var modelData
+                readonly property var a: page.nodeById(modelData.from)
+                readonly property var b: page.nodeById(modelData.to)
+                readonly property var pa: a ? page.posOf(a) : ({ x: 0, y: 0 })
+                readonly property var pb: b ? page.posOf(b) : ({ x: 0, y: 0 })
+                readonly property int pinIdx: b ? Math.max(0, (b.inputs || []).indexOf(modelData.toPin)) : 0
+                readonly property real sx: pa.x + page.nodeW
+                readonly property real sy: pa.y + 46
+                readonly property real ex: pb.x
+                readonly property real ey: pb.y + 46 + pinIdx * 20
+                readonly property real dx: Math.max(40, Math.abs(ex - sx) * 0.5)
+                readonly property bool disabled: !a || !b || !a.enabled || !b.enabled
+                visible: !!a && !!b
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    fillColor: "transparent"
+                    strokeWidth: 2.2
+                    capStyle: ShapePath.RoundCap
+                    strokeStyle: linkWire.disabled ? ShapePath.DashLine : ShapePath.SolidLine
+                    dashPattern: [3, 2.5]
+                    strokeColor: linkWire.disabled ? Theme.text3 : Theme.mediaColor(linkWire.modelData.media)
+                    startX: linkWire.sx; startY: linkWire.sy
+                    PathCubic {
+                        control1X: linkWire.sx + linkWire.dx; control1Y: linkWire.sy
+                        control2X: linkWire.ex - linkWire.dx; control2Y: linkWire.ey
+                        x: linkWire.ex; y: linkWire.ey
+                    }
+                }
+            }
+        }
+
+        Shape {
+            id: dragWire
+            readonly property var a: page.connectFrom !== "" ? page.nodeById(page.connectFrom) : null
+            readonly property var pa: a ? page.posOf(a) : ({ x: 0, y: 0 })
+            readonly property point ep: page.connectFrom !== "" ? page.toWorld(page.connectPoint.x, page.connectPoint.y) : Qt.point(0, 0)
+            readonly property real sx: pa.x + page.nodeW
+            readonly property real sy: pa.y + 46
+            readonly property real dx: Math.max(40, Math.abs(ep.x - sx) * 0.5)
+            readonly property bool ok: page.hoverTarget !== "" && page.hoverReason === ""
+            readonly property bool bad: page.hoverTarget !== "" && page.hoverReason !== ""
+            visible: !!a
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: "transparent"
+                strokeWidth: 2.2
+                capStyle: ShapePath.RoundCap
+                strokeStyle: ShapePath.DashLine
+                dashPattern: [3, 2.5]
+                strokeColor: dragWire.bad ? Theme.err : dragWire.ok ? Theme.ok : (dragWire.a ? Theme.mediaColor(dragWire.a.media) : Theme.text3)
+                startX: dragWire.sx; startY: dragWire.sy
+                PathCubic {
+                    control1X: dragWire.sx + dragWire.dx; control1Y: dragWire.sy
+                    control2X: dragWire.ep.x - dragWire.dx; control2Y: dragWire.ep.y
+                    x: dragWire.ep.x; y: dragWire.ep.y
+                }
+            }
+        }
+
         Repeater {
             model: page.nodes
             delegate: NodeItem {
@@ -215,7 +239,6 @@ Item {
                     page.connectFrom = ""
                     page.hoverTarget = ""
                     page.hoverReason = ""
-                    links_.requestPaint()
                 }
                 onInputClicked: pin => page.doc.disconnectInput(modelData.id, pin)
             }

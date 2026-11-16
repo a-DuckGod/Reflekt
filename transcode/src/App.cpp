@@ -22,9 +22,12 @@ namespace transcode {
 App::App(QObject* parent) : QObject(parent) {
     if (coreOk()) Core::instance().syncLibrary();  // a fresh install has the built-in scenes here too
     rescanScenes();
+    rescanTimer_.setSingleShot(true);
+    rescanTimer_.setInterval(150);
+    connect(&rescanTimer_, &QTimer::timeout, this, &App::rescanScenes);
     if (coreOk()) {
         storeWatcher_.addPath(Core::instance().storeDir() + "/scenes");
-        connect(&storeWatcher_, &QFileSystemWatcher::directoryChanged, this, &App::rescanScenes);
+        connect(&storeWatcher_, &QFileSystemWatcher::directoryChanged, this, [this] { rescanTimer_.start(); });
     }
     tickTimer_.setInterval(250);
     connect(&tickTimer_, &QTimer::timeout, this, &App::tick);

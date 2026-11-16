@@ -70,6 +70,57 @@ std::string filter_string(const Node& n) {
     return args.empty() ? s : s + "=" + args;
 }
 
+int physical_cores();
+
+// Same filter string, but lets user/preset scale nodes use all physical cores when threads aren't pinned.
+std::string parsed_filter_string(const Node& n) {
+    std::string s = filter_string(n);
+    if (n.str("filter") != "scale") return s;
+    const int cores = physical_cores();
+    if (cores <= 1) return s;
+    const bool has_threads = n.data.contains("options") && n.data["options"].is_object() && n.data["options"].contains("threads");
+    if (has_threads || n.str("raw").find("threads") != std::string::npos) return s;
+    return std::format("{}{}threads={}", s, s.find('=') == std::string::npos ? '=' : ':', cores);
+}
+
+bool parse_pos_int(const std::string& s, int& out) {
+    if (s.empty()) return false;
+    long long v = 0;
+    for (unsigned char c : s) {
+        if (c < '0' || c > '9') return false;
+        v = v * 10 + (c - '0');
+        if (v > 65535) return false;
+    }
+    if (v <= 0) return false;
+    out = (int)v;
+    return true;
+}
+
+// True when a leading scale filter is a pure 1:1 no-op on square-pixel input (lets presets skip redundant scaling and keep fast_vuya).
+bool is_noop_scale(const Node& n, const rk_stream_info& v) {
+    if (n.str("filter") != "scale" || !n.str("raw").empty() || v.width <= 0 || v.height <= 0) return false;
+    const int pn = v.par_num > 0 ? v.par_num : 1, pd = v.par_den > 0 ? v.par_den : 1;
+    if (pn != pd) return false;
+    std::string w_str, h_str;
+    if (n.data.contains("options") && n.data["options"].is_object()) {
+        for (auto& [k, val] : n.data["options"].items()) {
+            if (!val.is_string()) return false;
+            if (k == "w" || k == "width") w_str = val.get<std::string>();
+            else if (k == "h" || k == "height") h_str = val.get<std::string>();
+            else if (k != "flags" && k != "threads") return false;
+        }
+    }
+    int tw = 0, th = 0;
+    const bool hw = parse_pos_int(w_str, tw), hh = parse_pos_int(h_str, th);
+    auto auto_dim = [](const std::string& s, int src) {
+        return s.empty() || s == "-1" || (s == "-2" && src % 2 == 0);
+    };
+    if (hw && hh) return tw == v.width && th == v.height;
+    if (hh && th == v.height) return w_str == "iw" || auto_dim(w_str, v.width);
+    if (hw && tw == v.width) return h_str == "ih" || auto_dim(h_str, v.height);
+    return w_str == "iw" && h_str == "ih";
+}
+
 // ---- colour ----
 struct Color {
     AVColorRange range = AVCOL_RANGE_UNSPECIFIED;
@@ -327,6 +378,19 @@ size_t video_queue_depth(AVPixelFormat fmt, int width, int height) {
 
 // ---------------------------------------------------------------- per-chain setup
 
+// True if this video chain actually consumes alpha (alpha keep + filter or alpha encoder format).
+bool chain_wants_alpha(const Chain& ch, const rk_stream_info& v) {
+    const std::string alpha = ch.input->str("alpha", "auto");
+    const bool keep_alpha = alpha == "keep" || (alpha == "auto" && v.has_alpha && host_format_has_alpha(v.pixel_format));
+    if (!keep_alpha) return false;
+    if (!ch.filters.empty()) return true;
+    const AVCodec* codec = avcodec_find_encoder_by_name(ch.encoder->str("encoder").c_str());
+    if (!codec) return true;
+    const AVPixelFormat dst = choose_pix_fmt(codec, ch.encoder->str("pixelFormat", "auto"),
+                                             host_av_format(v.pixel_format, true), host_format_depth(v.pixel_format), true);
+    return dst == AV_PIX_FMT_NONE || fmt_has_alpha(dst);
+}
+
 bool build_chain(rk_export* ex, ChainRt& c) {
     const Node& enc_node = *c.chain->encoder;
     const Node& in_node = *c.chain->input;
@@ -340,10 +404,12 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     std::string tail;
 
     PhaseScope ps(RK_PHASE_PRE_OPEN);
+    size_t filter_start = 0;
     if (c.video) {
         const rk_stream_info& v = ex->video;
         const bool native = ex->native_fmt != AV_PIX_FMT_NONE;  // decoded file frames (Transcode)
-        AVPixelFormat src_fmt = native ? ex->native_fmt : host_av_format(v.pixel_format);
+        if (!c.chain->filters.empty() && is_noop_scale(*c.chain->filters[0], v)) filter_start = 1;
+        AVPixelFormat src_fmt = native ? ex->native_fmt : host_av_format(v.pixel_format, ex->import_alpha);
         std::string alpha = in_node.str("alpha", "auto");
         bool src_alpha = native ? fmt_has_alpha(src_fmt) : host_format_has_alpha(v.pixel_format);
         bool keep_alpha = alpha == "keep" || (alpha == "auto" && v.has_alpha && src_alpha);
@@ -365,7 +431,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         // Only when nothing else touches the frame first and no matrix or range change is due.
         // REFLEKT_NO_FAST_VUYA=1 turns it off (A/B, or if it ever misbehaves).
         const AVColorRange host_range = v.color_range ? (AVColorRange)v.color_range : AVCOL_RANGE_MPEG;
-        c.fast_vuya = !native && v.pixel_format == RK_PIX_VUYA8 && dst == AV_PIX_FMT_YUV420P && c.chain->filters.empty() &&
+        c.fast_vuya = !native && v.pixel_format == RK_PIX_VUYA8 && dst == AV_PIX_FMT_YUV420P && filter_start == c.chain->filters.size() &&
                       v.field_order == RK_FIELD_PROGRESSIVE && v.width % 2 == 0 && v.height % 2 == 0 &&
                       v.width >= kVuya420MinSize && v.height >= kVuya420MinSize && host_range == AVCOL_RANGE_MPEG &&
                       col.range == AVCOL_RANGE_MPEG && !getenv("REFLEKT_NO_FAST_VUYA");
@@ -439,10 +505,14 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         ex->fail("Cannot create sink filter.");
         return false;
     }
-    std::string desc;
-    for (auto* f : c.chain->filters) desc += filter_string(*f) + ",";
+    std::string desc, shown;
+    for (size_t i = filter_start; i < c.chain->filters.size(); ++i) {
+        desc += parsed_filter_string(*c.chain->filters[i]) + ",";
+        shown += filter_string(*c.chain->filters[i]) + ",";
+    }
     desc += tail;
-    c.graph_desc = c.chain->encoder->id + ": " + (c.fast_vuya ? "vuya_to_yuv420p," : "") + desc;
+    shown += tail;
+    c.graph_desc = c.chain->encoder->id + ": " + (c.fast_vuya ? "vuya_to_yuv420p," : "") + shown;
 
     AVFilterInOut* outputs = avfilter_inout_alloc();
     AVFilterInOut* inputs = avfilter_inout_alloc();
@@ -715,7 +785,7 @@ bool filter_loop(rk_export* ex, ChainRt& c, Emit&& emit) {
                 y->width = f->width;
                 y->height = f->height;
             }
-            if (!y || av_frame_get_buffer(y.get(), 0) < 0) {
+            if (!y || !c.vuya_pool.get_buffer(y.get())) {
                 ex->fail("Out of memory converting a video frame.");
                 return false;
             }
@@ -956,13 +1026,22 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
 
     // ---- map chains to host streams; drop the ones the host doesn't provide ----
     PhaseScope ps_init(RK_PHASE_INIT);
+    ex->import_alpha = false;
+    if (ex->has_video && ex->native_fmt == AV_PIX_FMT_NONE) {
+        for (const Chain& ch : ex->graph.chains) {
+            if (ch.input->type == NodeType::InputVideo && chain_wants_alpha(ch, ex->video)) {
+                ex->import_alpha = true;
+                break;
+            }
+        }
+    }
     std::vector<int> chain_rt_index(ex->graph.chains.size(), -1);
     for (size_t i = 0; i < ex->graph.chains.size(); ++i) {
         const Chain& ch = ex->graph.chains[i];
         const bool is_video = ch.input->type == NodeType::InputVideo;
         size_t depth = 32;  // audio frames are small
         if (is_video && ex->has_video) {
-            const AVPixelFormat fmt = ex->native_fmt != AV_PIX_FMT_NONE ? ex->native_fmt : host_av_format(ex->video.pixel_format);
+            const AVPixelFormat fmt = ex->native_fmt != AV_PIX_FMT_NONE ? ex->native_fmt : host_av_format(ex->video.pixel_format, ex->import_alpha);
             depth = video_queue_depth(fmt, ex->video.width, ex->video.height);
         }
         auto rt = std::make_unique<ChainRt>(is_video, depth);
@@ -1276,7 +1355,7 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         return export_push_frame(ex, std::move(f));
     }
     std::string err;
-    FramePtr f = import_video_frame(ex->video, *fr, err, &ex->frame_pool);
+    FramePtr f = import_video_frame(ex->video, *fr, err, &ex->frame_pool, ex->import_alpha);
     if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
     ex->push_import_ms += ms_since(t0);
     if (!f) {
@@ -1293,9 +1372,18 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
 rk_result export_push_frame(rk_export* ex, FramePtr f) {
     if (ex->cancelled) return RK_E_CANCELLED;
     if (ex->failed || !ex->started) return RK_E_INTERNAL;
-    for (auto& c : ex->chains) {
+    int last_video = -1;
+    for (int i = (int)ex->chains.size() - 1; i >= 0; --i) {
+        if (ex->chains[i]->video) {
+            last_video = i;
+            break;
+        }
+    }
+    for (int i = 0; i < (int)ex->chains.size(); ++i) {
+        auto& c = ex->chains[i];
         if (!c->video) continue;
-        FramePtr ref(av_frame_clone(f.get()));
+        // Move the caller's frame into the last (typically only) chain instead of cloning + unreffing it.
+        FramePtr ref = (i == last_video) ? std::move(f) : FramePtr(av_frame_clone(f.get()));
         if (!ref) {
             ex->fail("Out of memory queueing a video frame.");
             return RK_E_OUT_OF_MEMORY;
@@ -1312,17 +1400,25 @@ rk_result export_push_frame(rk_export* ex, FramePtr f) {
     return RK_OK;
 }
 
-rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* planes, int32_t n) {
+rk_result export_push_audio_frame(rk_export* ex, uint32_t idx, FramePtr f) {
     if (ex->cancelled) return RK_E_CANCELLED;
     if (ex->failed || !ex->started) return RK_E_INTERNAL;
-    if (idx >= ex->audio_in.size() || !planes || n <= 0) return RK_E_INVALID_ARG;
+    if (idx >= ex->audio_in.size() || !f || f->nb_samples <= 0) return RK_E_INVALID_ARG;
     AudioIn& ai = ex->audio_in[idx];
-    FramePtr f = import_audio_frame(ai.layout, ai.info.sample_rate, planes, ai.info.planar_float, n, ai.next_pts);
-    if (!f) return RK_E_OUT_OF_MEMORY;
-    ai.next_pts += n;
-    for (auto& c : ex->chains) {
+    f->pts = ai.next_pts;
+    ai.next_pts += f->nb_samples;
+    int last_audio = -1;
+    for (int i = (int)ex->chains.size() - 1; i >= 0; --i) {
+        if (!ex->chains[i]->video && ex->chains[i]->host_audio == (int)idx) {
+            last_audio = i;
+            break;
+        }
+    }
+    for (int i = 0; i < (int)ex->chains.size(); ++i) {
+        auto& c = ex->chains[i];
         if (c->video || c->host_audio != (int)idx) continue;
-        FramePtr ref(av_frame_clone(f.get()));
+        // Move into the last (usually only) chain to skip an AVFrame alloc/unref per audio chunk.
+        FramePtr ref = (i == last_audio) ? std::move(f) : FramePtr(av_frame_clone(f.get()));
         if (!ref) {
             ex->fail("Out of memory queueing audio.");
             return RK_E_OUT_OF_MEMORY;
@@ -1334,6 +1430,16 @@ rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* pla
         if (!c->queue.push(std::move(ref))) return ex->cancelled ? RK_E_CANCELLED : RK_E_INTERNAL;
     }
     return RK_OK;
+}
+
+rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* planes, int32_t n) {
+    if (ex->cancelled) return RK_E_CANCELLED;
+    if (ex->failed || !ex->started) return RK_E_INTERNAL;
+    if (idx >= ex->audio_in.size() || !planes || n <= 0) return RK_E_INVALID_ARG;
+    AudioIn& ai = ex->audio_in[idx];
+    FramePtr f = import_audio_frame(ai.layout, ai.info.sample_rate, planes, ai.info.planar_float, n, ai.next_pts);
+    if (!f) return RK_E_OUT_OF_MEMORY;
+    return export_push_audio_frame(ex, idx, std::move(f));
 }
 
 rk_result export_finish(rk_export* ex) {

@@ -5,6 +5,8 @@
 #include "SceneTest.h"
 
 #include <QFileSystemWatcher>
+#include <QHash>
+#include <QJsonArray>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -47,7 +49,7 @@ public:
     bool coreOk() const;
     QString coreError() const;
     QVariantList scenes() const { return scenes_; }
-    QVariantList library() const { return library_; }
+    QVariantList library() const;
     QVariantList docs() const;
     int currentIndex() const { return current_; }
     void setCurrentIndex(int i);
@@ -129,11 +131,20 @@ signals:
 private:
     void rescan();
     void loadLibrary();
+    QVariantList lookupOptions(const QString& section, QHash<QString, QJsonArray>& rawCache,
+                               QHash<QString, QVariantList>& varCache, const QString& name) const;
     int docIndex(const QString& id) const;
     QJsonObject findLibraryScene(const QString& id) const;
 
     QQmlEngine* engine_;
     QVariantList scenes_, library_, encoders_, filters_, muxers_;
+    QHash<QString, QVariantMap> encoderInfoMap_;
+    mutable bool rawIndexed_ = false;
+    mutable QHash<QString, QJsonArray> rawEncOpts_, rawFltOpts_, rawMuxOpts_;
+    mutable QHash<QString, QVariantList> encoderOpts_, filterOpts_, muxerOpts_;
+    QVariantMap ffmpeg_, system_;
+    QStringList hardwareSummary_;
+    mutable bool libraryLoaded_ = false;
     QList<SceneDoc*> docs_;
     int current_ = -1;
     QString page_ = "quick";

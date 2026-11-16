@@ -63,7 +63,7 @@ void sync_ui(Instance& in, csSDK_uint32 exID) {
     auto list = scenes();
     csSDK_int32 current = selected_value(in, exID);
     std::string snap = in.snapshot(exID);
-    SceneInfo si = inspect(snap);
+    SceneInfo si = in.inspect_cached(snap);
 
     core().log(RK_LOG_INFO, "scene dropdown rebuilt: " + std::to_string(list.size()) + " scene(s), selected value " + std::to_string(current) +
                                  (si.valid ? " ('" + si.name + "' in snapshot)" : " (no snapshot)"));
@@ -245,12 +245,13 @@ prMALError param_button(Instance& in, exParamButtonRec* rec) {
     const csSDK_uint32 exID = rec->exporterPluginID;
     if (strcmp(rec->buttonParamIdentifier, kRefreshParam) == 0) {
         invalidate_scenes();
+        in.invalidate_inspect_cache();
         snapshot_selected(in, exID);
         sync_ui(in, exID);
         return malNoError;
     }
     if (strcmp(rec->buttonParamIdentifier, kOpenStudioParam) == 0) {
-        SceneInfo si = inspect(effective_scene_json(in, exID));
+        SceneInfo si = in.inspect_cached(effective_scene_json(in, exID));
         std::filesystem::path studio = std::filesystem::path(core_dir()) / L"ReflektStudio.exe";
         HWND parent = in.window ? in.window->GetMainWindow() : nullptr;
         std::error_code ec;
@@ -277,21 +278,21 @@ prMALError param_summary(Instance& in, exParamSummaryRec* rec) {
     const csSDK_uint32 exID = rec->exporterPluginID;
     if (in.stdParams)
         in.stdParams->MakeParamSummary(exID, rec->exportVideo, rec->exportAudio, kPrFalse, rec->videoSummary, rec->audioSummary);
-    SceneInfo si = inspect(effective_scene_json(in, exID));
+    SceneInfo si = in.inspect_cached(effective_scene_json(in, exID));
     set_text(rec->bitrateSummary, si.valid ? std::string(REFLEKT_PRODUCT_NAME ": ") + si.name + " — " + si.summary
                                            : std::string(REFLEKT_PRODUCT_NAME ": no scene"));
     return malNoError;
 }
 
 prMALError file_extension(Instance& in, exQueryExportFileExtensionRec* rec) {
-    SceneInfo si = inspect(effective_scene_json(in, rec->exporterPluginID));
+    SceneInfo si = in.inspect_cached(effective_scene_json(in, rec->exporterPluginID));
     set_text(rec->outFileExtension, si.valid && !si.extension.empty() ? si.extension : "mp4");
     return malNoError;
 }
 
 prMALError query_output_settings(Instance& in, exQueryOutputSettingsRec* rec) {
     if (in.stdParams) in.stdParams->QueryOutputSettings(rec->exporterPluginID, rec);
-    SceneInfo si = inspect(effective_scene_json(in, rec->exporterPluginID));
+    SceneInfo si = in.inspect_cached(effective_scene_json(in, rec->exporterPluginID));
     if (si.valid && si.hints.is_object()) rec->outUseMaximumRenderPrecision = si.hints["video"].value("deepColor", false) ? kPrTrue : kPrFalse;
     return malNoError;
 }
@@ -302,7 +303,8 @@ prMALError validate_output_settings(Instance& in, exValidateOutputSettingsRec* r
         in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, core().error);
         return exportReturn_ErrLastErrorSet;
     }
-    SceneInfo si = inspect(effective_scene_json(in, exID));
+    in.invalidate_inspect_cache();
+    SceneInfo si = in.inspect_cached(effective_scene_json(in, exID));
     if (!si.valid || si.errors) {
         in.report(exID, PrSDKErrorSuite3::kEventTypeError, std::string(REFLEKT_PRODUCT_NAME ": ") + (si.valid ? si.name : "scene"),
                   si.firstError.empty() ? "No scene selected." : si.firstError);
@@ -312,7 +314,7 @@ prMALError validate_output_settings(Instance& in, exValidateOutputSettingsRec* r
 }
 
 prMALError query_color_space(Instance& in, exQueryExportColorSpaceRec* rec) {
-    SceneInfo si = inspect(effective_scene_json(in, rec->exporterPluginID));
+    SceneInfo si = in.inspect_cached(effective_scene_json(in, rec->exporterPluginID));
     std::string hdr = si.valid && si.hints.is_object() ? si.hints["video"].value("hdr", "none") : "none";
     // We take RGB frames; the core converts to the encoder's YUV with the matching matrix.
     const char* name = hdr == "pq" ? kPrRec2100PQRGB : hdr == "hlg" ? kPrRec2100HLGRGB : kPrRec709RGB;

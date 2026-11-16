@@ -12,7 +12,7 @@ Item {
     property var bRevs: studio.revisions(bId)
     property int aRev: aRevs.length > 1 ? aRevs[1].revision : (aRevs.length ? aRevs[0].revision : 0)
     property int bRev: bRevs.length ? bRevs[0].revision : 0
-    readonly property var rows: aId !== "" && bId !== "" ? studio.diff(aId, aRev, bId, bRev) : []
+    readonly property var rows: visible && aId !== "" && bId !== "" ? studio.diff(aId, aRev, bId, bRev) : []
 
     function reloadRevisions() {
         const newestB = bRevs.length && bRev === bRevs[0].revision  // follow the newest revision if it was selected

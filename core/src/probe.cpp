@@ -146,13 +146,23 @@ bool is_hw_encoder_name(const std::string& n) {
 
 namespace {
 
+bool is_unsupported_gpu_encoder(const std::string& name) {
+    return name.ends_with("_vulkan") || name.ends_with("_vaapi") || name.ends_with("_d3d12va");
+}
+
+std::string hw_family(const std::string& name) {
+    for (const char* suf : {"_nvenc", "_amf", "_qsv", "_mf"})
+        if (name.ends_with(suf)) return suf;
+    return "other";
+}
+
 rk_context::HwProbe probe_hw_encoder_here(rk_context* ctx, const std::string& name) {
     rk_context::HwProbe res;
     const AVCodec* c = avcodec_find_encoder_by_name(name.c_str());
     auto t0 = std::chrono::steady_clock::now();
     if (!c) {
         res.reason = "not present in this FFmpeg build";
-    } else if (name.ends_with("_vulkan") || name.ends_with("_vaapi") || name.ends_with("_d3d12va")) {
+    } else if (is_unsupported_gpu_encoder(name)) {
         res.reason = "needs GPU-side frames; not supported by Reflekt yet";
     } else {
         FfmpegCapture cap;
@@ -218,13 +228,17 @@ rk_context::HwProbe probe_hw_encoder(rk_context* ctx, const std::string& name) {
         std::lock_guard lk(ctx->mu);
         if (auto it = ctx->hw_probe.find(name); it != ctx->hw_probe.end()) return it->second;
     }
-    // Test-open on a throwaway thread. Hardware wrappers change per-thread state
-    // on the thread that opens/closes them: FFmpeg's Media Foundation encoders
-    // call CoUninitialize/MFShutdown on close, which tore down the host's COM
-    // apartment (Reflekt Studio crashed in Qt's teardown). A fresh thread keeps
-    // that away from the host's threads.
     rk_context::HwProbe res;
-    std::thread([&] { res = probe_hw_encoder_here(ctx, name); }).join();
+    if (is_unsupported_gpu_encoder(name)) {
+        res.reason = "needs GPU-side frames; not supported by Reflekt yet";
+    } else {
+        // Test-open on a throwaway thread. Hardware wrappers change per-thread state
+        // on the thread that opens/closes them: FFmpeg's Media Foundation encoders
+        // call CoUninitialize/MFShutdown on close, which tore down the host's COM
+        // apartment (Reflekt Studio crashed in Qt's teardown). A fresh thread keeps
+        // that away from the host's threads.
+        std::thread([&] { res = probe_hw_encoder_here(ctx, name); }).join();
+    }
     std::lock_guard lk(ctx->mu);
     ctx->hw_probe[name] = res;
     return res;
@@ -236,6 +250,50 @@ std::string capabilities_json(rk_context* ctx, bool force) {
         if (!force && !ctx->caps_json.empty()) return ctx->caps_json;
         if (force) ctx->hw_probe.clear();
     }
+
+    // Probe independent HW driver families concurrently (serial within each family so COM/MF/AMF/QSV
+    // and vendor DLL state stay single-threaded, while avoiding ~2s of serial cross-vendor waits).
+    {
+        std::map<std::string, std::vector<std::string>> buckets;
+        std::vector<std::pair<std::string, rk_context::HwProbe>> immediate;
+        void* it0 = nullptr;
+        while (const AVCodec* c = av_codec_iterate(&it0)) {
+            if (!av_codec_is_encoder(c)) continue;
+            if (c->type != AVMEDIA_TYPE_VIDEO && c->type != AVMEDIA_TYPE_AUDIO) continue;
+            if (!((c->capabilities & AV_CODEC_CAP_HARDWARE) != 0 || is_hw_encoder_name(c->name))) continue;
+            bool cached = false;
+            {
+                std::lock_guard lk(ctx->mu);
+                cached = ctx->hw_probe.find(c->name) != ctx->hw_probe.end();
+            }
+            if (cached) continue;
+            if (is_unsupported_gpu_encoder(c->name)) {
+                rk_context::HwProbe r;
+                r.reason = "needs GPU-side frames; not supported by Reflekt yet";
+                immediate.emplace_back(c->name, std::move(r));
+            } else {
+                buckets[hw_family(c->name)].emplace_back(c->name);
+            }
+        }
+        std::vector<std::vector<std::pair<std::string, rk_context::HwProbe>>> results(buckets.size());
+        std::vector<std::thread> workers;
+        workers.reserve(buckets.size());
+        size_t bi = 0;
+        for (const auto& [fam, names] : buckets) {
+            (void)fam;
+            auto& out = results[bi++];
+            workers.emplace_back([ctx, names, &out] {
+                out.reserve(names.size());
+                for (const auto& n : names) out.emplace_back(n, probe_hw_encoder_here(ctx, n));
+            });
+        }
+        for (auto& t : workers) t.join();
+        std::lock_guard lk(ctx->mu);
+        for (auto& [n, r] : immediate) ctx->hw_probe[n] = std::move(r);
+        for (auto& vec : results)
+            for (auto& [n, r] : vec) ctx->hw_probe[n] = std::move(r);
+    }
+
     json root;
     root["ffmpeg"] = {{"version", ctx->ffmpeg.version}, {"license", ctx->ffmpeg.license}, {"dir", ctx->ffmpeg.dir},
                       {"gpl", ctx->ffmpeg.gpl}, {"nonfree", ctx->ffmpeg.nonfree}};

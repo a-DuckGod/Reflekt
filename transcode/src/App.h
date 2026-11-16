@@ -103,7 +103,7 @@ private:
     WatchFolders watch_;
     QVariantList scenes_;
     QHash<int, rk_transcode*> active_;
-    QTimer tickTimer_, toastTimer_;
+    QTimer tickTimer_, toastTimer_, rescanTimer_;
     QFileSystemWatcher storeWatcher_;
     bool running_ = false;
     bool mica_ = false;

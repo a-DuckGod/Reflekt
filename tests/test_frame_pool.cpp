@@ -139,3 +139,43 @@ TEST_CASE("VUYA float host frames: limited-range 16-bit planes, values past whit
         }
 }
 
+TEST_CASE("BGRA float32 host frames: SSE transpose matches scalar for both 4-plane alpha and 3-plane opaque") {
+    REQUIRE(th::ctx());
+    // 19 pixels across 2 rows: 4-pixel SIMD steps + 3-pixel scalar tail, checking G,B,R[,A] plane order.
+    const float px[4][4] = {{0.1f, 0.2f, 0.3f, 0.4f}, {1.25f, -0.1f, 0.5f, 1.0f}, {0.0f, 0.75f, 0.25f, 0.0f}, {0.9f, 0.8f, 0.7f, 0.6f}};
+    const int w = 19, h = 2;
+    std::vector<float> buf(4 * w * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) memcpy(&buf[4 * (y * w + x)], px[(x + y) % 4], sizeof px[0]);
+    rk_stream_info info{};
+    info.width = w;
+    info.height = h;
+    info.pixel_format = RK_PIX_BGRA32F;
+    rk_video_frame f{};
+    f.struct_size = sizeof f;
+    f.planes[0] = reinterpret_cast<const uint8_t*>(buf.data());
+    f.strides[0] = (int32_t)(w * 4 * sizeof(float));
+
+    std::string err;
+    VideoFramePool pool;
+    FramePtr with_a = import_video_frame(info, f, err, &pool, true);
+    REQUIRE_MESSAGE(with_a, err);
+    CHECK(with_a->format == AV_PIX_FMT_GBRAPF32LE);
+
+    VideoFramePool pool3;
+    FramePtr no_a = import_video_frame(info, f, err, &pool3, false);
+    REQUIRE_MESSAGE(no_a, err);
+    CHECK(no_a->format == AV_PIX_FMT_GBRPF32LE);
+    CHECK(no_a->data[3] == nullptr);
+
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float* src = px[(x + y) % 4];  // packed B,G,R,A
+            const float want[4] = {src[1], src[0], src[2], src[3]};  // planar G,B,R,A
+            for (int p = 0; p < 4; ++p)
+                CHECK(reinterpret_cast<const float*>(with_a->data[p] + (ptrdiff_t)y * with_a->linesize[p])[x] == want[p]);
+            for (int p = 0; p < 3; ++p)
+                CHECK(reinterpret_cast<const float*>(no_a->data[p] + (ptrdiff_t)y * no_a->linesize[p])[x] == want[p]);
+        }
+}
+

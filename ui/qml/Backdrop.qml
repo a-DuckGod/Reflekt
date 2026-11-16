@@ -15,19 +15,24 @@ Rectangle {
         id: glow
         property color tint
         property real size: 900
-        width: size
-        height: size
+        readonly property real baseSize: 512
+        width: baseSize
+        height: baseSize
+        scale: size / baseSize
+        transformOrigin: Item.TopLeft
+        // Baked once at fixed size and scaled on GPU so resize never re-tessellates curves.
+        layer.enabled: true
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             strokeWidth: -1
             fillGradient: RadialGradient {
-                centerX: glow.size / 2; centerY: glow.size / 2
+                centerX: glow.baseSize / 2; centerY: glow.baseSize / 2
                 focalX: centerX; focalY: centerY
-                centerRadius: glow.size / 2
+                centerRadius: glow.baseSize / 2
                 GradientStop { position: 0; color: glow.tint }
                 GradientStop { position: 1; color: Qt.rgba(glow.tint.r, glow.tint.g, glow.tint.b, 0) }
             }
-            PathAngleArc { centerX: glow.size / 2; centerY: glow.size / 2; radiusX: glow.size / 2; radiusY: glow.size / 2; startAngle: 0; sweepAngle: 360 }
+            PathAngleArc { centerX: glow.baseSize / 2; centerY: glow.baseSize / 2; radiusX: glow.baseSize / 2; radiusY: glow.baseSize / 2; startAngle: 0; sweepAngle: 360 }
         }
     }
 

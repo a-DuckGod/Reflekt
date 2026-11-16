@@ -33,15 +33,28 @@ rk_pixel_format pixValue(const QString& s) {
 }
 }  // namespace
 
-SceneTest::SceneTest(QObject* parent) : QObject(parent) {}
+SceneTest::SceneTest(QObject* parent) : QObject(parent) {
+    logTimer_.setSingleShot(true);
+    logTimer_.setInterval(40);
+    connect(&logTimer_, &QTimer::timeout, this, &SceneTest::flushLog);
+}
+
+void SceneTest::flushLog() {
+    if (!logPending_) return;
+    logPending_ = false;
+    emit logChanged();
+}
 
 void SceneTest::append(int level, int phase, const QString& text) {
     log_.append(QVariantMap{{"level", kLevelNames[std::clamp(level, 0, 4)]}, {"phase", kPhaseNames[std::clamp(phase, 0, 6)]},
                             {"text", text}, {"time", QTime::currentTime().toString("HH:mm:ss.zzz")}});
-    emit logChanged();
+    logPending_ = true;
+    if (!logTimer_.isActive()) logTimer_.start();
 }
 
 void SceneTest::clearLog() {
+    logTimer_.stop();
+    logPending_ = false;
     log_.clear();
     emit logChanged();
 }
@@ -75,8 +88,7 @@ void SceneTest::run(const QJsonObject& scene) {
     filtergraph_.clear();
     fps_ = 0;
     framesDone_ = 0;
-    log_.clear();
-    emit logChanged();
+    clearLog();
     QString out;
     if (!nullOutput_) {
         QDir dir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
@@ -99,6 +111,8 @@ void SceneTest::work(const QByteArray& sceneJson, const QString& outPath) {
     auto finish = [this](bool ok, const QString& text, const QString& graph, const QString& path) {
         QMetaObject::invokeMethod(this, [=, this] {
             Core::instance().setSink(nullptr);
+            logTimer_.stop();
+            flushLog();
             running_ = false;
             success_ = ok;
             result_ = text;

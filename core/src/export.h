@@ -103,6 +103,7 @@ struct ChainRt {
     AVColorRange src_range = AVCOL_RANGE_UNSPECIFIED;
     bool fast_vuya = false;  // host VUYA -> yuv420p converted by vuya_to_yuv420p, not the graph
     std::unique_ptr<Vuya420Converter> vuya;  // filter thread's converter, made with its first frame
+    VideoFramePool vuya_pool;                // reused yuv420p frames for fallback fast_vuya chains
     AVChannelLayout src_layout{};  // may differ from the host's by a 5.1 relabel
     // Copies of the encoder's tags for the host thread (the worker owns enc).
     AVColorPrimaries src_prim = AVCOL_PRI_UNSPECIFIED;
@@ -148,6 +149,7 @@ struct rk_export {
     rk::TokenContext tokens;  // filename tokens, reused for post-processing
     AVPixelFormat native_fmt = AV_PIX_FMT_NONE;  // set for decoded-file input
     bool direct_vuya = false;  // host VUYA frames converted to yuv420p in the push call
+    bool import_alpha = true;  // false drops unused alpha planes during host frame import
     std::unique_ptr<rk::Vuya420Converter> vuya;  // the push call's converter: its threads live as long as the export
     rk::VideoFramePool frame_pool;  // buffers for the host's frames (copies and VUYA conversions)
     double push_import_ms = 0;  // host thread: copying / converting the host's frames, total
@@ -176,6 +178,7 @@ namespace rk {
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt = AV_PIX_FMT_NONE);
 rk_result export_push_video(rk_export* ex, const rk_video_frame* f);
 rk_result export_push_frame(rk_export* ex, FramePtr f);  // one decoded frame, for every video chain
+rk_result export_push_audio_frame(rk_export* ex, uint32_t idx, FramePtr f);  // one converted fltp frame
 rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* planes, int32_t n);
 rk_result export_finish(rk_export* ex);
 void export_cancel(rk_export* ex);

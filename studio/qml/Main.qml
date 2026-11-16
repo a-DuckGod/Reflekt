@@ -173,17 +173,33 @@ ApplicationWindow {
                                 }
                             }
                         }
-                        QuickPage { doc: win.doc }
-                        GraphPage {
-                            id: graph
-                            doc: win.doc
-                            selected: win.selectedNode
-                            onSelect: id => win.selectedNode = id
+                        // Lazy pages: only instantiate each tab when first opened, keeping startup light and
+                        // avoiding resize relayout of unvisited screens.
+                        component LazyPage: Loader {
+                            property int pageIndex: -1
+                            property bool visited: false
+                            readonly property bool activePage: pages.currentIndex === pageIndex
+                            onActivePageChanged: if (activePage) visited = true
+                            Component.onCompleted: if (activePage) visited = true
+                            active: visited
                         }
-                        SceneTestPage { doc: win.doc }
-                        LibraryPage { }
-                        DiffPage { }
-                        SettingsPage { }
+
+                        // 1..6: pages
+                        LazyPage { pageIndex: 1; sourceComponent: Component { QuickPage { doc: win.doc } } }
+                        LazyPage {
+                            pageIndex: 2
+                            sourceComponent: Component {
+                                GraphPage {
+                                    doc: win.doc
+                                    selected: win.selectedNode
+                                    onSelect: id => win.selectedNode = id
+                                }
+                            }
+                        }
+                        LazyPage { pageIndex: 3; sourceComponent: Component { SceneTestPage { doc: win.doc } } }
+                        LazyPage { pageIndex: 4; sourceComponent: Component { LibraryPage { } } }
+                        LazyPage { pageIndex: 5; sourceComponent: Component { DiffPage { } } }
+                        LazyPage { pageIndex: 6; sourceComponent: Component { SettingsPage { } } }
                     }
                 }
             }

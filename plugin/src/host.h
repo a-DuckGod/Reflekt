@@ -115,6 +115,12 @@ struct Instance {
     // Reads the hidden snapshot (scene JSON stored with the export settings).
     std::string snapshot(csSDK_uint32 exID) const;
     void set_snapshot(csSDK_uint32 exID, const std::string& scene_json) const;
+    SceneInfo inspect_cached(const std::string& scene_json) const;
+    void invalidate_inspect_cache() const;
+
+    mutable std::mutex inspect_mu;
+    mutable std::string cached_inspect_json;
+    mutable SceneInfo cached_inspect_info;
     // Shows an error/warning in Premiere's / AME's UI and log.
     void report(csSDK_uint32 exID, csSDK_uint32 type, const std::string& title, const std::string& text) const;
 };

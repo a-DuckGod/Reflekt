@@ -53,10 +53,103 @@ QJsonObject SceneDoc::nodeObj(const QString& id) const {
 
 QString SceneDoc::mediaOf(const QJsonObject& node) const { return typeMediaOrData(node); }
 
+QVariantMap SceneDoc::buildNodeMap(const QJsonObject& n, const QStringList& pins, const QString& statusSev, const QString& statusText) const {
+    const QJsonObject d = n["data"].toObject();
+    const QString type = n["type"].toString(), id = n["id"].toString();
+    QVariantMap m;
+    m["id"] = id;
+    m["type"] = type;
+    m["label"] = n["label"].toString(id);
+    m["enabled"] = n.value("enabled").toBool(true);
+    m["x"] = n["position"].toObject()["x"].toDouble();
+    m["y"] = n["position"].toObject()["y"].toDouble();
+    m["media"] = mediaOf(n);
+    m["data"] = d.toVariantMap();
+    QString title, sub;
+    QStringList ins;
+    bool hasOut = true;
+    if (type == "input.video") {
+        title = tr("Video input");
+        sub = d["colorTransfer"].toString("auto") == "smpte2084" ? tr("HDR PQ") : d["colorTransfer"].toString() == "arib-std-b67" ? tr("HDR HLG")
+                                                                                                                                    : tr("Track %1 · %2").arg(d["track"].toInt()).arg(d["colorSpace"].toString("auto"));
+    } else if (type == "input.audio") {
+        title = tr("Audio input");
+        QJsonValue t = d["tracks"];
+        sub = t.isString() ? tr("Sequence mix") : tr("Track %1").arg(t.toArray().isEmpty() ? 0 : t.toArray()[0].toInt());
+    } else if (type == "filter") {
+        title = d["filter"].toString();
+        sub = shortOptions(d);
+        if (sub.isEmpty()) sub = d["raw"].toString();
+        ins << "in";
+    } else if (type == "encoder") {
+        title = d["encoder"].toString();
+        QStringList bits;
+        QJsonObject o = d["options"].toObject(), g = d["global"].toObject();
+        if (o.contains("cq")) bits << "CQ " + o["cq"].toString();
+        if (o.contains("crf")) bits << "CRF " + o["crf"].toString();
+        if (g.contains("bitrate")) bits << g["bitrate"].toString();
+        if (o.contains("preset")) bits << o["preset"].toString();
+        if (d.contains("pixelFormat")) bits << d["pixelFormat"].toString();
+        if (d.contains("channelLayout")) bits << d["channelLayout"].toString();
+        sub = bits.join(" · ");
+        ins << "in";
+    } else if (type == "muxer") {
+        title = d["format"].toString();
+        sub = shortOptions(d, 2);
+        QList<int> used;
+        for (const auto& p : pins) if (pinIndex(p) >= 0) used << pinIndex(p);
+        std::sort(used.begin(), used.end());
+        for (int i : used) ins << "in" + QString::number(i);
+        int next = 0;
+        while (used.contains(next)) ++next;
+        ins << "in" + QString::number(next);
+    } else if (type == "output.file") {
+        title = tr("File");
+        sub = d["filename"].toString("{host_path}");
+        ins << "in";
+        hasOut = false;
+    } else if (type == "output.network") {
+        title = tr("Network");
+        sub = d["url"].toString();
+        ins << "in";
+        hasOut = false;
+    } else if (type == "postprocess") {
+        title = tr("Post-process");
+        sub = d["command"].toString();
+        hasOut = false;
+    }
+    m["title"] = title;
+    m["subtitle"] = sub;
+    m["inputs"] = ins;
+    m["connectedInputs"] = pins;
+    m["hasOutput"] = hasOut;
+    m["status"] = statusSev;
+    m["statusText"] = statusText;
+    return m;
+}
+
 QVariantMap SceneDoc::node(const QString& id) const {
-    for (const auto& n : nodes())
-        if (n.toMap()["id"].toString() == id) return n.toMap();
-    return {};
+    const QJsonObject n = nodeObj(id);
+    if (n.isEmpty()) return {};
+    auto rank = [](const QString& s) { return s == "error" ? 3 : s == "warning" ? 2 : s == "info" ? 1 : 0; };
+    QString sev, msg;
+    for (const auto& f : findings_) {
+        const QVariantMap m = f.toMap();
+        if (m["nodeId"].toString() != id) continue;
+        const QString s = m["severity"].toString();
+        if (rank(s) > rank(sev)) {
+            sev = s;
+            msg = m["message"].toString();
+        }
+    }
+    QStringList pins;
+    if (n["type"].toString() == "muxer") {
+        for (const auto& lv : doc_["links"].toArray()) {
+            const QJsonObject to = lv.toObject()["to"].toObject();
+            if (to["node"].toString() == id) pins << to["pin"].toString();
+        }
+    }
+    return buildNodeMap(n, pins, sev, msg);
 }
 
 QVariantList SceneDoc::nodes() const {
@@ -77,79 +170,10 @@ QVariantList SceneDoc::nodes() const {
 
     QVariantList out;
     for (const auto& v : doc_["nodes"].toArray()) {
-        QJsonObject n = v.toObject();
-        QJsonObject d = n["data"].toObject();
-        QString type = n["type"].toString(), id = n["id"].toString();
-        QVariantMap m;
-        m["id"] = id;
-        m["type"] = type;
-        m["label"] = n["label"].toString(id);
-        m["enabled"] = n.value("enabled").toBool(true);
-        m["x"] = n["position"].toObject()["x"].toDouble();
-        m["y"] = n["position"].toObject()["y"].toDouble();
-        m["media"] = mediaOf(n);
-        m["data"] = d.toVariantMap();
-        QString title, sub;
-        QStringList ins;
-        bool hasOut = true;
-        if (type == "input.video") {
-            title = tr("Video input");
-            sub = d["colorTransfer"].toString("auto") == "smpte2084" ? tr("HDR PQ") : d["colorTransfer"].toString() == "arib-std-b67" ? tr("HDR HLG")
-                                                                                                                                      : tr("Track %1 · %2").arg(d["track"].toInt()).arg(d["colorSpace"].toString("auto"));
-        } else if (type == "input.audio") {
-            title = tr("Audio input");
-            QJsonValue t = d["tracks"];
-            sub = t.isString() ? tr("Sequence mix") : tr("Track %1").arg(t.toArray().isEmpty() ? 0 : t.toArray()[0].toInt());
-        } else if (type == "filter") {
-            title = d["filter"].toString();
-            sub = shortOptions(d);
-            if (sub.isEmpty()) sub = d["raw"].toString();
-            ins << "in";
-        } else if (type == "encoder") {
-            title = d["encoder"].toString();
-            QStringList bits;
-            QJsonObject o = d["options"].toObject(), g = d["global"].toObject();
-            if (o.contains("cq")) bits << "CQ " + o["cq"].toString();
-            if (o.contains("crf")) bits << "CRF " + o["crf"].toString();
-            if (g.contains("bitrate")) bits << g["bitrate"].toString();
-            if (o.contains("preset")) bits << o["preset"].toString();
-            if (d.contains("pixelFormat")) bits << d["pixelFormat"].toString();
-            if (d.contains("channelLayout")) bits << d["channelLayout"].toString();
-            sub = bits.join(" · ");
-            ins << "in";
-        } else if (type == "muxer") {
-            title = d["format"].toString();
-            sub = shortOptions(d, 2);
-            QList<int> used;
-            for (const auto& p : connectedPins.value(id)) if (pinIndex(p) >= 0) used << pinIndex(p);
-            std::sort(used.begin(), used.end());
-            for (int i : used) ins << "in" + QString::number(i);
-            int next = 0;
-            while (used.contains(next)) ++next;
-            ins << "in" + QString::number(next);
-        } else if (type == "output.file") {
-            title = tr("File");
-            sub = d["filename"].toString("{host_path}");
-            ins << "in";
-            hasOut = false;
-        } else if (type == "output.network") {
-            title = tr("Network");
-            sub = d["url"].toString();
-            ins << "in";
-            hasOut = false;
-        } else if (type == "postprocess") {
-            title = tr("Post-process");
-            sub = d["command"].toString();
-            hasOut = false;
-        }
-        m["title"] = title;
-        m["subtitle"] = sub;
-        m["inputs"] = ins;
-        m["connectedInputs"] = connectedPins.value(id);
-        m["hasOutput"] = hasOut;
-        m["status"] = status.value(id).first;
-        m["statusText"] = status.value(id).second;
-        out << m;
+        const QJsonObject n = v.toObject();
+        const QString id = n["id"].toString();
+        const auto st = status.value(id);
+        out << buildNodeMap(n, connectedPins.value(id), st.first, st.second);
     }
     return out;
 }

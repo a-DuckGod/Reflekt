@@ -132,6 +132,7 @@ private:
     void scheduleValidate();
     void validateNow();
     QJsonObject nodeObj(const QString& id) const;
+    QVariantMap buildNodeMap(const QJsonObject& n, const QStringList& pins, const QString& statusSev, const QString& statusText) const;
     QString mediaOf(const QJsonObject& node) const;
     QString nextId(const QString& base) const;
 

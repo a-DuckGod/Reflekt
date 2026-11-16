@@ -5,6 +5,7 @@
 #include <QFuture>
 #include <QJsonObject>
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 
 #include <atomic>
@@ -65,6 +66,10 @@ signals:
 
 private:
     void append(int level, int phase, const QString& text);
+    void flushLog();
+
+    QTimer logTimer_;
+    bool logPending_ = false;
     void work(const QByteArray& sceneJson, const QString& outPath);
 
     bool running_ = false, success_ = false;

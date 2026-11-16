@@ -280,6 +280,7 @@ void run(rk_transcode* t) {
     PacketPtr pkt(checked(av_packet_alloc()));
     FramePtr frame(checked(av_frame_alloc()));
     FramePtr conv;
+    VideoFramePool conv_pool;
     std::unique_ptr<SwsContext, SwsDeleter> sws;
     int64_t next_index = 0;
     double video_seconds = 0;
@@ -304,8 +305,8 @@ void run(rk_transcode* t) {
                 err = "Cannot create a video conversion context.";
                 return false;
             }
-            if (int r = av_frame_get_buffer(conv.get(), 0); r < 0) {
-                err = "Cannot allocate a converted video frame: " + av_err(r);
+            if (!conv_pool.get_buffer(conv.get())) {
+                err = "Cannot allocate a converted video frame.";
                 return false;
             }
             if (sws_scale(sws.get(), f->data, f->linesize, 0, f->height, conv->data, conv->linesize) <= 0) {
@@ -313,7 +314,7 @@ void run(rk_transcode* t) {
                 return false;
             }
             av_frame_copy_props(conv.get(), f);
-            out.reset(av_frame_clone(conv.get()));
+            out = std::move(conv);
         } else {
             out.reset(av_frame_clone(f));
         }
@@ -372,8 +373,13 @@ void run(rk_transcode* t) {
             err = "Cannot convert audio samples: " + av_err(n);
             return false;
         }
-        for (uint32_t idx : a.export_inputs)
-            if (n > 0 && export_push_audio(ex.get(), idx, (const float* const*)fl->extended_data, n) != RK_OK) return false;
+        if (n <= 0) return true;
+        fl->nb_samples = n;
+        for (size_t i = 0; i < a.export_inputs.size(); ++i) {
+            const uint32_t idx = a.export_inputs[i];
+            FramePtr pushed = (i + 1 == a.export_inputs.size()) ? std::move(fl) : FramePtr(av_frame_clone(fl.get()));
+            if (!pushed || export_push_audio_frame(ex.get(), idx, std::move(pushed)) != RK_OK) return false;
+        }
         return true;
     };
     auto drain_audio = [&](AudioRt& a) -> bool {

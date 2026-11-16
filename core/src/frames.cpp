@@ -51,13 +51,36 @@ void vuya32f_row(const float* s, uint16_t* y, uint16_t* u, uint16_t* v, uint16_t
     }
 }
 
+// Unpack BGRA float32 pixels into planar G, B, R (and optionally A) via SSE transpose.
+template <bool WithAlpha>
+void bgra32f_row(const float* s, float* g, float* b, float* r, float* a, int w) {
+    int x = 0;
+    for (; x + 4 <= w; x += 4) {
+        __m128 p0 = _mm_loadu_ps(s + 4 * x);
+        __m128 p1 = _mm_loadu_ps(s + 4 * x + 4);
+        __m128 p2 = _mm_loadu_ps(s + 4 * x + 8);
+        __m128 p3 = _mm_loadu_ps(s + 4 * x + 12);
+        _MM_TRANSPOSE4_PS(p0, p1, p2, p3);  // p0=B, p1=G, p2=R, p3=A
+        _mm_storeu_ps(g + x, p1);
+        _mm_storeu_ps(b + x, p0);
+        _mm_storeu_ps(r + x, p2);
+        if constexpr (WithAlpha) _mm_storeu_ps(a + x, p3);
+    }
+    for (; x < w; ++x) {
+        b[x] = s[4 * x + 0];
+        g[x] = s[4 * x + 1];
+        r[x] = s[4 * x + 2];
+        if constexpr (WithAlpha) a[x] = s[4 * x + 3];
+    }
+}
+
 }  // namespace
 
-AVPixelFormat host_av_format(rk_pixel_format f) {
+AVPixelFormat host_av_format(rk_pixel_format f, bool keep_alpha) {
     switch (f) {
         case RK_PIX_BGRA8: return AV_PIX_FMT_BGRA;
         case RK_PIX_BGRA16: return AV_PIX_FMT_BGRA64LE;
-        case RK_PIX_BGRA32F: return AV_PIX_FMT_GBRAPF32LE;
+        case RK_PIX_BGRA32F: return keep_alpha ? AV_PIX_FMT_GBRAPF32LE : AV_PIX_FMT_GBRPF32LE;
         case RK_PIX_VUYA8: return AV_PIX_FMT_VUYA;
         case RK_PIX_YUV420P8: return AV_PIX_FMT_YUV420P;
         case RK_PIX_YUV420P10: return AV_PIX_FMT_YUV420P10LE;
@@ -106,8 +129,8 @@ bool VideoFramePool::get_buffer(AVFrame* f) {
     return true;
 }
 
-FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err, VideoFramePool* pool) {
-    AVPixelFormat pf = host_av_format(info.pixel_format);
+FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err, VideoFramePool* pool, bool keep_alpha) {
+    AVPixelFormat pf = host_av_format(info.pixel_format, keep_alpha);
     if (pf == AV_PIX_FMT_NONE) {
         err = "unsupported host pixel format";
         return nullptr;
@@ -156,18 +179,17 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
                 for (; x < w * 4; ++x) d[x] = (uint16_t)std::min<uint32_t>(65535u, (uint32_t)s[x] * 2u);
             }
             break;
-        case RK_PIX_BGRA32F:  // packed BGRA float -> planar G,B,R,A
+        case RK_PIX_BGRA32F:  // packed BGRA float -> planar G,B,R[,A]
             for (int y = 0; y < h; ++y) {
                 auto* s = reinterpret_cast<const float*>(row(0, y));
                 auto* g = reinterpret_cast<float*>(f->data[0] + (ptrdiff_t)y * f->linesize[0]);
                 auto* b = reinterpret_cast<float*>(f->data[1] + (ptrdiff_t)y * f->linesize[1]);
                 auto* r = reinterpret_cast<float*>(f->data[2] + (ptrdiff_t)y * f->linesize[2]);
-                auto* a = reinterpret_cast<float*>(f->data[3] + (ptrdiff_t)y * f->linesize[3]);
-                for (int x = 0; x < w; ++x) {
-                    b[x] = s[4 * x + 0];
-                    g[x] = s[4 * x + 1];
-                    r[x] = s[4 * x + 2];
-                    a[x] = s[4 * x + 3];
+                if (f->data[3]) {
+                    auto* a = reinterpret_cast<float*>(f->data[3] + (ptrdiff_t)y * f->linesize[3]);
+                    bgra32f_row<true>(s, g, b, r, a, w);
+                } else {
+                    bgra32f_row<false>(s, g, b, r, nullptr, w);
                 }
             }
             break;

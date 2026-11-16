@@ -21,10 +21,24 @@ Item {
         const r = target.mapToItem(overlay, 0, 0, target.width, target.height)
         box = Qt.rect(r.x, r.y, r.width, r.height)
     }
-    onTargetChanged: update()
+    property Item flickableTarget: null
+
+    function findFlickable(item) {
+        let p = item ? item.parent : null
+        while (p) {
+            if (p.contentX !== undefined && p.contentY !== undefined) return p
+            p = p.parent
+        }
+        return null
+    }
+    onTargetChanged: {
+        flickableTarget = findFlickable(target)
+        update()
+    }
     onShowChanged: update()
-    // Items move (scrolling, layout): follow them while visible.
-    Timer { interval: 50; repeat: true; running: overlay.show; onTriggered: overlay.update() }
+    Connections { target: overlay.target; function onXChanged() { overlay.update() } function onYChanged() { overlay.update() } function onWidthChanged() { overlay.update() } function onHeightChanged() { overlay.update() } }
+    Connections { target: overlay.parent; function onWidthChanged() { overlay.update() } function onHeightChanged() { overlay.update() } }
+    Connections { target: overlay.flickableTarget; function onContentXChanged() { overlay.update() } function onContentYChanged() { overlay.update() } }
 
     Rectangle {
         visible: overlay.show

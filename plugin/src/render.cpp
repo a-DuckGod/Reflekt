@@ -655,10 +655,10 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         bool pull = hdr != "none";
         wchar_t env[16];
         if (GetEnvironmentVariableW(L"REFLEKT_PR_RENDER", env, 16) > 0) pull = wcscmp(env, L"pull") == 0;
+        wchar_t serial_env[4];
+        job.want_audio_thread = !(GetEnvironmentVariableW(L"REFLEKT_PR_SERIAL_AUDIO", serial_env, 4) > 0 && serial_env[0] == L'1');
         if (!pull && in.util) {
             mode = "push";
-            wchar_t serial_env[4];
-            job.want_audio_thread = !(GetEnvironmentVariableW(L"REFLEKT_PR_SERIAL_AUDIO", serial_env, 4) > 0 && serial_env[0] == L'1');
             if (job.audio_open && job.want_audio_thread) mode = "push, audio on its own thread";
             ExportLoopRenderParams p{};
             p.inRenderParamsSize = sizeof p;
@@ -710,8 +710,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             }
         }
         while (pull && !job.aborted && job.error.empty()) {
-            mode = "pull (colour-managed)";
-            job.want_audio_thread = false;  // only the push loop is measured with it
+            mode = (job.audio_open && job.want_audio_thread) ? "pull (colour-managed), audio on its own thread" : "pull (colour-managed)";
             csSDK_uint32 renderer = 0;
             if (in.render->MakeVideoRenderer(exID, &renderer, job.ticks_per_frame) != malNoError) {
                 job.fail("Premiere could not create a video renderer.");
@@ -730,13 +729,18 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 p.inCompositeOnBlack = job.vi.has_alpha ? kPrFalse : kPrTrue;
                 p.inPrSDKColorSpaceID = rec->exportColorSpaceID;
                 p.inPrSDKLUTID = has_lut ? rec->exportLUTID : PrSDKLUTID{};
+                auto last_progress = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
                 for (int64_t n = job.frames_sent; n < job.total_frames && job.error.empty(); ++n) {
-                    float pct = (float)n / (float)std::max<int64_t>(1, job.total_frames);
-                    prSuiteError pe = in.progress->UpdateProgressPercent(exID, pct);
-                    if (pe == suiteError_ExporterSuspended) pe = in.progress->WaitForResume(exID);
-                    if (pe == exportReturn_Abort) {
-                        job.aborted = true;
-                        break;
+                    const auto now = std::chrono::steady_clock::now();
+                    if (n == 0 || n + 1 == job.total_frames || (n & 7) == 0 || now - last_progress >= std::chrono::milliseconds(50)) {
+                        last_progress = now;
+                        float pct = (float)n / (float)std::max<int64_t>(1, job.total_frames);
+                        prSuiteError pe = in.progress->UpdateProgressPercent(exID, pct);
+                        if (pe == suiteError_ExporterSuspended) pe = in.progress->WaitForResume(exID);
+                        if (pe == exportReturn_Abort) {
+                            job.aborted = true;
+                            break;
+                        }
                     }
                     SequenceRender_GetFrameReturnRec fr{};
                     prSuiteError re = in.render->RenderColorManagedVideoFrame2(renderer, rec->startTime + n * job.ticks_per_frame, &p,
@@ -758,6 +762,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             job.error.clear();
             job.format_refused = false;
             job.set_depth(32);
+            job.join_audio_thread(true);
             job.cancel();
             job.destroy();
             job.ex = nullptr;

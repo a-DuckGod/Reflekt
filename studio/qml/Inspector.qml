@@ -277,16 +277,17 @@ GlassPanel {
             }
 
             Loader {
+                readonly property string nodeType: insp.n ? insp.n.type : ""
                 Layout.fillWidth: true
-                active: !!insp.n
-                sourceComponent: !insp.n ? null
-                                : insp.n.type === "input.video" ? videoInC
-                                : insp.n.type === "input.audio" ? audioInC
-                                : insp.n.type === "filter" ? filterC
-                                : insp.n.type === "encoder" ? encoderC
-                                : insp.n.type === "muxer" ? muxerC
-                                : insp.n.type === "output.file" ? fileC
-                                : insp.n.type === "output.network" ? netC
+                active: nodeType !== ""
+                sourceComponent: nodeType === "" ? null
+                                : nodeType === "input.video" ? videoInC
+                                : nodeType === "input.audio" ? audioInC
+                                : nodeType === "filter" ? filterC
+                                : nodeType === "encoder" ? encoderC
+                                : nodeType === "muxer" ? muxerC
+                                : nodeType === "output.file" ? fileC
+                                : nodeType === "output.network" ? netC
                                 : postC
             }
 
@@ -336,8 +337,9 @@ GlassPanel {
         id: filterC
         ColumnLayout {
             spacing: Theme.s2
-            readonly property var opts: studio.filterOptions(insp.d.filter)
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text2; text: (studio.filters.find(f => f.name === insp.d.filter) || {}).description || "" }
+            readonly property string filterName: insp.d.filter || ""
+            readonly property var opts: studio.filterOptions(filterName)
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text2; text: (studio.filters.find(f => f.name === parent.filterName) || {}).description || "" }
             SectionHeader { text: qsTr("Options") }
             Repeater {
                 model: parent.opts
@@ -356,7 +358,8 @@ GlassPanel {
         id: muxerC
         ColumnLayout {
             spacing: Theme.s2
-            readonly property var opts: studio.muxerOptions(insp.d.format)
+            readonly property string fmtName: insp.d.format || ""
+            readonly property var opts: studio.muxerOptions(fmtName)
             FileDialog { id: attachDialog; title: qsTr("Attach a file (fonts, cover art…)"); onAccepted: { const p = selectedFile.toString().replace("file:///", ""); const a = (insp.d.attachments || []).slice(); a.push({ path: p }); insp.set("attachments", a); insp.doc.setDestinationTrusted("attachment", p, true) } }
             LCombo {
                 label: qsTr("Container")
@@ -513,10 +516,26 @@ GlassPanel {
         ColumnLayout {
             id: enc
             spacing: Theme.s2
-            readonly property var info: studio.encoderInfo(insp.d.encoder)
-            readonly property var opts: studio.encoderOptions(insp.d.encoder)
+            readonly property string encName: insp.d.encoder || ""
+            readonly property string setOptKeys: {
+                const o = insp.d && insp.d.options ? insp.d.options : null
+                if (!o) return ""
+                const keys = []
+                for (const k in o) {
+                    const v = o[k]
+                    if (v !== undefined && v !== null && String(v) !== "") keys.push(k)
+                }
+                keys.sort()
+                return keys.join(",")
+            }
+            readonly property var info: studio.encoderInfo(encName)
+            readonly property var opts: studio.encoderOptions(encName)
             readonly property bool video: insp.d.media === "video"
             property string search: ""
+            property bool advLoaded: false
+            readonly property bool advOpen: insp.advancedOpen
+            onAdvOpenChanged: if (advOpen) advLoaded = true
+            Component.onCompleted: if (advOpen) advLoaded = true
             // The options most presets are built from, in the order people reach for them.
             // The ones this encoder has come first; everything else is under Advanced.
             readonly property var keyNames: ["preset", "tune", "rc", "crf", "cq", "qp", "global_quality", "profile", "level", "quality", "compression_level", "vbr", "application"]
@@ -524,16 +543,21 @@ GlassPanel {
                 const byName = {}
                 for (const o of opts) byName[o.name] = o
                 const out = keyNames.filter(k => byName[k]).map(k => byName[k])
-                for (const o of opts) if (insp.opt(o.name) !== "" && keyNames.indexOf(o.name) < 0) out.push(o)  // whatever the scene sets stays in view
+                const setSet = new Set(setOptKeys === "" ? [] : setOptKeys.split(","))
+                for (const o of opts) if (setSet.has(o.name) && keyNames.indexOf(o.name) < 0) out.push(o)  // whatever the scene sets stays in view
                 return out
             }
             readonly property var rest: {
+                if (!insp.advancedOpen) return []
                 // By name: the same option read twice from the list is not the same object.
                 const s = search.toLowerCase(), shown = new Set(basic.map(o => o.name))
                 return opts.filter(o => !shown.has(o.name) && (s === "" || (o.name + " " + (o.help || "")).toLowerCase().indexOf(s) >= 0))
             }
             // Options the scene sets that aren't in this encoder's own list.
-            readonly property var foreign: Object.keys(insp.d.options || {}).filter(k => !opts.some(o => o.name === k))
+            readonly property var foreign: {
+                const known = new Set(opts.map(o => o.name))
+                return (setOptKeys === "" ? [] : setOptKeys.split(",")).filter(k => !known.has(k))
+            }
             readonly property var pixelFormats: (info.pixelFormats || []).filter(p => p.indexOf("cuda") < 0 && p.indexOf("d3d") < 0 && p.indexOf("qsv") < 0 && p.indexOf("vulkan") < 0)
             readonly property string args: { const dep = insp.d; return insp.n ? insp.doc.ffmpegArgs(insp.n.id) : "" }
             readonly property int advancedSet: ["maxrate", "bufsize", "g", "bf", "threads", "slices", "codecTag"].filter(k => insp.g(k) !== "").length + (insp.d.sideData ? 1 : 0)
@@ -660,12 +684,16 @@ GlassPanel {
                 open: insp.advancedOpen
                 onClicked: insp.advancedOpen = !insp.advancedOpen
             }
-            ColumnLayout {
-                visible: insp.advancedOpen
+            Loader {
                 Layout.fillWidth: true
-                spacing: Theme.s2
+                active: enc.advLoaded
+                visible: insp.advancedOpen
+                sourceComponent: Component {
+                    ColumnLayout {
+                        width: parent ? parent.width : 0
+                        spacing: Theme.s2
 
-                SectionHeader { text: qsTr("Rate control and structure"); first: true }
+                        SectionHeader { text: qsTr("Rate control and structure"); first: true }
                 LText { visible: enc.video; label: qsTr("Max rate (maxrate)"); value: insp.g("maxrate"); placeholder: qsTr("e.g. %1").arg("40M"); check: insp.rateCheck; onCommit: v => insp.sub("global", "maxrate", v) }
                 LText { visible: enc.video; label: qsTr("Buffer size (bufsize)"); value: insp.g("bufsize"); placeholder: qsTr("e.g. %1").arg("80M"); check: insp.rateCheck; onCommit: v => insp.sub("global", "bufsize", v) }
                 RowLayout {
@@ -762,7 +790,9 @@ GlassPanel {
                     implicitHeight: sendText.implicitHeight + 16
                     radius: Theme.radiusControl
                     color: Theme.canvas
-                    Text { id: sendText; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: JSON.stringify(insp.d, null, 2) }
+                    Text { id: sendText; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: insp.advancedOpen ? JSON.stringify(insp.d, null, 2) : "" }
+                }
+                    }
                 }
             }
             Item { height: Theme.s3 }

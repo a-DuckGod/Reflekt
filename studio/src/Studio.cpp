@@ -19,11 +19,6 @@
 namespace studio {
 
 namespace {
-QVariantList optionsOf(const QJsonArray& list, const QString& name) {
-    for (const auto& v : list)
-        if (v.toObject()["name"].toString() == name) return v.toObject()["options"].toArray().toVariantList();
-    return {};
-}
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces).toLower(); }
 }  // namespace
 
@@ -36,7 +31,9 @@ Studio::Studio(QQmlEngine* engine, QObject* parent) : QObject(parent), engine_(e
         for (const auto& v : caps["encoders"].toArray()) {
             QJsonObject o = v.toObject();
             o.remove("options");
-            encoders_ << o.toVariantMap();
+            QVariantMap m = o.toVariantMap();
+            encoderInfoMap_.insert(m["name"].toString(), m);
+            encoders_ << std::move(m);
         }
         for (const auto& v : caps["filters"].toArray()) {
             QJsonObject o = v.toObject();
@@ -47,6 +44,17 @@ Studio::Studio(QQmlEngine* engine, QObject* parent) : QObject(parent), engine_(e
             QJsonObject o = v.toObject();
             o.remove("options");
             muxers_ << o.toVariantMap();
+        }
+        ffmpeg_ = caps["ffmpeg"].toObject().toVariantMap();
+        system_ = core.systemInfo().toVariantMap();
+        for (const char* fam : {"nvenc", "amf", "qsv"}) {
+            QStringList ok;
+            for (const auto& e : encoders_) {
+                const QVariantMap m = e.toMap();
+                const QString n = m["name"].toString();
+                if (n.endsWith(QString("_") + fam) && m["usable"].toBool()) ok << n.section('_', 0, 0).toUpper();
+            }
+            hardwareSummary_ << QString("%1 %2").arg(QString(fam).toUpper(), ok.isEmpty() ? QString::fromUtf8("–") : ok.join(" "));
         }
         QDir().mkpath(core.storeDir() + "/scenes");
         watcher_.addPath(core.storeDir() + "/scenes");
@@ -59,7 +67,6 @@ Studio::Studio(QQmlEngine* engine, QObject* parent) : QObject(parent), engine_(e
     toastTimer_.setInterval(3500);
     connect(&toastTimer_, &QTimer::timeout, this, [this] { toast_.clear(); emit toastChanged(); });
     rescan();
-    loadLibrary();
 }
 
 bool Studio::coreOk() const { return Core::instance().ok(); }
@@ -111,7 +118,14 @@ void Studio::applyLanguage() {
     emit languageApplied();
 }
 
+QVariantList Studio::library() const {
+    if (!libraryLoaded_) const_cast<Studio*>(this)->loadLibrary();
+    return library_;
+}
+
 void Studio::loadLibrary() {
+    const bool alreadyLoaded = libraryLoaded_;
+    libraryLoaded_ = true;
     library_.clear();
     QDir dir(Core::instance().libraryDir());
     QSet<QString> usable;
@@ -132,7 +146,7 @@ void Studio::loadLibrary() {
                                 {"tags", s["tags"].toArray().toVariantList()}, {"encoders", needs}, {"missing", missing},
                                 {"summary", v.summary}, {"category", s["quick"].toObject()["platform"].toString()}};
     }
-    emit libraryChanged();
+    if (alreadyLoaded) emit libraryChanged();
 }
 
 int Studio::docIndex(const QString& id) const {
@@ -383,30 +397,40 @@ QVariantList Studio::diff(const QString& aId, int aRev, const QString& bId, int 
     return out;
 }
 
-QVariantMap Studio::encoderInfo(const QString& name) const {
-    for (const auto& e : encoders_) if (e.toMap()["name"] == name) return e.toMap();
-    return {};
-}
-QVariantList Studio::encoderOptions(const QString& name) const { return optionsOf(Core::instance().capabilities()["encoders"].toArray(), name); }
-QVariantList Studio::filterOptions(const QString& name) const { return optionsOf(Core::instance().capabilities()["filters"].toArray(), name); }
-QVariantList Studio::muxerOptions(const QString& name) const { return optionsOf(Core::instance().capabilities()["muxers"].toArray(), name); }
-
-QVariantMap Studio::ffmpeg() const { return Core::instance().capabilities()["ffmpeg"].toObject().toVariantMap(); }
-QVariantMap Studio::system() const { return Core::instance().systemInfo().toVariantMap(); }
-
-QStringList Studio::hardwareSummary() const {
-    QStringList out;
-    for (const char* fam : {"nvenc", "amf", "qsv"}) {
-        QStringList ok;
-        for (const auto& e : encoders_) {
-            QVariantMap m = e.toMap();
-            QString n = m["name"].toString();
-            if (n.endsWith(QString("_") + fam) && m["usable"].toBool()) ok << n.section('_', 0, 0).toUpper();
-        }
-        out << QString("%1 %2").arg(QString(fam).toUpper(), ok.isEmpty() ? QString::fromUtf8("–") : ok.join(" "));
+QVariantList Studio::lookupOptions(const QString& section, QHash<QString, QJsonArray>& rawCache,
+                                   QHash<QString, QVariantList>& varCache, const QString& name) const {
+    if (name.isEmpty()) return {};
+    if (auto it = varCache.constFind(name); it != varCache.constEnd()) return *it;
+    if (!rawIndexed_) {
+        rawIndexed_ = true;
+        const QJsonObject caps = Core::instance().capabilities();
+        auto indexRaw = [](const QJsonArray& arr, QHash<QString, QJsonArray>& dst) {
+            dst.reserve(arr.size());
+            for (const auto& v : arr) {
+                const QJsonObject o = v.toObject();
+                const QString n = o["name"].toString();
+                if (!n.isEmpty()) dst.insert(n, o["options"].toArray());
+            }
+        };
+        indexRaw(caps["encoders"].toArray(), rawEncOpts_);
+        indexRaw(caps["filters"].toArray(), rawFltOpts_);
+        indexRaw(caps["muxers"].toArray(), rawMuxOpts_);
     }
-    return out;
+    (void)section;
+    const QVariantList list = rawCache.value(name).toVariantList();
+    varCache.insert(name, list);
+    return list;
 }
+
+QVariantMap Studio::encoderInfo(const QString& name) const { return encoderInfoMap_.value(name); }
+QVariantList Studio::encoderOptions(const QString& name) const { return lookupOptions("encoders", rawEncOpts_, encoderOpts_, name); }
+QVariantList Studio::filterOptions(const QString& name) const { return lookupOptions("filters", rawFltOpts_, filterOpts_, name); }
+QVariantList Studio::muxerOptions(const QString& name) const { return lookupOptions("muxers", rawMuxOpts_, muxerOpts_, name); }
+
+QVariantMap Studio::ffmpeg() const { return ffmpeg_; }
+QVariantMap Studio::system() const { return system_; }
+
+QStringList Studio::hardwareSummary() const { return hardwareSummary_; }
 
 // ---- settings ----
 QString Studio::theme() const { return QSettings().value("theme", "system").toString(); }
