@@ -135,6 +135,12 @@ int main(int argc, char* argv[]) {
     engine.loadFromModule("Reflekt.Studio", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    if (QGuiApplication::platformName() == "windows") {
+        // Qt sets the window style again when it shows the window (and on some state changes),
+        // which drops the bits we add: re-apply them whenever the visibility changes.
+        studio::prepareFramelessWindow(window);
+        QObject::connect(window, &QWindow::visibilityChanged, window, [window] { studio::prepareFramelessWindow(window); });
+    }
 
     auto applyBackdrop = [&] {
         QString theme = studio.theme();
@@ -303,7 +309,9 @@ int main(int argc, char* argv[]) {
                              {"graph", "dark", "20-graph-encoder-advanced-dark", "venc"},
                              {"graph", "dark", "21-graph-audio-encoder-dark", "aenc"},
                              {"test", "dark", "22-scenetest-dark"}, {"settings", "dark", "23-settings-dark"},
-                             {"diff", "dark", "24-diff-dark"}};
+                             {"diff", "dark", "24-diff-dark"},
+                             {"quick", "light", "25-palette-light", "!palette"}, {"quick", "dark", "26-palette-search-dark", "!palette:you"},
+                             {"quick", "light", "27-rail-light", "!rail"}, {"library", "dark", "28-rail-dark", "!rail"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -315,6 +323,7 @@ int main(int argc, char* argv[]) {
             }
             if (*index == int(shots.size())) {
                 timer->stop();
+                window->setProperty("sidebarCollapsed", false);  // stored: leave the next run (and --measure) expanded
                 fprintf(stderr, "self-test: %d QML/Qt warnings\n", g_qmlProblems);
                 QCoreApplication::exit(g_qmlProblems);
                 return;
@@ -324,6 +333,14 @@ int main(int argc, char* argv[]) {
             if (studio.language() != (s.lang.isEmpty() ? "en" : s.lang)) studio.setLanguage(s.lang.isEmpty() ? "en" : s.lang);
             studio.setPage(s.page);
             QString node = s.node;
+            window->setProperty("sidebarCollapsed", node == "!rail");
+            QMetaObject::invokeMethod(window, "closePalette");
+            if (node == "!rail") node.clear();
+            if (node.startsWith("!palette")) {  // the command palette, empty or with a search typed
+                const QString typed = node.section(':', 1);
+                node.clear();
+                QTimer::singleShot(150, window, [window, typed] { QMetaObject::invokeMethod(window, "openPalette", Q_ARG(QVariant, typed)); });
+            }
             if (node == "!tab") {  // keyboard navigation: the focus ring should follow
                 node.clear();
                 for (int t = 0; t < 7; ++t) {

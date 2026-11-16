@@ -67,6 +67,16 @@ QtObject {
     readonly property string fontFamily: "Segoe UI Variable Text"
     readonly property string fontDisplay: "Segoe UI Variable Display"
     readonly property string mono: "Cascadia Mono"
+    // Windows' own icon font (the caption buttons and Settings use it): crisp at every scale.
+    // Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets (same code points) on Windows 10.
+    readonly property string iconFont: Qt.fontFamilies().indexOf("Segoe Fluent Icons") >= 0 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
+    readonly property var glyph: ({
+        menu: "", add: "", search: "", settings: "", library: "",
+        play: "", compare: "", scene: "", save: "", undo: "", redo: "",
+        close: "", minimize: "", maximize: "", restore: "", importFile: "",
+        quick: "", graph: "", theme: "", chevronRight: "", collapse: "", expand: "",
+        enter: ""
+    })
     readonly property int caption: 12
     readonly property int body: 14
     readonly property int title: 18

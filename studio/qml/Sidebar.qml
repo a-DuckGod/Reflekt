@@ -5,10 +5,27 @@ import QtQuick.Dialogs
 import Reflekt.Ui
 
 // Left column: scene list (open / rename / duplicate / export / delete) and tools.
+// Collapses to a rail of icons (Ctrl+B or the title bar's menu button); the command palette
+// (Ctrl+K) reaches every scene from there.
 GlassPanel {
     id: side
     property string filter: ""
     property string renaming: ""
+    property bool collapsed: false
+    signal openPalette()
+    clip: true
+
+    function importScene() { importDialog.open() }
+
+    Menu {
+        id: newMenu
+        MenuItem { text: qsTr("Quick (plain-language settings)"); onTriggered: studio.newScene("quick") }
+        MenuItem { text: qsTr("Simple: one video + one audio path"); onTriggered: studio.newScene("simple") }
+        MenuItem { text: qsTr("With filters"); onTriggered: studio.newScene("filters") }
+        MenuItem { text: qsTr("Blank"); onTriggered: studio.newScene("blank") }
+        MenuSeparator { }
+        MenuItem { text: qsTr("Import from file…"); onTriggered: importDialog.open() }
+    }
 
     FileDialog {
         id: importDialog
@@ -39,49 +56,38 @@ GlassPanel {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.s3
+        anchors.margins: side.collapsed ? Theme.s2 : Theme.s3
         spacing: Theme.s2
 
-        RowLayout {
+        PillButton {
+            id: newBtn
+            kind: "primary"
+            glyph: "add"
+            iconOnly: side.collapsed
+            text: qsTr("New scene")
             Layout.fillWidth: true
-            Layout.bottomMargin: Theme.s2
-            Rectangle { width: 22; height: 22; radius: 6; color: Theme.accent
-                Text { anchors.centerIn: parent; text: "R"; color: Theme.textOnAccent; font.weight: Font.Bold } }
-            Text { text: "Reflekt Studio"; color: Theme.text; font.pixelSize: 16; font.family: Theme.fontDisplay; font.weight: Font.DemiBold; Layout.fillWidth: true }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.s2
-            PillButton {
-                kind: "primary"
-                text: qsTr("New scene")
-                Layout.fillWidth: true
-                onClicked: newMenu.open()
-                Menu {
-                    id: newMenu
-                    y: parent.height + 4
-                    MenuItem { text: qsTr("Quick (plain-language settings)"); onTriggered: studio.newScene("quick") }
-                    MenuItem { text: qsTr("Simple: one video + one audio path"); onTriggered: studio.newScene("simple") }
-                    MenuItem { text: qsTr("With filters"); onTriggered: studio.newScene("filters") }
-                    MenuItem { text: qsTr("Blank"); onTriggered: studio.newScene("blank") }
-                    MenuSeparator { }
-                    MenuItem { text: qsTr("Import from file…"); onTriggered: importDialog.open() }
-                }
-            }
+            onClicked: newMenu.popup(newBtn, 0, newBtn.height + 4)
+            ToolTip.visible: side.collapsed && hovered
+            ToolTip.delay: 300
+            ToolTip.text: text
         }
 
         Field {
+            visible: !side.collapsed
             Layout.fillWidth: true
-            placeholderText: qsTr("Search scenes")
+            placeholderText: qsTr("Filter scenes")
             onTextChanged: side.filter = text.toLowerCase()
-            Accessible.name: qsTr("Search scenes")
+            Accessible.name: qsTr("Filter scenes")
         }
 
-        SectionHeader { text: qsTr("Scenes") + "  " + studio.scenes.length }
+        // Rail: the scene list does not fit, so its entry opens the palette's scene search.
+        RailItem { rail: true; visible: side.collapsed; glyph: "search"; label: qsTr("Search scenes and commands (Ctrl+K)"); onActivated: side.openPalette() }
+
+        SectionHeader { visible: !side.collapsed; text: qsTr("Scenes") + "  " + studio.scenes.length }
 
         ListView {
             id: list
+            visible: !side.collapsed
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -152,27 +158,66 @@ GlassPanel {
             }
         }
 
-        SectionHeader { text: qsTr("Tools") }
+        Item { visible: side.collapsed; Layout.fillHeight: true }  // rail: tools sit at the bottom
+
+        SectionHeader { visible: !side.collapsed; text: qsTr("Tools") }
         Repeater {
             model: [
-                { page: "library", label: qsTr("Preset library") },
-                { page: "test", label: qsTr("Scene Test") },
-                { page: "diff", label: qsTr("Compare scenes") },
-                { page: "settings", label: qsTr("Settings") }
+                { page: "library", glyph: "library", label: qsTr("Preset library") },
+                { page: "test", glyph: "play", label: qsTr("Scene Test") },
+                { page: "diff", glyph: "compare", label: qsTr("Compare scenes") },
+                { page: "settings", glyph: "settings", label: qsTr("Settings") }
             ]
-            delegate: ItemDelegate {
+            delegate: RailItem {
                 required property var modelData
-                Layout.fillWidth: true
-                height: 32
-                text: modelData.label
-                readonly property bool active: studio.page === modelData.page
-                onClicked: studio.page = modelData.page
-                background: Rectangle {
-                    radius: Theme.radiusControl
-                    color: parent.active ? Theme.accentSoft : parent.hovered ? Theme.hover : "transparent"
-                    Behavior on color { ColorAnimation { duration: Theme.fast } }
-                }
-                contentItem: Text { text: parent.text; color: parent.active ? Theme.accentText : Theme.text; font.weight: parent.active ? Font.DemiBold : Font.Normal; verticalAlignment: Text.AlignVCenter }
+                rail: side.collapsed
+                glyph: modelData.glyph
+                label: modelData.label
+                active: studio.page === modelData.page
+                onActivated: studio.page = modelData.page
+            }
+        }
+    }
+
+    // A tool row: icon and label, or the icon alone (with a tooltip) on the rail.
+    component RailItem: ItemDelegate {
+        id: item
+        property string glyph
+        property string label
+        property bool active: false
+        property bool rail: false
+        signal activated()
+        Layout.fillWidth: true
+        implicitHeight: item.rail ? 40 : 34
+        leftPadding: item.rail ? 0 : 10
+        rightPadding: item.rail ? 0 : 10
+        onClicked: activated()
+        Accessible.name: label
+        ToolTip.visible: item.rail && hovered
+        ToolTip.delay: 300
+        ToolTip.text: label
+        background: Rectangle {
+            radius: Theme.radiusControl
+            color: item.active ? Theme.accentSoft : item.hovered ? Theme.hover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.fast } }
+        }
+        contentItem: Item {
+            Icon {
+                id: ic
+                name: item.glyph
+                size: item.rail ? 16 : 14
+                color: item.active ? Theme.accentText : Theme.text2
+                x: item.rail ? (parent.width - width) / 2 : 0
+                width: 18
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: !item.rail
+                anchors { left: ic.right; leftMargin: 10; right: parent.right; verticalCenter: parent.verticalCenter }
+                text: item.label
+                elide: Text.ElideRight
+                color: item.active ? Theme.accentText : Theme.text
+                font.weight: item.active ? Font.DemiBold : Font.Normal
             }
         }
     }

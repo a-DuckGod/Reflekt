@@ -52,6 +52,7 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
 LicenseFile={#Stage}\licenses\Reflekt-GPL-3.0.txt
+SetupIconFile=..\studio\assets\reflekt.ico
 UninstallDisplayIcon={app}\bin\ReflektStudio.exe
 UninstallDisplayName={#AppName} {#AppVersion}
 CloseApplications=yes

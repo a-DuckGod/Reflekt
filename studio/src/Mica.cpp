@@ -40,6 +40,30 @@ void bringToFront(QWindow* window) {
 
 bool micaSupported() { return windowsBuild() >= 22621; }
 
+void prepareFramelessWindow(QWindow* window) {
+    if (!window) return;
+    HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    // A frameless (WS_POPUP) window loses the minimise/maximise styles, and with them the
+    // taskbar click that minimises, Win+Down, and the minimise/restore animations. They draw
+    // nothing on a window without a caption, so they come back.
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const LONG_PTR want = style | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+    if (want == style) return;  // already prepared
+    SetWindowLongPtrW(hwnd, GWL_STYLE, want);
+    // Windows 11 rounds framed windows itself; a frameless one has to ask (no-op before 22000).
+    constexpr DWORD kDwmaWindowCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+    int round = 2;                                     // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, kDwmaWindowCornerPreference, &round, sizeof round);
+    // The system shadow and hairline border need the frame extended into the client area at
+    // least a little. Mica extends it over everything; without Mica one pixel at the top is
+    // enough, and the title bar covers it.
+    if (!micaSupported()) {
+        const MARGINS top{0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &top);
+    }
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 bool enableMica(QWindow* window, bool dark) {
     if (!window || !micaSupported()) return false;
     HWND hwnd = reinterpret_cast<HWND>(window->winId());

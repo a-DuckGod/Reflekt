@@ -19,7 +19,11 @@ GlassPanel {
             id: tabs
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 120
             orientation: ListView.Horizontal
+            boundsBehavior: Flickable.StopAtBounds
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            currentIndex: studio.currentIndex
             spacing: Theme.s1
             clip: true
             model: studio.docs
@@ -32,7 +36,8 @@ GlassPanel {
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 // Never wider than the strip: in a narrow window the name shortens with "…" and
                 // the close button stays in reach, instead of both sliding under the mode switch.
-                width: Math.min(240, tabLabel.implicitWidth + 56, Math.max(96, tabs.width))
+                // All tabs shrink together to share the strip (never below 84 px; beyond that it scrolls).
+                width: Math.min(240, tabLabel.implicitWidth + 56, Math.max(84, (tabs.width - tabs.spacing * (tabs.count - 1)) / Math.max(1, tabs.count)))
                 radius: Theme.radiusControl
                 color: active ? Theme.surfaceSolid : tabMouse.containsMouse ? Theme.hover : "transparent"
                 border.width: active ? 1 : 0
@@ -87,7 +92,7 @@ GlassPanel {
                     readonly property bool on: studio.page === modelData.p
                     text: modelData.t
                     height: 30
-                    width: 92
+                    width: bar.width < 820 ? 76 : 92
                     onClicked: studio.page = modelData.p
                     Accessible.name: modelData.t
                     background: Rectangle {
@@ -107,6 +112,8 @@ GlassPanel {
             kind: "ghost"; compact: true
             visible: !!bar.doc
             enabled: !!bar.doc && bar.doc.canUndo
+            glyph: "undo"
+            iconOnly: bar.width < 820
             text: qsTr("Undo")
             ToolTip.visible: hovered && enabled
             ToolTip.text: bar.doc ? qsTr("Undo %1 (Ctrl+Z)").arg(bar.doc.undoText) : ""
@@ -116,6 +123,8 @@ GlassPanel {
             kind: "ghost"; compact: true
             visible: !!bar.doc
             enabled: !!bar.doc && bar.doc.canRedo
+            glyph: "redo"
+            iconOnly: bar.width < 820
             text: qsTr("Redo")
             ToolTip.visible: hovered && enabled
             ToolTip.text: bar.doc ? qsTr("Redo %1 (Ctrl+Y)").arg(bar.doc.redoText) : ""

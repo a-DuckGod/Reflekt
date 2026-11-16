@@ -26,12 +26,22 @@ target_compile_definitions(studio_backend PUBLIC REFLEKT_SOURCE_LIBRARY="${CMAKE
 
 qt_add_executable(ReflektStudio WIN32 src/main.cpp)
 set_target_properties(ReflektStudio PROPERTIES OUTPUT_NAME "ReflektStudio")
+# App icon (design/logo/make_logos.py). Qt gives every window the IDI_ICON1 resource, so
+# this one icon covers Explorer, the Start menu shortcut, the taskbar and Alt+Tab.
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ReflektStudio.rc"
+     CONTENT "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/reflekt.ico\"\n")
+target_sources(ReflektStudio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ReflektStudio.rc")
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/ReflektStudio.rc"
+     PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/reflekt.ico")
 target_link_libraries(ReflektStudio PRIVATE studio_backend reflekt_uiplugin Qt6::Quick Qt6::QuickControls2 dwmapi dbghelp)
 
 set(QML_FILES
   qml/Main.qml
   qml/Sidebar.qml
   qml/SceneTabs.qml
+  qml/TitleBar.qml
+  qml/AppLogo.qml
+  qml/CommandPalette.qml
   qml/QuickPage.qml
   qml/GraphPage.qml
   qml/NodeItem.qml
@@ -49,6 +59,7 @@ qt_add_qml_module(ReflektStudio
   URI Reflekt.Studio
   VERSION 1.0
   QML_FILES ${QML_FILES}
+  RESOURCES assets/logo.svg
   )
 
 qt_add_translations(ReflektStudio

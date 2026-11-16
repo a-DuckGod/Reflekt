@@ -16,13 +16,39 @@ Button {
     focusPolicy: Qt.StrongFocus
     Accessible.name: text
 
-    contentItem: Text {
-        text: b.text
-        font: b.font
-        color: !b.enabled ? Theme.text3 : b.kind === "primary" ? Theme.textOnAccent : Theme.text
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
+    property string glyph: ""        // optional icon before the text (a Theme.glyph key)
+    property bool iconOnly: false    // show only the icon; `text` stays the accessible name and tooltip
+    readonly property color ink: !b.enabled ? Theme.text3 : b.kind === "primary" ? Theme.textOnAccent : Theme.text
+
+    contentItem: Item {
+        id: content
+        readonly property real iconW: b.glyph !== "" ? icon.implicitWidth : 0
+        readonly property real gapW: b.glyph !== "" && !b.iconOnly ? 8 : 0
+        implicitWidth: iconW + gapW + (b.iconOnly ? 0 : label.implicitWidth)
+        implicitHeight: Math.max(icon.implicitHeight, label.implicitHeight)
+        // Centred as a group; the label shortens with "…" when the button is narrower.
+        readonly property real used: Math.min(implicitWidth, width)
+        Icon {
+            id: icon
+            visible: b.glyph !== ""
+            name: b.glyph
+            size: b.compact ? 12 : 14
+            color: b.ink
+            x: (content.width - content.used) / 2
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+            id: label
+            visible: !b.iconOnly
+            x: icon.x + content.iconW + content.gapW
+            width: content.used - content.iconW - content.gapW
+            text: b.text
+            font: b.font
+            color: b.ink
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
     background: Rectangle {
         radius: Theme.radiusControl

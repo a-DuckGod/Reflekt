@@ -11,6 +11,9 @@ bool micaSupported();
 // (QQuickWindow::setDefaultAlphaBuffer before it is created) and a transparent colour.
 // Returns false (and changes nothing) on older Windows or when DWM refuses.
 bool enableMica(QWindow* window, bool dark);
+// Our window draws its own title bar: give the frameless window back what a framed one has
+// (taskbar minimise, Win+arrow keys, rounded corners, the system shadow).
+void prepareFramelessWindow(QWindow* window);
 void setDarkTitleBar(QWindow* window, bool dark);
 
 // Single-instance hand-off: the launching process (in front, e.g. Premiere's

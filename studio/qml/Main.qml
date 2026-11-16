@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import Reflekt.Ui
 
 ApplicationWindow {
@@ -10,6 +11,7 @@ ApplicationWindow {
     minimumWidth: 1100
     minimumHeight: 700
     visible: true
+    flags: Qt.Window | Qt.FramelessWindowHint
     title: (doc ? doc.name + (doc.dirty ? " •" : "") + " — " : "") + "Reflekt Studio"
     color: studio.micaActive ? "transparent" : Theme.bg  // transparent: the system backdrop (Mica) shows between the panels
     font.family: Theme.fontFamily
@@ -20,7 +22,24 @@ ApplicationWindow {
     readonly property bool docPage: studio.page === "quick" || studio.page === "graph"
     readonly property bool narrow: width < 1280
 
+    property bool sidebarCollapsed: false
+
     onDocChanged: selectedNode = ""
+
+    Settings {
+        category: "window"
+        property alias sidebarCollapsed: win.sidebarCollapsed
+    }
+
+    function openPalette(text) { palette_.openWith(text) }
+    function closePalette() { palette_.close() }
+
+    CommandPalette {
+        id: palette_
+        doc: win.doc
+        onToggleSidebar: win.sidebarCollapsed = !win.sidebarCollapsed
+        onImportScene: sidebar.importScene()
+    }
 
     Component.onCompleted: {
         Theme.translucent = true  // Studio's chrome is glass: floating panels over the backdrop
@@ -57,19 +76,59 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+N"; onActivated: studio.newScene("quick") }
     Shortcut { sequence: "Ctrl+1"; onActivated: studio.page = "quick" }
     Shortcut { sequence: "Ctrl+2"; onActivated: studio.page = "graph" }
+    Shortcut { sequences: ["Ctrl+K", "Ctrl+P"]; onActivated: palette_.visible ? palette_.close() : win.openPalette("") }
+    Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarCollapsed = !win.sidebarCollapsed }
     Shortcut { sequence: "F5"; enabled: !!win.doc; onActivated: { studio.page = "test"; studio.sceneTest.run(win.doc.document) } }
 
     background: Backdrop { visible: !studio.micaActive }  // our own backdrop where Windows has none to give
 
+    TitleBar {
+        id: titleBar
+        window: win
+        sidebarCollapsed: win.sidebarCollapsed
+        onToggleSidebar: win.sidebarCollapsed = !win.sidebarCollapsed
+        onOpenPalette: win.openPalette("")
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+    }
+
+    // Resize grips: the window has no native frame.
+    Repeater {
+        model: [
+            { e: Qt.LeftEdge, x: 0, y: 6, w: 5, h: -12, c: Qt.SizeHorCursor },
+            { e: Qt.RightEdge, x: -5, y: 6, w: 5, h: -12, c: Qt.SizeHorCursor },
+            { e: Qt.TopEdge, x: 6, y: 0, w: -12, h: 5, c: Qt.SizeVerCursor },
+            { e: Qt.BottomEdge, x: 6, y: -5, w: -12, h: 5, c: Qt.SizeVerCursor },
+            { e: Qt.LeftEdge | Qt.TopEdge, x: 0, y: 0, w: 6, h: 6, c: Qt.SizeFDiagCursor },
+            { e: Qt.RightEdge | Qt.TopEdge, x: -6, y: 0, w: 6, h: 6, c: Qt.SizeBDiagCursor },
+            { e: Qt.LeftEdge | Qt.BottomEdge, x: 0, y: -6, w: 6, h: 6, c: Qt.SizeBDiagCursor },
+            { e: Qt.RightEdge | Qt.BottomEdge, x: -6, y: -6, w: 6, h: 6, c: Qt.SizeFDiagCursor }
+        ]
+        delegate: MouseArea {
+            required property var modelData
+            enabled: win.visibility !== Window.Maximized
+            x: modelData.x < 0 ? win.width + modelData.x : modelData.x
+            y: modelData.y < 0 ? win.height + modelData.y : modelData.y
+            width: modelData.w < 0 ? win.width + modelData.w - modelData.x : modelData.w
+            height: modelData.h < 0 ? win.height + modelData.h - modelData.y : modelData.h
+            z: 100
+            cursorShape: modelData.c
+            onPressed: win.startSystemResize(modelData.e)
+        }
+    }
+
     RowLayout {
-        anchors.fill: parent
-        anchors.margins: Theme.gap
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; top: titleBar.bottom }
+        anchors.leftMargin: Theme.gap; anchors.rightMargin: Theme.gap; anchors.bottomMargin: Theme.gap
         spacing: Theme.gap
 
         Sidebar {
+            id: sidebar
             objectName: "sidebar"
             Layout.fillHeight: true
-            Layout.preferredWidth: 248
+            collapsed: win.sidebarCollapsed
+            Layout.preferredWidth: collapsed ? 56 : 248
+            Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.medium; easing.type: Theme.ease } }
+            onOpenPalette: win.openPalette("")
         }
 
         ColumnLayout {
