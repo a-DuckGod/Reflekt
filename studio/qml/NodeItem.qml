@@ -7,14 +7,9 @@ Rectangle {
     id: n
     property var node                 // map from SceneDoc.nodes
     property bool selected: false
-    property string hint: ""          // "ok" | "bad" while a connection is being dragged over it
-    property string hintText: ""
     signal pressed()
     signal dragged(real dx, real dy)
     signal released()
-    signal outputPressed(point scenePos)
-    signal outputDragged(point scenePos)
-    signal outputReleased(point scenePos)
     signal inputClicked(string pin)
 
     readonly property int nodeWidth: 212
@@ -28,8 +23,8 @@ Rectangle {
     radius: Theme.radiusCard
     color: Theme.surfaceSolid
     opacity: node.enabled ? 1 : 0.5
-    border.width: selected ? 2 : hint !== "" ? 2 : 1
-    border.color: selected ? Theme.accent : hint === "ok" ? Theme.ok : hint === "bad" ? Theme.err : Theme.border
+    border.width: selected ? 2 : 1
+    border.color: selected ? Theme.accent : Theme.border
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: node.title + ", " + node.type + (node.status ? ", " + node.status + ": " + node.statusText : "")
@@ -108,29 +103,14 @@ Rectangle {
         }
     }
 
-    // output pin (right edge)
+    // output pin (right edge); shows where wires leave, nothing to grab
     Rectangle {
         visible: n.node.hasOutput
         x: n.width - 7; y: n.pinTop - 7
         width: 14; height: 14; radius: 7
-        color: outMouse.containsMouse || outMouse.pressed ? n.mediaColor : Theme.surfaceSolid
+        color: Theme.surfaceSolid
         border.width: 2
         border.color: n.node.type === "muxer" || n.node.type === "encoder" ? Theme.data : n.mediaColor
-        MouseArea {
-            id: outMouse
-            anchors.fill: parent; anchors.margins: -5
-            hoverEnabled: true
-            cursorShape: Qt.CrossCursor
-            preventStealing: true
-            onPressed: mouse => n.outputPressed(mapToItem(null, mouse.x, mouse.y))
-            onPositionChanged: mouse => n.outputDragged(mapToItem(null, mouse.x, mouse.y))
-            onReleased: mouse => n.outputReleased(mapToItem(null, mouse.x, mouse.y))
-        }
-        ToolTip.visible: outMouse.containsMouse && !outMouse.pressed
-        ToolTip.text: qsTr("Drag to connect")
         Accessible.name: qsTr("Output")
     }
-
-    ToolTip.visible: hint === "bad" && hintText !== ""
-    ToolTip.text: hintText
 }

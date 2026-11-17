@@ -5,8 +5,8 @@ import QtQuick.Shapes
 import Reflekt.Ui
 
 // Advanced mode: the scene as a node graph. Pan with the empty canvas (or middle
-// mouse), zoom with the wheel, drag nodes (snapped to an 8-px grid), drag from an
-// output pin to connect, right-click for the node palette, Delete removes.
+// mouse), zoom with the wheel, drag nodes (snapped to an 8-px grid), right-click for
+// the node palette, Delete removes.
 Item {
     id: page
     clip: true
@@ -19,10 +19,6 @@ Item {
     property real panY: 60
     property bool snap: true
     property var livePos: ({})            // id -> {x, y} while a node is dragged
-    property string connectFrom: ""
-    property point connectPoint: Qt.point(0, 0)
-    property string hoverTarget: ""
-    property string hoverReason: ""
     readonly property var nodes: doc ? doc.nodes : []
     readonly property var nodeMap: {
         const m = {}
@@ -38,13 +34,6 @@ Item {
     function toScreen(wx, wy) { return Qt.point(wx * zoom + panX, wy * zoom + panY) }
     function toWorld(sx, sy) { return Qt.point((sx - panX) / zoom, (sy - panY) / zoom) }
     function snapped(v) { return snap ? Math.round(v / 8) * 8 : v }
-    function nodeAt(wx, wy) {
-        for (let i = nodes.length - 1; i >= 0; --i) {
-            const n = nodes[i], p = posOf(n)
-            if (wx >= p.x - 10 && wx <= p.x + nodeW + 10 && wy >= p.y && wy <= p.y + nodeH(n)) return n.id
-        }
-        return ""
-    }
     function zoomAt(factor, sx, sy) {
         const w = toWorld(sx, sy)
         zoom = Math.max(0.3, Math.min(2.5, zoom * factor))
@@ -150,7 +139,10 @@ Item {
                 readonly property real sy: pa.y + 46
                 readonly property real ex: pb.x
                 readonly property real ey: pb.y + 46 + pinIdx * 20
-                readonly property real dx: Math.max(40, Math.abs(ex - sx) * 0.5)
+                // Handle length: half the gap when the wire runs forward, so it never overshoots
+                // the pin and hooks back (a fixed 40-px minimum did on close nodes); a loop
+                // only for wires that run backward.
+                readonly property real dx: ex >= sx ? (ex - sx) * 0.5 : Math.max(40, (sx - ex) * 0.5)
                 readonly property bool disabled: !a || !b || !a.enabled || !b.enabled
                 visible: !!a && !!b
                 preferredRendererType: Shape.CurveRenderer
@@ -171,34 +163,6 @@ Item {
             }
         }
 
-        Shape {
-            id: dragWire
-            readonly property var a: page.connectFrom !== "" ? page.nodeById(page.connectFrom) : null
-            readonly property var pa: a ? page.posOf(a) : ({ x: 0, y: 0 })
-            readonly property point ep: page.connectFrom !== "" ? page.toWorld(page.connectPoint.x, page.connectPoint.y) : Qt.point(0, 0)
-            readonly property real sx: pa.x + page.nodeW
-            readonly property real sy: pa.y + 46
-            readonly property real dx: Math.max(40, Math.abs(ep.x - sx) * 0.5)
-            readonly property bool ok: page.hoverTarget !== "" && page.hoverReason === ""
-            readonly property bool bad: page.hoverTarget !== "" && page.hoverReason !== ""
-            visible: !!a
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                fillColor: "transparent"
-                strokeWidth: 2.2
-                capStyle: ShapePath.RoundCap
-                strokeStyle: ShapePath.DashLine
-                dashPattern: [3, 2.5]
-                strokeColor: dragWire.bad ? Theme.err : dragWire.ok ? Theme.ok : (dragWire.a ? Theme.mediaColor(dragWire.a.media) : Theme.text3)
-                startX: dragWire.sx; startY: dragWire.sy
-                PathCubic {
-                    control1X: dragWire.sx + dragWire.dx; control1Y: dragWire.sy
-                    control2X: dragWire.ep.x - dragWire.dx; control2Y: dragWire.ep.y
-                    x: dragWire.ep.x; y: dragWire.ep.y
-                }
-            }
-        }
-
         Repeater {
             model: page.nodes
             delegate: NodeItem {
@@ -207,8 +171,6 @@ Item {
                 x: page.posOf(modelData).x
                 y: page.posOf(modelData).y
                 selected: page.selected === modelData.id
-                hint: page.connectFrom !== "" && page.hoverTarget === modelData.id ? (page.hoverReason === "" ? "ok" : "bad") : ""
-                hintText: hint === "bad" ? page.hoverReason : ""
                 onPressed: page.select(modelData.id)
                 onDragged: (dx, dy) => {
                     const p = page.posOf(modelData)
@@ -222,23 +184,6 @@ Item {
                     const lp = Object.assign({}, page.livePos)
                     delete lp[modelData.id]
                     page.livePos = lp
-                }
-                onOutputPressed: p => { page.connectFrom = modelData.id; page.connectPoint = page.mapFromItem(null, p.x, p.y) }
-                onOutputDragged: p => {
-                    page.connectPoint = page.mapFromItem(null, p.x, p.y)
-                    const w = page.toWorld(page.connectPoint.x, page.connectPoint.y)
-                    const t = page.nodeAt(w.x, w.y)
-                    page.hoverTarget = t === modelData.id ? "" : t
-                    page.hoverReason = page.hoverTarget !== "" ? page.doc.canConnect(modelData.id, page.hoverTarget) : ""
-                }
-                onOutputReleased: p => {
-                    if (page.hoverTarget !== "") {
-                        if (page.hoverReason === "") page.doc.connectNodes(modelData.id, page.hoverTarget)
-                        else studio.showToast(page.hoverReason)
-                    }
-                    page.connectFrom = ""
-                    page.hoverTarget = ""
-                    page.hoverReason = ""
                 }
                 onInputClicked: pin => page.doc.disconnectInput(modelData.id, pin)
             }
