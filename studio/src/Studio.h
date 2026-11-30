@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QVariantList>
 
@@ -42,6 +43,9 @@ class Studio : public QObject {
     Q_PROPERTY(bool micaActive READ micaActive WRITE setMicaActive NOTIFY settingsChanged)
     Q_PROPERTY(QString toast READ toast NOTIFY toastChanged)
     Q_PROPERTY(QVariantMap platformNames READ platformNames NOTIFY languageApplied)  // Quick platform id -> name
+    Q_PROPERTY(bool welcomeSeen READ welcomeSeen WRITE setWelcomeSeen NOTIFY settingsChanged)  // the first-run introduction
+    Q_PROPERTY(bool advancedUi READ advancedUi WRITE setAdvancedUi NOTIFY settingsChanged)     // "Show advanced details"
+    Q_PROPERTY(bool selfTest READ selfTest CONSTANT)  // --self-test / --measure: no introduction, no network
 
 public:
     explicit Studio(QQmlEngine* engine, QObject* parent = nullptr);
@@ -80,6 +84,13 @@ public:
     void setMicaActive(bool m);
     QString toast() const { return toast_; }
     QVariantMap platformNames() const;
+    bool welcomeSeen() const;
+    void setWelcomeSeen(bool seen);
+    bool advancedUi() const;
+    void setAdvancedUi(bool on);
+    bool selfTest() const { return selfTest_; }
+    void setSelfTest(bool on) { selfTest_ = on; }  // before the QML loads
+    QSet<QString> usableEncoders() const;
     // After a new translator is installed: refresh texts built in C++ (node titles, platform names).
     void applyLanguage();
 
@@ -87,6 +98,8 @@ public:
     Q_INVOKABLE void openScene(const QString& id);
     Q_INVOKABLE void closeDoc(int index);
     Q_INVOKABLE QString newScene(const QString& templ);  // quick | simple | filters | blank
+    // A saved, opened Quick scene with these settings (QuickSettings keys; missing ones default).
+    Q_INVOKABLE QString newQuickScene(const QVariantMap& settings, const QString& name = {}, const QString& description = {});
     Q_INVOKABLE QString duplicateScene(const QString& id);
     Q_INVOKABLE bool renameScene(const QString& id, const QString& name);
     Q_INVOKABLE bool deleteScene(const QString& id);  // to the Recycle Bin
@@ -152,6 +165,7 @@ private:
     QFileSystemWatcher watcher_;
     QTimer rescanTimer_, toastTimer_;
     bool mica_ = false;
+    bool selfTest_ = false;
     QString toast_;
 };
 

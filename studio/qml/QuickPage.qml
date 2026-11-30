@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import Reflekt.Ui
 
 // Quick mode: plain-language settings that write a complete scene graph.
@@ -17,6 +18,11 @@ Item {
     property int speed: 30
     property string hdr: "off"
     property bool preferHardware: true
+    property string audio: "auto"
+    // HDR, GPU and audio sit under "More options": open by default only with advanced details.
+    property bool moreOpen: studio.advancedUi
+    Settings { category: "quickPage"; property alias moreOpen: page.moreOpen }
+    readonly property bool videoTuning: platform !== "audio-master" && platform !== "master-intermediate"
     // Re-read whenever the scene's quick block changes (tab switch, undo, another window).
     onQChanged: {
         platform = q.platform || "youtube"
@@ -24,9 +30,10 @@ Item {
         speed = q.speedVsSize !== undefined ? q.speedVsSize : 30
         hdr = q.hdr || "off"
         preferHardware = q.preferHardware !== undefined ? q.preferHardware : true
+        audio = q.audio || "auto"
     }
 
-    function settings() { return { platform: platform, quality: quality, speedVsSize: speed, hdr: hdr, preferHardware: preferHardware } }
+    function settings() { return { platform: platform, quality: quality, speedVsSize: speed, hdr: hdr, preferHardware: preferHardware, audio: audio } }
     function changed() { if (live) applyTimer.restart() }
     Timer { id: applyTimer; interval: 350; onTriggered: page.doc.applyQuick(page.settings()) }
     onDocChanged: applyTimer.stop()
@@ -48,10 +55,19 @@ Item {
 
         ColumnLayout {
             width: Math.min(parent.width, 920)
-            x: Math.max(0, (parent.width - width) / 2)
+            x: Math.max(0, Math.round((parent.width - width) / 2))  // whole pixels: text on a half pixel smears
             spacing: Theme.s4
 
             Item { height: Theme.s4 }
+
+            // ---- the assistant: describe it instead of setting it ----
+            AssistantBox {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.s6; Layout.rightMargin: Theme.s6
+                compact: true
+                createsScene: false
+                doc: page.doc
+            }
 
             // ---- state banner ----
             Rectangle {
@@ -142,27 +158,61 @@ Item {
                         onMoved: { page.speed = Math.round(value); page.changed() }
                         enabled: page.platform !== "audio-master" && page.platform !== "master-intermediate"
                     }
+                    // ---- more options (collapsed by default: the sliders are what most people need) ----
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                    ItemDelegate {
+                        id: moreToggle
+                        Layout.fillWidth: true
+                        Layout.topMargin: -Theme.s2
+                        Layout.bottomMargin: page.moreOpen ? 0 : -Theme.s2
+                        implicitHeight: 32
+                        leftPadding: 0; rightPadding: 0
+                        background: null
+                        onClicked: page.moreOpen = !page.moreOpen
+                        contentItem: RowLayout {
+                            spacing: Theme.s2
+                            Icon { name: page.moreOpen ? "chevronDown" : "chevronRight"; size: 12; color: Theme.text2 }
+                            Text { text: qsTr("More options"); color: moreToggle.hovered ? Theme.text : Theme.text2; font.weight: Font.DemiBold }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: !page.moreOpen
+                                elide: Text.ElideRight
+                                color: Theme.text3
+                                font.pixelSize: Theme.caption
+                                // what's set in there, so nothing is hidden by surprise
+                                text: [page.hdr === "off" ? qsTr("SDR") : page.hdr === "pq" ? qsTr("HDR10") : qsTr("HLG"),
+                                       page.preferHardware ? qsTr("graphics card") : qsTr("processor"),
+                                       page.audio === "auto" ? qsTr("usual audio") : page.audio === "standard" ? qsTr("standard audio") : page.audio === "high" ? qsTr("high-quality audio") : qsTr("lossless audio")].join(" · ")
+                            }
+                        }
+                        Accessible.name: qsTr("More options")
+                        Accessible.role: Accessible.Button
+                    }
                     RowLayout {
+                        visible: page.moreOpen
                         Layout.fillWidth: true
                         spacing: Theme.s3
                         Text { text: qsTr("HDR"); color: Theme.text; font.weight: Font.DemiBold; Layout.preferredWidth: 110 }
-                        Repeater {
-                            model: [{ v: "off", t: qsTr("Off (SDR)") }, { v: "pq", t: qsTr("HDR10 (PQ)") }, { v: "hlg", t: qsTr("HLG") }]
-                            delegate: PillButton {
-                                required property var modelData
-                                compact: true
-                                kind: page.hdr === modelData.v ? "primary" : "secondary"
-                                text: modelData.t
-                                enabled: page.platform !== "audio-master" && page.platform !== "master-intermediate"
-                                onClicked: { page.hdr = modelData.v; page.changed() }
-                            }
+                        SegmentedControl {
+                            compact: true
+                            options: [{ value: "off", text: qsTr("Off (SDR)") }, { value: "pq", text: qsTr("HDR10 (PQ)") }, { value: "hlg", text: qsTr("HLG") }]
+                            current: page.hdr
+                            enabled: page.platform !== "audio-master" && page.platform !== "master-intermediate"
+                            onPicked: value => { page.hdr = value; page.changed() }
+                            Accessible.name: qsTr("HDR")
                         }
                         Item { Layout.fillWidth: true }
                     }
                     RowLayout {
+                        visible: page.moreOpen
                         Layout.fillWidth: true
-                        Text { text: qsTr("Use the GPU"); color: Theme.text; font.weight: Font.DemiBold; Layout.preferredWidth: 110 }
-                        Switch {
+                        spacing: Theme.s3
+                        Text {
+                            text: qsTr("Use the GPU"); color: Theme.text; font.weight: Font.DemiBold; Layout.preferredWidth: 110
+                            // the label toggles too, like a checkbox's
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { page.preferHardware = !page.preferHardware; page.changed() } }
+                        }
+                        ToggleSwitch {
                             checked: page.preferHardware
                             onToggled: { page.preferHardware = checked; page.changed() }
                             Accessible.name: qsTr("Use the GPU")
@@ -172,6 +222,32 @@ Item {
                             delegate: Chip { required property string modelData; text: modelData; tone: modelData.indexOf("–") >= 0 ? Theme.text3 : Theme.ok }
                         }
                         Item { Layout.fillWidth: true }
+                    }
+                    RowLayout {
+                        visible: page.moreOpen
+                        Layout.fillWidth: true
+                        spacing: Theme.s3
+                        Text { text: qsTr("Audio"); color: Theme.text; font.weight: Font.DemiBold; Layout.preferredWidth: 110 }
+                        SegmentedControl {
+                            compact: true
+                            options: [{ value: "auto", text: qsTr("Auto") }, { value: "standard", text: qsTr("Standard") },
+                                      { value: "high", text: qsTr("High") }, { value: "lossless", text: qsTr("Lossless") }]
+                            current: page.videoTuning ? page.audio : "lossless"
+                            enabled: page.videoTuning
+                            onPicked: value => { page.audio = value; page.changed() }
+                            Accessible.name: qsTr("Audio quality")
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Theme.text3
+                            font.pixelSize: Theme.caption
+                            text: !page.videoTuning ? qsTr("Always lossless for this destination.")
+                                : page.audio === "auto" ? qsTr("What this destination usually needs.")
+                                : page.audio === "standard" ? qsTr("AAC 160 kb/s: fine for speech.")
+                                : page.audio === "high" ? qsTr("AAC 320 kb/s: great for music.")
+                                : qsTr("No loss at all; makes the file bigger.")
+                        }
                     }
                 }
             }
@@ -246,7 +322,7 @@ Item {
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: Theme.s2
-                        Chip { text: modelData.severity; tone: Theme.severityColor(modelData.severity); filled: true }
+                        Chip { text: Theme.severityLabel(modelData.severity); tone: Theme.severityColor(modelData.severity); filled: true }
                         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: modelData.message; color: Theme.text }
                     }
                 }

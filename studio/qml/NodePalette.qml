@@ -86,9 +86,9 @@ Popup {
                     Item {
                         width: parent.width; height: 18
                         Text { text: modelData.title; color: modelData.usable === false ? Theme.text3 : Theme.text; font.weight: Font.DemiBold; elide: Text.ElideRight; width: parent.width - groupText.width - 8 }
-                        Text { id: groupText; anchors.right: parent.right; text: modelData.group; color: Theme.text3; font.pixelSize: 11 }
+                        Text { id: groupText; anchors.right: parent.right; text: modelData.group; color: Theme.text3; font.pixelSize: Theme.caption }
                     }
-                    Text { text: modelData.detail || ""; color: Theme.text2; font.pixelSize: 11; elide: Text.ElideRight; width: parent.width }
+                    Text { text: modelData.detail || ""; color: Theme.text2; font.pixelSize: Theme.caption; elide: Text.ElideRight; width: parent.width }
                 }
             }
         }

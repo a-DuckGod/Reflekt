@@ -61,7 +61,7 @@ ColumnLayout {
             Layout.fillWidth: true
             elide: Text.ElideRight
         }
-        Text { text: f.isSet ? "" : qsTr("default %1").arg(f.defaultText); color: Theme.text3; font.pixelSize: 11; visible: f.defaultText !== "" }
+        Text { text: f.isSet ? "" : qsTr("default %1").arg(f.defaultText); color: Theme.text3; font.pixelSize: Theme.caption; visible: f.defaultText !== "" }
         ToolButton {
             visible: f.isSet
             text: "↺"
@@ -83,7 +83,7 @@ ColumnLayout {
         text: f.problem
         wrapMode: Text.Wrap
         color: Theme.err
-        font.pixelSize: 11
+        font.pixelSize: Theme.caption
         Accessible.role: Accessible.AlertMessage
     }
     Text {
@@ -92,7 +92,7 @@ ColumnLayout {
         visible: text !== "" && f.problem === ""
         wrapMode: Text.Wrap
         color: Theme.text3
-        font.pixelSize: 11
+        font.pixelSize: Theme.caption
         maximumLineCount: 2
         elide: Text.ElideRight
     }
@@ -101,7 +101,7 @@ ColumnLayout {
         id: boolC
         Item {  // keeps the switch left-aligned (the Loader stretches its item)
             implicitHeight: sw.implicitHeight
-            Switch {
+            ToggleSwitch {
                 id: sw
                 checked: f.isSet ? (f.value === "1" || f.value === "true") : !!f.option.default
                 onToggled: f.edited(checked ? "1" : "0")

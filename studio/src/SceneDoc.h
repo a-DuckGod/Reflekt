@@ -66,6 +66,8 @@ public:
     QVariantMap quick() const { return doc_["quick"].toObject().toVariantMap(); }
     bool quickDetached() const { return doc_.contains("quick") && doc_["quick"].toObject()["detached"].toBool(); }
     QStringList quickNotes() const { return quickNotes_; }
+    // The choices generateQuick made for a scene created already built (Studio::newQuickScene).
+    void setQuickNotes(const QStringList& notes) { quickNotes_ = notes; emit changed(); }
     QString jsonText() const;
     bool canUndo() const { return pos_ > 0; }
     bool canRedo() const { return pos_ < history_.size(); }

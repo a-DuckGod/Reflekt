@@ -113,6 +113,26 @@ QVariantMap Studio::platformNames() const {
     return m;
 }
 
+bool Studio::welcomeSeen() const { return QSettings().value("ui/welcomeSeen", false).toBool(); }
+void Studio::setWelcomeSeen(bool seen) {
+    if (seen == welcomeSeen()) return;
+    QSettings().setValue("ui/welcomeSeen", seen);
+    emit settingsChanged();
+}
+bool Studio::advancedUi() const { return QSettings().value("ui/advanced", false).toBool(); }
+void Studio::setAdvancedUi(bool on) {
+    if (on == advancedUi()) return;
+    QSettings().setValue("ui/advanced", on);
+    emit settingsChanged();
+}
+
+QSet<QString> Studio::usableEncoders() const {
+    QSet<QString> have;
+    for (const auto& e : encoders_)
+        if (e.toMap()["usable"].toBool()) have.insert(e.toMap()["name"].toString());
+    return have;
+}
+
 void Studio::applyLanguage() {
     for (auto* d : docs_) d->retranslate();
     emit languageApplied();
@@ -193,15 +213,8 @@ QString Studio::newScene(const QString& templ) {
     auto link = [](const QString& a, const QString& b, const QString& pin) {
         return QJsonObject{{"from", QJsonObject{{"node", a}, {"pin", "out"}}}, {"to", QJsonObject{{"node", b}, {"pin", pin}}}};
     };
-    if (templ == "quick") {
-        QSet<QString> have;
-        for (const auto& e : encoders_) if (e.toMap()["usable"].toBool()) have.insert(e.toMap()["name"].toString());
-        QuickResult r = generateQuick(QuickSettings{}, have);
-        s["nodes"] = r.scene["nodes"];
-        s["links"] = r.scene["links"];
-        s["quick"] = r.scene["quick"];
-        s["name"] = tr("New scene (Quick)");
-    } else if (templ == "simple" || templ == "filters") {
+    if (templ == "quick") return newQuickScene({});
+    if (templ == "simple" || templ == "filters") {
         bool hw = false;
         for (const auto& e : encoders_) if (e.toMap()["name"] == "hevc_nvenc" && e.toMap()["usable"].toBool()) hw = true;
         nodes << node("vin", "input.video", 0, 0, {{"colorSpace", "bt709"}, {"colorPrimaries", "bt709"}, {"colorTransfer", "bt709"}, {"colorRange", "tv"}});
@@ -249,6 +262,24 @@ QString Studio::newScene(const QString& templ) {
     rescan();
     openScene(s["id"].toString());
     setPage(templ == "quick" ? "quick" : "graph");
+    return s["id"].toString();
+}
+
+QString Studio::newQuickScene(const QVariantMap& settings, const QString& name, const QString& description) {
+    const QuickResult r = generateQuick(QuickSettings::fromJson(QJsonObject::fromVariantMap(settings)), usableEncoders());
+    const QString title = name.simplified().left(80);
+    QJsonObject s{{"schemaVersion", 1}, {"id", newId()}, {"revision", 1}, {"nodes", r.scene["nodes"]}, {"links", r.scene["links"]},
+                  {"quick", r.scene["quick"]}, {"name", title.isEmpty() ? tr("New scene (Quick)") : title}};
+    if (!description.trimmed().isEmpty()) s["description"] = description.trimmed().left(400);
+    QString err;
+    if (!Core::instance().saveScene(s, 0, nullptr, &err)) {
+        showToast(tr("Could not create the scene: %1").arg(err));
+        return {};
+    }
+    rescan();
+    openScene(s["id"].toString());
+    if (SceneDoc* d = current(); d && d->sceneId() == s["id"].toString()) d->setQuickNotes(r.notes);
+    setPage("quick");
     return s["id"].toString();
 }
 

@@ -48,8 +48,8 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Text { text: ls.leftText; color: Theme.text3; font.pixelSize: 11; font.family: Theme.fontFamily }
+        Text { text: ls.leftText; color: Theme.text3; font.pixelSize: Theme.caption; font.family: Theme.fontFamily }
         Item { Layout.fillWidth: true }
-        Text { text: ls.rightText; color: Theme.text3; font.pixelSize: 11; font.family: Theme.fontFamily }
+        Text { text: ls.rightText; color: Theme.text3; font.pixelSize: Theme.caption; font.family: Theme.fontFamily }
     }
 }

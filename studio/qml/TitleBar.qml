@@ -60,7 +60,7 @@ Item {
             leftPadding: 4
             text: "Reflekt Studio"
             color: bar.ink
-            font.family: Theme.fontDisplay
+            font.family: Theme.fontFamily  // the Display cut is drawn for large sizes; Text reads better at 13 px
             font.pixelSize: 13
             font.weight: Font.DemiBold
         }
@@ -97,7 +97,7 @@ Item {
             color: "transparent"
             border.width: 1
             border.color: Theme.border
-            Text { id: keyText; anchors.centerIn: parent; text: "Ctrl K"; color: Theme.text3; font.pixelSize: 11 }
+            Text { id: keyText; anchors.centerIn: parent; text: "Ctrl K"; color: Theme.text3; font.pixelSize: Theme.caption }
         }
         MouseArea {
             id: searchMouse

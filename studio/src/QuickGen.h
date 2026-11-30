@@ -15,6 +15,7 @@ struct QuickSettings {
     int speedVsSize = 30;          // 0 = fastest encode .. 100 = smallest file
     QString hdr = "off";           // off | pq | hlg
     bool preferHardware = true;
+    QString audio = "auto";        // auto (per platform) | standard | high | lossless
 
     static QuickSettings fromJson(const QJsonObject& q);
     QJsonObject toJson(bool detached) const;
@@ -22,10 +23,11 @@ struct QuickSettings {
 
 struct QuickResult {
     QJsonObject scene;       // nodes + links + quick block (caller keeps id/name/description)
-    QStringList notes;       // human-readable choices made ("No usable NVENC: using libx265")
+    QStringList notes;       // human-readable choices made ("Using your NVIDIA graphics card (NVENC HEVC).")
 };
 
-// availableEncoders: names that exist AND are usable on this machine.
+// availableEncoders: names that exist AND are usable on this machine. With preferHardware
+// the GPU encoders are tried in the order NVIDIA (NVENC), AMD (AMF), Intel (QSV).
 QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& availableEncoders);
 
 // Platform ids with display names, in UI order.

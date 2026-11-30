@@ -112,9 +112,9 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; text: qsTr("Discard output (measure speed only)") }
-                    Switch { checked: page.t.nullOutput; onToggled: page.t.nullOutput = checked; Accessible.name: qsTr("Discard output") }
+                    ToggleSwitch { checked: page.t.nullOutput; onToggled: page.t.nullOutput = checked; Accessible.name: qsTr("Discard output") }
                 }
-                Text { visible: !page.t.nullOutput; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Files go to Videos › Reflekt Scene Test.") }
+                Text { visible: !page.t.nullOutput; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Files go to Videos › Reflekt Scene Test.") }
                 RowLayout {
                     Layout.fillWidth: true
                     PillButton {
@@ -162,7 +162,7 @@ Item {
                 color: Theme.surfaceSolid
                 border.width: 1
                 border.color: Theme.border
-                Text { id: fg; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: qsTr("Filter graph: %1").arg(page.t.filtergraph) }
+                Text { id: fg; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: Theme.caption; text: qsTr("Filter graph: %1").arg(page.t.filtergraph) }
             }
 
             Rectangle {
@@ -186,14 +186,14 @@ Item {
                         required property var modelData
                         width: ListView.view.width
                         spacing: Theme.s2
-                        Text { text: modelData.time; color: Theme.text3; font.family: Theme.mono; font.pixelSize: 11 }
-                        Text { text: modelData.phase; color: page.phaseColor(modelData.phase); font.family: Theme.mono; font.pixelSize: 11; Layout.preferredWidth: 70 }
+                        Text { text: modelData.time; color: Theme.text3; font.family: Theme.mono; font.pixelSize: Theme.caption }
+                        Text { text: modelData.phase; color: page.phaseColor(modelData.phase); font.family: Theme.mono; font.pixelSize: Theme.caption; Layout.preferredWidth: 70 }
                         Text {
                             Layout.fillWidth: true
                             text: modelData.text
                             wrapMode: Text.WrapAnywhere
                             font.family: Theme.mono
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.caption
                             color: modelData.level === "ERROR" ? Theme.err : modelData.level === "WARN" ? Theme.warn : Theme.text
                         }
                     }

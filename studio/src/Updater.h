@@ -9,8 +9,12 @@
 #include <QObject>
 #include <QTimer>
 
+#include <QList>
+#include <QPair>
+
 #include <atomic>
 #include <functional>
+#include <mutex>
 
 namespace studio {
 
@@ -72,6 +76,29 @@ private:
 // body is streamed to that file and the returned array is empty.
 QByteArray httpGet(const QUrl& url, QString* err, const QString& sinkPath = {},
                    const std::function<bool(qint64 got, qint64 total)>& progress = {});
+
+// Lets another thread stop an httpPost that is waiting on the network (WinHTTP ends a
+// blocking call when its request handle is closed).
+class HttpAbort {
+public:
+    void abort();
+    bool aborted() const { return aborted_.load(); }
+    // Used by httpPost: the request handle is closed by whichever side lets go of it.
+    bool attach(void* request);  // false when already aborted
+    void* detach();              // the handle, or nullptr when abort() closed it
+
+private:
+    std::mutex m_;
+    void* request_ = nullptr;
+    std::atomic<bool> aborted_{false};
+};
+
+// HTTP(S) POST through WinHTTP, User-Agent "ReflektStudio". Returns the body for any HTTP
+// status (so an error message from the server can be read); *status is 0 and *err set when
+// no answer arrived (network, timeout, abort). Each wait is bounded by timeoutMs; bodies over
+// 1 MB are refused. Only HTTPS, or plain HTTP to this machine (tests).
+QByteArray httpPost(const QUrl& url, const QByteArray& body, const QList<QPair<QByteArray, QByteArray>>& headers, int timeoutMs,
+                    int* status, QString* err, HttpAbort* abort = nullptr);
 
 // True while Premiere Pro, Media Encoder or PProHeadless runs (they lock the exporter).
 bool adobeHostRunning();

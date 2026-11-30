@@ -10,6 +10,8 @@ Popup {
     property var doc
     signal toggleSidebar()
     signal importScene()
+    signal askAssistant(string text)  // go Home and hand the text to the assistant
+    signal showWelcome()
 
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)
@@ -57,6 +59,7 @@ Popup {
     function commands() {
         const d = pal.doc
         const list = [
+            { g: qsTr("Actions"), icon: "assistant", label: qsTr("Describe a scene to the assistant…"), hint: "", run: () => pal.askAssistant("") },
             { g: qsTr("Actions"), icon: "add", label: qsTr("New Quick scene"), hint: "Ctrl+N", run: () => studio.newScene("quick") },
             { g: qsTr("Actions"), icon: "add", label: qsTr("New scene: one video + one audio path"), hint: "", run: () => studio.newScene("simple") },
             { g: qsTr("Actions"), icon: "add", label: qsTr("New scene with filters"), hint: "", run: () => studio.newScene("filters") },
@@ -70,6 +73,7 @@ Popup {
             { g: qsTr("Actions"), icon: "play", label: qsTr("Run Scene Test on “%1”").arg(d.name), hint: "F5", run: () => { studio.page = "test"; studio.sceneTest.run(d.document) } },
             { g: qsTr("Actions"), icon: "close", label: qsTr("Close “%1”").arg(d.name), hint: "Ctrl+W", run: () => studio.closeDoc(studio.currentIndex) })
         list.push(
+            { g: qsTr("Go to"), icon: "home", label: qsTr("Home"), hint: "", run: () => studio.page = "home" },
             { g: qsTr("Go to"), icon: "library", label: qsTr("Preset library"), hint: "", run: () => studio.page = "library" },
             { g: qsTr("Go to"), icon: "play", label: qsTr("Scene Test"), hint: "", run: () => studio.page = "test" },
             { g: qsTr("Go to"), icon: "compare", label: qsTr("Compare scenes"), hint: "", run: () => studio.page = "diff" },
@@ -77,7 +81,9 @@ Popup {
             { g: qsTr("View"), icon: "menu", label: qsTr("Collapse or expand the sidebar"), hint: "Ctrl+B", run: () => pal.toggleSidebar() },
             { g: qsTr("View"), icon: "theme", label: qsTr("Theme: light"), hint: "", run: () => studio.theme = "light" },
             { g: qsTr("View"), icon: "theme", label: qsTr("Theme: dark"), hint: "", run: () => studio.theme = "dark" },
-            { g: qsTr("View"), icon: "theme", label: qsTr("Theme: same as Windows"), hint: "", run: () => studio.theme = "system" })
+            { g: qsTr("View"), icon: "theme", label: qsTr("Theme: same as Windows"), hint: "", run: () => studio.theme = "system" },
+            { g: qsTr("View"), icon: "info", label: studio.advancedUi ? qsTr("Hide advanced details") : qsTr("Show advanced details"), hint: "", run: () => studio.advancedUi = !studio.advancedUi },
+            { g: qsTr("Help"), icon: "info", label: qsTr("Show the introduction again"), hint: "", run: () => pal.showWelcome() })
         return list
     }
     // Every word typed must appear somewhere in the label (any order, any case).
@@ -89,10 +95,16 @@ Popup {
     readonly property var items: {
         if (!pal.visible) return []  // built when opened, not on every scene change while closed
         const words = input.text.toLowerCase().split(/\s+/).filter(w => w !== "")
-        const scenes = studio.scenes.map(s => ({ g: qsTr("Scenes"), icon: "scene", label: s.name, hint: "r" + s.revision, run: () => studio.openScene(s.id) }))
+        const scenes = studio.scenes.map(s => ({ g: qsTr("Scenes"), icon: "scene", label: s.name, hint: studio.advancedUi ? "r" + s.revision : "", run: () => studio.openScene(s.id) }))
         // With nothing typed, commands first; once searching, scenes first (that is what people look for).
         const all = words.length === 0 ? commands().concat(scenes) : scenes.concat(commands())
-        return all.filter(c => !c.off && pal.matches(c.label, words))
+        const found = all.filter(c => !c.off && pal.matches(c.label, words))
+        // Anything typed can also go to the assistant ("small clip for discord").
+        if (words.length > 0) {
+            const typed = input.text.trim()
+            found.push({ g: qsTr("Assistant"), icon: "assistant", label: qsTr("Ask the assistant: “%1”").arg(typed), hint: "", run: () => pal.askAssistant(typed) })
+        }
+        return found
     }
     // The list view reads a ListModel (its sections need real roles); `items` keeps the actions.
     ListModel { id: rows }
@@ -156,7 +168,7 @@ Popup {
                 topPadding: 10; bottomPadding: 4; leftPadding: 12
                 text: section
                 color: Theme.text3
-                font.pixelSize: 11
+                font.pixelSize: Theme.caption
                 font.weight: Font.DemiBold
                 font.capitalization: Font.AllUppercase
                 font.letterSpacing: 0.6
@@ -206,7 +218,7 @@ Popup {
             Layout.bottomMargin: 2
             text: qsTr("↑↓ to move · Enter to run · Esc to close")
             color: Theme.text3
-            font.pixelSize: 11
+            font.pixelSize: Theme.caption
         }
     }
 }

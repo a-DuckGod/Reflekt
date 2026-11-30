@@ -1,5 +1,7 @@
 // Unit tests for the Studio backend (no UI): Quick generation, size estimate,
 // semantic diff, and SceneDoc editing rules (connect, undo/redo, save conflicts).
+#include "AiAssistant.h"
+#include "AiSpec.h"
 #include "Core.h"
 #include "Estimate.h"
 #include "JsonDiff.h"
@@ -10,6 +12,7 @@
 #include "Updater.h"
 
 #include <QSet>
+#include <QSettings>
 #include <QUuid>
 #include <QDir>
 #include <QTcpServer>
@@ -84,6 +87,46 @@ public:
         });
     }
     quint16 port() const { return serverPort(); }
+};
+
+// HTTP/1.0 stand-in for the online AI services: reads the whole request (headers and
+// body), then answers each path with a fixed status and body.
+class AiServer : public QTcpServer {
+public:
+    QHash<QString, QPair<int, QByteArray>> replies;
+    QHash<QString, int> hits;
+    QList<QByteArray> requests;
+    AiServer() {
+        listen(QHostAddress::LocalHost, 0);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket* s = nextPendingConnection()) {
+                auto* buf = new QByteArray;
+                connect(s, &QTcpSocket::readyRead, s, [this, s, buf] {
+                    buf->append(s->readAll());
+                    const qsizetype end = buf->indexOf("\r\n\r\n");
+                    if (end < 0) return;
+                    const QByteArray head = buf->left(end).toLower();
+                    const qsizetype cl = head.indexOf("content-length:");
+                    const int length = cl < 0 ? 0 : head.mid(cl + 15, head.indexOf("\r\n", cl) - cl - 15).trimmed().toInt();
+                    if (buf->size() < end + 4 + length) return;
+                    requests << *buf;
+                    const QString path = QString::fromLatin1(buf->split(' ').value(1));
+                    ++hits[path];
+                    const auto r = replies.value(path, {404, QByteArray()});
+                    s->write("HTTP/1.0 " + QByteArray::number(r.first) + " X\r\nContent-Type: application/json\r\nContent-Length: " +
+                             QByteArray::number(r.second.size()) + "\r\n\r\n" + r.second);
+                    s->disconnectFromHost();
+                });
+                connect(s, &QTcpSocket::disconnected, s, [s, buf] { delete buf; s->deleteLater(); });
+            }
+        });
+    }
+    QUrl url(const QString& path) const { return QUrl(QString("http://127.0.0.1:%1%2").arg(serverPort()).arg(path)); }
+    static QByteArray chat(const QJsonObject& content) {
+        const QString text = QString::fromUtf8(QJsonDocument(content).toJson(QJsonDocument::Compact));
+        return QJsonDocument(QJsonObject{{"choices", QJsonArray{QJsonObject{{"message", QJsonObject{{"role", "assistant"}, {"content", text}}}}}}})
+            .toJson(QJsonDocument::Compact);
+    }
 };
 
 }  // namespace
@@ -556,6 +599,189 @@ private slots:
         writeOutside("third outside edit");
         QVERIFY(!late.save());
         QVERIFY(late.changedOnDisk());
+    }
+
+    // ---------------- Quick: audio and other GPU vendors ----------------
+    static bool structurallyValid(QJsonObject scene, const QString& what) {
+        scene["schemaVersion"] = 1;
+        scene["id"] = "00000000-0000-4000-8000-0000000000ab";
+        scene["name"] = what;
+        Validation v = Core::instance().validate(scene);
+        if (!v.parsed) { qWarning("%s: %s", qPrintable(what), qPrintable(v.parseError)); return false; }
+        for (const auto& f : v.findings) {
+            QJsonObject o = f.toObject();
+            // GPU encoders may not run on the test machine; only structural errors count.
+            if (o["severity"].toString() == "error" && o["code"].toString() != "E_ENCODER_UNAVAILABLE") {
+                qWarning("%s: %s", qPrintable(what), qPrintable(o["message"].toString()));
+                return false;
+            }
+        }
+        return true;
+    }
+    void quickAudioLevels() {
+        for (const QString& p : quickPlatforms())
+            for (const QString a : {"auto", "standard", "high", "lossless"}) {
+                QuickSettings s; s.platform = p; s.audio = a;
+                const QuickResult r = generateQuick(s, allEncoders_);
+                QVERIFY2(structurallyValid(r.scene, p + "/" + a), qPrintable(p + "/" + a));
+                const QJsonObject aenc = firstOfType(r.scene, "encoder", "audio")["data"].toObject();
+                if (p == "master-intermediate" || p == "audio-master") continue;  // always lossless
+                if (a == "lossless") QCOMPARE(aenc["encoder"].toString(), QString(p == "gameplay-archive" ? "flac" : "alac"));
+                if (a == "high") QCOMPARE(aenc["global"].toObject()["bitrate"].toString(), QString("320k"));
+                if (a == "standard") QCOMPARE(aenc["global"].toObject()["bitrate"].toString(), QString("160k"));
+            }
+        QuickSettings yt;  // auto keeps today's YouTube audio
+        QCOMPARE(firstOfType(generateQuick(yt, allEncoders_).scene, "encoder", "audio")["data"].toObject()["global"].toObject()["bitrate"].toString(), QString("320k"));
+    }
+    void quickPicksAmdAndIntel() {
+        const QSet<QString> amd = cpuOnly_ + QSet<QString>{"hevc_amf", "h264_amf"};
+        const QSet<QString> intel = cpuOnly_ + QSet<QString>{"hevc_qsv", "h264_qsv"};
+        for (const QString& p : quickPlatforms()) {
+            QuickSettings s; s.platform = p;
+            const QuickResult ra = generateQuick(s, amd), ri = generateQuick(s, intel);
+            QVERIFY2(structurallyValid(ra.scene, p + "/amf"), qPrintable(p));
+            QVERIFY2(structurallyValid(ri.scene, p + "/qsv"), qPrintable(p));
+            if (p == "master-intermediate" || p == "audio-master") continue;
+            QVERIFY(firstOfType(ra.scene, "encoder", "video")["data"].toObject()["encoder"].toString().endsWith("_amf"));
+            QVERIFY(firstOfType(ri.scene, "encoder", "video")["data"].toObject()["encoder"].toString().endsWith("_qsv"));
+        }
+        QuickSettings cpu; cpu.preferHardware = false;
+        QCOMPARE(firstOfType(generateQuick(cpu, amd).scene, "encoder", "video")["data"].toObject()["encoder"].toString(), QString("libx265"));
+    }
+    void quickSettingsAreClamped() {
+        const QuickSettings s = QuickSettings::fromJson({{"platform", "myspace"}, {"quality", 150}, {"speedVsSize", -4}, {"hdr", "dolby"}, {"audio", "loud"}});
+        QCOMPARE(s.platform, QString("youtube"));
+        QCOMPARE(s.quality, 100);
+        QCOMPARE(s.speedVsSize, 0);
+        QCOMPARE(s.hdr, QString("off"));
+        QCOMPARE(s.audio, QString("auto"));
+    }
+
+    // ---------------- Scene assistant ----------------
+    void aiExtractJson() {
+        QCOMPARE(extractJsonObject("```json\n{\"a\":1}\n```")["a"].toInt(), 1);
+        QCOMPARE(extractJsonObject("Sure! {not json} then {\"a\":{\"b\":\"}{\"},\"c\":2} bye")["c"].toInt(), 2);
+        QCOMPARE(extractJsonObject("{\"s\":\"brace } inside\"}")["s"].toString(), QString("brace } inside"));
+        QVERIFY(extractJsonObject("no json here").isEmpty());
+    }
+    void aiParseReply() {
+        AiReply a = parseReply(QString::fromUtf8(R"({"action":"apply","settings":{"platform":"Shorts","quality":"95","speedVsSize":250,"hdr":"HDR10","preferHardware":"yes","audio":"high"},"name":"   My   scene\u202e ","explanation":"ok"})"));
+        QCOMPARE(a.kind, AiReply::Apply);
+        QCOMPARE(a.settings.platform, QString("vertical-shorts"));
+        QCOMPARE(a.settings.quality, 95);
+        QCOMPARE(a.settings.speedVsSize, 100);
+        QCOMPARE(a.settings.hdr, QString("pq"));
+        QCOMPARE(a.settings.preferHardware, true);
+        QCOMPARE(a.settings.audio, QString("high"));
+        QCOMPARE(a.name, QString("My scene"));
+        AiReply q = parseReply(R"({"action":"ask","question":"Music or speech?","options":["Music","Speech","Music","Both","Neither","Other"]})");
+        QCOMPARE(q.kind, AiReply::Ask);
+        QCOMPARE(q.options, QStringList({"Music", "Speech", "Both", "Neither"}));
+        QCOMPARE(parseReply(R"({"action":"dance"})").kind, AiReply::Invalid);
+        QCOMPARE(parseReply("I can't help with that.").kind, AiReply::Invalid);
+        QCOMPARE(parseReply(R"({"action":"ask","question":""})").kind, AiReply::Invalid);
+    }
+    void aiOfflineRules() {
+        const QStringList nv{"nvenc"};
+        AiReply r = offlineRules("I want it to be the smallest file size possible with the best compression without losing quality so it looks as good as it does raw on YouTube", nv);
+        QCOMPARE(r.kind, AiReply::Apply);
+        QCOMPARE(r.settings.platform, QString("youtube"));
+        QVERIFY(r.settings.quality >= 90);
+        QVERIFY(r.settings.speedVsSize >= 80);
+        QVERIFY(r.settings.preferHardware);
+        QVERIFY(r.explanation.contains("NVIDIA"));
+        QCOMPARE(offlineRules(QString::fromUtf8("Discord'a atmak i\u00e7in k\u00fc\u00e7\u00fck bir klip"), nv).settings.platform, QString("discord"));
+        QCOMPARE(offlineRules("sadece ses, podcast", nv).settings.platform, QString("audio-master"));
+        QCOMPARE(offlineRules("oyun kaydimi arsivle, kayipsiz ses", nv).settings.platform, QString("gameplay-archive"));
+        QCOMPARE(offlineRules("oyun kaydimi arsivle, kayipsiz ses", nv).settings.audio, QString("lossless"));
+        QCOMPARE(offlineRules("A TikTok in HDR, fast", nv).settings.platform, QString("vertical-shorts"));
+        QCOMPARE(offlineRules("A TikTok in HDR, fast", nv).settings.hdr, QString("pq"));
+        QCOMPARE(offlineRules("YouTube but don't use the GPU", nv).settings.preferHardware, false);
+        QCOMPARE(offlineRules("Twitch VOD archive", {}).settings.platform, QString("twitch-archive"));
+        QVERIFY(offlineRules("YouTube", {}).explanation.contains("processor"));
+    }
+    void aiPromptHasHardwareOnly() {
+        const QString hw = describeHardware({QVariantMap{{"name", "NVIDIA GeForce RTX 4070"}, {"vendor", "NVIDIA"}, {"vramMB", 12000}}}, allEncoders_);
+        QVERIFY(hw.contains("RTX 4070"));
+        QVERIFY(hw.contains("NVENC"));
+        const QString prompt = buildSystemPrompt(hw);
+        QVERIFY(prompt.contains(hw));
+        QVERIFY(prompt.size() < 8000);
+    }
+
+    // Talks to the real free services; opt in with REFLEKT_AI_LIVE=1 (needs the internet).
+    void aiLiveProviders() {
+        if (qEnvironmentVariable("REFLEKT_AI_LIVE") != "1") QSKIP("set REFLEKT_AI_LIVE=1 to call the real AI services");
+        QCoreApplication::setOrganizationName("Reflekt Tests");
+        AiAssistant ai({}, allEncoders_, false);
+        ai.setOnlineEnabled(true);
+        const QString text = "I want it to be the smallest file size possible with the best compression without losing quality so it looks as good as it does raw on YouTube";
+        for (const QString expected : {"Pollinations", "Kilo"}) {  // the second request falls within the 45 s spacing
+            ai.ask(text);
+            QTRY_VERIFY_WITH_TIMEOUT(ai.state() == "done" || ai.state() == "question", 120000);
+            qInfo().noquote() << expected << "->" << ai.provider() << ai.state() << ai.question() << ai.options()
+                              << QJsonDocument(QJsonObject::fromVariantMap(ai.result())).toJson(QJsonDocument::Compact);
+            QCOMPARE(ai.provider(), expected);
+            if (ai.state() == "question") {
+                ai.answer("High quality");
+                QTRY_VERIFY_WITH_TIMEOUT(ai.state() == "done" || ai.state() == "question", 120000);
+                qInfo().noquote() << "  after answer ->" << ai.provider() << ai.state()
+                                  << QJsonDocument(QJsonObject::fromVariantMap(ai.result())).toJson(QJsonDocument::Compact);
+            }
+        }
+        QSettings().remove("ai");
+    }
+
+    void aiAssistantOnlineAndFallbacks() {
+        QCoreApplication::setOrganizationName("Reflekt Tests");
+        AiServer server;
+        const QJsonObject apply{{"action", "apply"}, {"settings", QJsonObject{{"platform", "discord"}, {"quality", 60}, {"speedVsSize", 50}}},
+                                {"name", "Clip"}, {"description", "Small clip."}, {"explanation", "Small for Discord."}};
+        const QJsonObject ask{{"action", "ask"}, {"question", "Music or speech?"}, {"options", QJsonArray{"Music", "Speech"}}};
+        server.replies["/p"] = {200, AiServer::chat(apply)};
+        server.replies["/f"] = {200, AiServer::chat(ask)};
+
+        AiAssistant ai({}, allEncoders_, false);
+        ai.setEndpoints(server.url("/p"), server.url("/f"));
+        ai.setOnlineEnabled(true);
+
+        // The primary service answers.
+        ai.ask("a small clip for my friends");
+        QCOMPARE(ai.state(), QString("thinking"));
+        QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
+        QCOMPARE(ai.provider(), QString("Pollinations"));
+        QCOMPARE(ai.result()["settings"].toMap()["platform"].toString(), QString("discord"));
+        QVERIFY(!server.requests.last().toLower().contains("authorization"));
+
+        // Within 45 s of the last primary request: straight to the fallback, which asks a question.
+        ai.ask("something for later");
+        QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("question"), 10000);
+        QCOMPARE(ai.provider(), QString("Kilo"));
+        QCOMPARE(server.hits["/p"], 1);
+        QCOMPARE(ai.options(), QStringList({"Music", "Speech"}));
+
+        // Primary refuses (free limit), fallback answers.
+        ai.setPrimarySpacingMs(0);
+        server.replies["/p"] = {402, R"({"error":{"code":"FREE_LIMIT"}})"};
+        server.replies["/f"] = {200, AiServer::chat(apply)};
+        ai.ask("again");
+        QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
+        QCOMPARE(ai.provider(), QString("Kilo"));
+
+        // Both fail: the offline rules answer.
+        server.replies["/f"] = {200, R"({"choices":[{"message":{"content":null}}]})"};
+        ai.ask("YouTube, best quality");
+        QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
+        QCOMPARE(ai.provider(), QString("offline"));
+        QCOMPARE(ai.result()["settings"].toMap()["platform"].toString(), QString("youtube"));
+
+        // Online AI off: offline right away, no request.
+        const int before = int(server.requests.size());
+        ai.setOnlineEnabled(false);
+        ai.ask("Shorts");
+        QCOMPARE(ai.state(), QString("done"));
+        QCOMPARE(int(server.requests.size()), before);
+        QSettings().remove("ai");
     }
 };
 

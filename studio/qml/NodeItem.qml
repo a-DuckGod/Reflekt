@@ -9,6 +9,7 @@ Rectangle {
     property bool selected: false
     property string hint: ""          // "ok" | "bad" while a connection is being dragged over it
     property string hintText: ""
+    property real zoom: 1            // the graph's zoom; text detail drops out when zoomed far out
     signal pressed()
     signal dragged(real dx, real dy)
     signal released()
@@ -49,6 +50,9 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: n.node.title || n.node.label
             elide: Text.ElideRight
+            // the node is drawn under the graph's scale: hinted native glyphs would be resampled
+            // and blur, curve-rendered ones stay sharp at any zoom
+            renderType: Text.CurveRendering
             color: Theme.text
             font.weight: Font.DemiBold
             font.pixelSize: 13
@@ -60,7 +64,7 @@ Rectangle {
             visible: n.node.status === "error" || n.node.status === "warning"
             width: 18; height: 18; radius: 9
             color: n.node.status === "error" ? Theme.err : Theme.warn
-            Text { anchors.centerIn: parent; text: "!"; color: "white"; font.bold: true; font.pixelSize: 12 }
+            Text { anchors.centerIn: parent; text: "!"; color: "white"; font.bold: true; font.pixelSize: 12; renderType: Text.CurveRendering }
             ToolTip.visible: badgeMouse.containsMouse
             ToolTip.text: n.node.statusText || ""
             MouseArea { id: badgeMouse; anchors.fill: parent; hoverEnabled: true }
@@ -70,8 +74,11 @@ Rectangle {
         anchors.left: parent.left; anchors.leftMargin: 14
         anchors.right: parent.right; anchors.rightMargin: 14
         y: 36
+        // below 50 % this is ~6 px on screen, unreadable with any renderer; the node keeps its height
+        visible: n.zoom >= 0.5
         text: n.node.subtitle || n.node.type
         elide: Text.ElideRight
+        renderType: Text.CurveRendering
         color: Theme.text2
         font.pixelSize: Theme.caption
     }

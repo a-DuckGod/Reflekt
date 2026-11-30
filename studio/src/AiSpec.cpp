@@ -1,0 +1,368 @@
+#include "AiSpec.h"
+
+#include <QCoreApplication>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+
+#include <algorithm>
+#include <cmath>
+
+namespace studio {
+
+namespace {
+
+const QStringList kPlatforms{"youtube", "twitch-archive", "discord", "vertical-shorts", "gameplay-archive", "master-intermediate", "audio-master"};
+
+// Lower case with the Turkish letters folded to ASCII, so one keyword list covers
+// "küçük" and "kucuk" (people often type without the Turkish keyboard).
+QString fold(const QString& in) {
+    static const QHash<QChar, QChar> map{{QChar(0x0131), 'i'}, {QChar(0x015F), 's'}, {QChar(0x011F), 'g'}, {QChar(0x00FC), 'u'},
+                                         {QChar(0x00F6), 'o'}, {QChar(0x00E7), 'c'}, {QChar(0x00E2), 'a'}, {QChar(0x00EE), 'i'},
+                                         {QChar(0x00FB), 'u'}, {QChar(0x2019), '\''}};
+    const QString lower = in.toLower();
+    QString out;
+    out.reserve(lower.size());
+    for (QChar c : lower) {
+        if (c == QChar(0x0307)) continue;  // "İ".toLower() is "i" + combining dot
+        out += map.value(c, c);
+    }
+    return out;
+}
+
+// Whole words or phrases; a trailing '*' matches any ending ("yayin*" also finds "yayini").
+bool has(const QString& text, const QStringList& patterns) {
+    for (QString p : patterns) {
+        const bool prefix = p.endsWith('*');
+        if (prefix) p.chop(1);
+        QString rx = QRegularExpression::escape(p);
+        rx.replace("\\ ", "\\s+");
+        rx = "(?<![\\p{L}\\p{N}])" + rx + (prefix ? QString() : QStringLiteral("(?![\\p{L}\\p{N}])"));
+        if (QRegularExpression(rx, QRegularExpression::UseUnicodePropertiesOption).match(text).hasMatch()) return true;
+    }
+    return false;
+}
+
+bool matches(const QString& text, const char* rx) {
+    return QRegularExpression(QString::fromLatin1(rx), QRegularExpression::UseUnicodePropertiesOption).match(text).hasMatch();
+}
+
+int toInt(const QJsonValue& v, int def, int lo, int hi) {
+    double d = def;
+    if (v.isDouble()) d = v.toDouble();
+    else if (v.isString()) {
+        bool ok = false;
+        const double p = v.toString().trimmed().remove('%').toDouble(&ok);
+        if (ok) d = p;
+    }
+    if (!std::isfinite(d)) d = def;
+    return std::clamp(int(std::lround(d)), lo, hi);
+}
+
+bool toBool(const QJsonValue& v, bool def) {
+    if (v.isBool()) return v.toBool();
+    if (v.isDouble()) return v.toDouble() != 0;
+    if (v.isString()) {
+        const QString s = v.toString().trimmed().toLower();
+        if (s == "true" || s == "yes" || s == "1") return true;
+        if (s == "false" || s == "no" || s == "0") return false;
+    }
+    return def;
+}
+
+QString pick(const QJsonValue& v, const QStringList& allowed, const QString& def, const QHash<QString, QString>& synonyms = {}) {
+    QString s = v.toString().trimmed().toLower();
+    s.replace('_', '-');
+    if (allowed.contains(s)) return s;
+    if (synonyms.contains(s)) return synonyms.value(s);
+    return def;
+}
+
+// "your NVIDIA graphics card (HEVC)": what Quick will encode with, in plain words.
+QString encoderPhrase(const QuickSettings& s, const QStringList& fams) {
+    if (s.platform == "audio-master") return {};
+    if (s.platform == "master-intermediate") return QCoreApplication::translate("AiSpec", "your processor (Apple ProRes)");
+    const bool h264 = (s.platform == "twitch-archive" || s.platform == "discord" || s.platform == "vertical-shorts") && s.hdr == "off";
+    const QString codec = h264 ? "H.264" : "HEVC";
+    if (s.preferHardware && fams.contains("nvenc")) return QCoreApplication::translate("AiSpec", "your NVIDIA graphics card (%1)").arg(codec);
+    if (s.preferHardware && fams.contains("amf")) return QCoreApplication::translate("AiSpec", "your AMD graphics card (%1)").arg(codec);
+    if (s.preferHardware && fams.contains("qsv")) return QCoreApplication::translate("AiSpec", "your Intel graphics (%1)").arg(codec);
+    return QCoreApplication::translate("AiSpec", "your processor (%1)").arg(codec);
+}
+
+}  // namespace
+
+QString cleanText(const QString& s, int maxLen) {
+    QString out;
+    out.reserve(std::min<qsizetype>(s.size(), maxLen + 1));
+    bool space = false;
+    for (QChar c : s) {
+        const ushort u = c.unicode();
+        const bool bidi = (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069) || u == 0x200E || u == 0x200F;
+        if (bidi || u == 0xFEFF) continue;
+        if (u < 0x20 || (u >= 0x7F && u <= 0x9F) || c.isSpace()) {
+            space = !out.isEmpty();
+            continue;
+        }
+        if (space) out += ' ';
+        space = false;
+        out += c;
+        if (out.size() >= maxLen) break;
+    }
+    if (out.size() > maxLen) out.truncate(maxLen);
+    return out.trimmed();
+}
+
+QJsonObject extractJsonObject(const QString& text) {
+    for (qsizetype start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+        int depth = 0;
+        bool inString = false, escaped = false;
+        for (qsizetype i = start; i < text.size(); ++i) {
+            const QChar c = text[i];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (c == '"') inString = true;
+            else if (c == '{') ++depth;
+            else if (c == '}' && --depth == 0) {
+                QJsonParseError err;
+                const QJsonDocument doc = QJsonDocument::fromJson(text.mid(start, i - start + 1).toUtf8(), &err);
+                if (err.error == QJsonParseError::NoError && doc.isObject()) return doc.object();
+                break;  // not JSON after all: try the next '{'
+            }
+        }
+    }
+    return {};
+}
+
+AiReply parseReply(const QString& modelText) {
+    AiReply r;
+    const QJsonObject o = extractJsonObject(modelText);
+    if (o.isEmpty()) return r;
+    QString action = o["action"].toString().trimmed().toLower();
+    if (action.isEmpty()) action = o.contains("settings") ? "apply" : o.contains("question") ? "ask" : QString();
+
+    if (action == "ask") {
+        r.question = cleanText(o["question"].toString(), 200);
+        if (r.question.isEmpty()) return r;
+        for (const auto& v : o["options"].toArray()) {
+            const QString opt = cleanText(v.isString() ? v.toString() : v.isDouble() ? QString::number(v.toDouble()) : QString(), 60);
+            if (!opt.isEmpty() && !r.options.contains(opt)) r.options << opt;
+            if (r.options.size() == 4) break;
+        }
+        r.kind = AiReply::Ask;
+        return r;
+    }
+    if (action != "apply") return r;
+
+    // Settings normally sit in "settings"; tolerate them at the top level too.
+    const QJsonObject s = o["settings"].isObject() ? o["settings"].toObject() : o;
+    static const QHash<QString, QString> platformSynonyms{
+        {"twitch", "twitch-archive"}, {"stream", "twitch-archive"}, {"shorts", "vertical-shorts"}, {"tiktok", "vertical-shorts"},
+        {"reels", "vertical-shorts"}, {"vertical", "vertical-shorts"}, {"gameplay", "gameplay-archive"}, {"archive", "gameplay-archive"},
+        {"master", "master-intermediate"}, {"prores", "master-intermediate"}, {"audio", "audio-master"}, {"audio-only", "audio-master"}};
+    QuickSettings q;
+    q.platform = pick(s["platform"], kPlatforms, "youtube", platformSynonyms);
+    q.quality = toInt(s["quality"], q.quality, 0, 100);
+    q.speedVsSize = toInt(s["speedVsSize"], q.speedVsSize, 0, 100);
+    q.hdr = pick(s["hdr"], {"off", "pq", "hlg"}, "off", {{"none", "off"}, {"sdr", "off"}, {"hdr10", "pq"}, {"hdr", "pq"}});
+    q.preferHardware = toBool(s["preferHardware"], true);
+    q.audio = pick(s["audio"], {"auto", "standard", "high", "lossless"}, "auto");
+    r.settings = q;
+    r.name = cleanText(o["name"].toString(), 40);
+    if (r.name.isEmpty()) r.name = quickPlatformName(q.platform);
+    r.description = cleanText(o["description"].toString(), 200);
+    r.explanation = cleanText(o["explanation"].toString(), 600);
+    r.kind = AiReply::Apply;
+    return r;
+}
+
+AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
+    const QString t = fold(allUserText);
+    QuickSettings q;
+
+    // ---- audio level first: its phrases also say "lossless", which must not count for the picture ----
+    static const char* losslessAudioRx =
+        "(lossless|kayipsiz|uncompressed)\\W+(\\w+\\W+){0,2}(audio|sound|ses\\w*)|(audio|sound|ses\\w*)\\W+(\\w+\\W+){0,3}(lossless|kayipsiz|uncompressed)";
+    static const char* highAudioRx =
+        "(high|best|great|good|studio)[\\s-]+(quality\\s+)?(audio|sound)|(audio|sound)\\W+(\\w+\\W+){0,3}(high|best|great)|"
+        "(yuksek|iyi|en\\s+iyi)\\s+(kalite(li)?\\s+)?ses\\w*|kaliteli\\s+ses\\w*|ses\\w*\\W+(\\w+\\W+){0,2}(yuksek|iyi)";
+    if (matches(t, losslessAudioRx) || has(t, {"flac", "alac"})) q.audio = "lossless";
+    else if (matches(t, highAudioRx) || has(t, {"320", "320k", "320 kbps"})) q.audio = "high";
+    else if (has(t, {"standard audio", "normal audio", "standart ses*", "normal ses*", "160k", "160 kbps"})) q.audio = "standard";
+    QString pic = t;  // the text without the audio phrases, for the picture quality words
+    pic.remove(QRegularExpression(QString::fromLatin1(losslessAudioRx)));
+
+    // ---- where it goes ----
+    const bool compress = has(t, {"smallest", "smaller", "as small as", "small as possible", "compress*", "sikistir*", "en kucuk", "daha kucuk",
+                                  "minimum size", "minimal size", "least space", "save space", "az yer", "yer kaplamasin", "dusuk boyut*"});
+    const bool video = has(t, {"video*", "film*", "clip*", "klip*", "movie*", "youtube", "twitch", "discord", "shorts", "tiktok", "reels",
+                               "game*", "gameplay", "oyun*", "stream*", "yayin*", "goruntu*"});
+    if (has(t, {"audio only", "only audio", "only the audio", "just audio", "just the audio", "audio file", "no video", "without video",
+                "podcast*", "sadece ses*", "yalnizca ses*", "yalniz ses*", "sadece muzik*", "ses dosyas*", "videosuz", "goruntusuz"}))
+        q.platform = "audio-master";
+    else if (has(t, {"prores", "dnxhr", "dnxhd", "intermediate", "master", "mastering", "davinci", "resolve", "after effects",
+                     "color grad*", "colour grad*", "renk duzenle*", "ara format*", "ana kopya*"}))
+        q.platform = "master-intermediate";
+    else if (has(t, {"short", "shorts", "tiktok", "tik tok", "reel", "reels", "instagram", "vertical", "portrait", "9:16", "dikey*"}))
+        q.platform = "vertical-shorts";
+    else if (has(t, {"discord", "whatsapp", "telegram", "email", "e-mail", "e-posta*", "8 mb", "8mb", "10 mb", "10mb", "25 mb", "25mb", "50 mb", "50mb"}))
+        q.platform = "discord";
+    else if (has(t, {"twitch", "stream*", "livestream*", "live stream*", "vod", "vods", "kick", "yayin*", "canli yayin*"}))
+        q.platform = "twitch-archive";
+    else if (has(t, {"youtube", "yt", "you tube", "vimeo"}))
+        q.platform = "youtube";
+    else if (has(t, {"edit", "editing", "re-edit", "kurgu*", "montaj*"}))
+        q.platform = "master-intermediate";
+    else if (!compress && has(t, {"small", "small file", "tiny", "kucuk*", "share", "paylas*"}))
+        q.platform = "discord";
+    else if (has(t, {"archive*", "arsiv*", "gameplay", "game", "games", "gaming", "oyun*", "backup", "yedek*", "keep a copy", "save a copy"}))
+        q.platform = "gameplay-archive";
+    else if (!video && has(t, {"music", "song*", "album*", "muzik*", "sarki*", "ses", "sesi", "sound"}))
+        q.platform = "audio-master";
+
+    // ---- picture quality and file size ----
+    if (has(pic, {"best quality", "highest quality", "best possible quality", "max quality", "maximum quality", "lossless", "raw",
+                  "without losing quality", "without losing any quality", "no quality loss", "without quality loss", "without any loss",
+                  "visually lossless", "as good as", "pristine", "top quality", "kayipsiz", "en iyi", "en yuksek kalite*", "kalite kaybi olmadan",
+                  "kalite kaybetmeden", "kaliteyi kaybetmeden", "kalitesini kaybetmeden", "kalite kaybi olmasin", "ham", "orijinal gibi", "original"}))
+        q.quality = 92;
+    else if (has(pic, {"high quality", "good quality", "great quality", "yuksek kalite*", "iyi kalite*", "kaliteli"}))
+        q.quality = 85;
+    else if (has(pic, {"low quality", "quality doesn't matter", "quality does not matter", "dusuk kalite*", "kalite onemli degil"}))
+        q.quality = 50;
+    const bool fast = has(t, {"fast", "faster", "fastest", "quick", "quickly", "asap", "hizli*", "cabuk*", "acele*"});
+    if (compress && fast) q.speedVsSize = 50;
+    else if (compress) q.speedVsSize = 85;
+    else if (fast) q.speedVsSize = 15;
+
+    // ---- HDR and hardware ----
+    if (has(t, {"hlg"})) q.hdr = "hlg";
+    else if (has(t, {"hdr*", "pq", "dolby vision"}) && !has(t, {"no hdr", "without hdr", "hdr yok", "hdrsiz"})) q.hdr = "pq";
+    if (has(t, {"cpu", "no gpu", "without gpu", "without a gpu", "without the gpu", "not the gpu", "don't use the gpu", "dont use the gpu",
+                "no graphics card", "without graphics card", "without a graphics card", "software encod*", "processor", "x264", "x265",
+                "ekran karti yok*", "ekran kartim yok*", "ekran karti olmadan", "ekran kartsiz", "islemci*", "gpu yok*", "gpu kullanma*", "gpusuz"}))
+        q.preferHardware = false;
+
+    AiReply r;
+    r.kind = AiReply::Apply;
+    r.settings = q;
+
+    // ---- name, description and explanation in plain words ----
+    QString trait;
+    if (q.platform != "audio-master") {
+        if (q.quality >= 90 && q.speedVsSize >= 80) trait = QCoreApplication::translate("AiSpec", "best quality, small file");
+        else if (q.quality >= 90) trait = QCoreApplication::translate("AiSpec", "best quality");
+        else if (q.speedVsSize >= 80) trait = QCoreApplication::translate("AiSpec", "small file");
+        else if (q.speedVsSize <= 20) trait = QCoreApplication::translate("AiSpec", "fast export");
+    }
+    const QString platformName = quickPlatformName(q.platform);
+    r.name = trait.isEmpty() ? platformName : QCoreApplication::translate("AiSpec", "%1 (%2)").arg(platformName, trait);
+    if (r.name.size() > 40) r.name = platformName.left(40);
+    r.description = QCoreApplication::translate("AiSpec", "Made by the scene assistant from: %1").arg(cleanText(allUserText, 120));
+
+    QStringList says;
+    if (q.platform == "youtube") says << QCoreApplication::translate("AiSpec", "This scene is made for YouTube uploads.");
+    else if (q.platform == "twitch-archive") says << QCoreApplication::translate("AiSpec", "This scene is made for saving streams.");
+    else if (q.platform == "discord") says << QCoreApplication::translate("AiSpec", "This scene keeps files small enough to share in chats like Discord.");
+    else if (q.platform == "vertical-shorts") says << QCoreApplication::translate("AiSpec", "This scene makes vertical videos for Shorts, TikTok and Reels.");
+    else if (q.platform == "gameplay-archive") says << QCoreApplication::translate("AiSpec", "This scene keeps a high-quality copy of your recordings.");
+    else if (q.platform == "master-intermediate") says << QCoreApplication::translate("AiSpec", "This scene makes a large, high-quality master file for further editing.");
+    else says << QCoreApplication::translate("AiSpec", "This scene saves only the sound, without any loss.");
+    if (q.platform != "audio-master") {
+        if (q.quality >= 90 && q.speedVsSize >= 80)
+            says << QCoreApplication::translate("AiSpec", "It keeps the picture looking like the original while making the file as small as it can, so exporting takes a bit longer.");
+        else if (q.quality >= 90) says << QCoreApplication::translate("AiSpec", "It keeps the picture looking like the original.");
+        else if (q.speedVsSize >= 80) says << QCoreApplication::translate("AiSpec", "It makes the file as small as it can, so exporting takes a bit longer.");
+        else if (q.speedVsSize <= 20) says << QCoreApplication::translate("AiSpec", "It favours a quick export over the smallest file.");
+        else says << QCoreApplication::translate("AiSpec", "It balances picture quality and file size.");
+        QString enc = QCoreApplication::translate("AiSpec", "It encodes with %1.").arg(encoderPhrase(q, fams));
+        if (q.hdr != "off") enc += ' ' + QCoreApplication::translate("AiSpec", "HDR is kept.");
+        says << enc;
+    }
+    if (q.platform != "audio-master" && q.platform != "master-intermediate") {
+        if (q.audio == "lossless") says << QCoreApplication::translate("AiSpec", "The sound is saved without loss, which makes the file bigger.");
+        else if (q.audio == "high") says << QCoreApplication::translate("AiSpec", "The sound uses high-quality AAC (320 kb/s).");
+    }
+    r.explanation = says.join(' ');
+    return r;
+}
+
+QStringList hardwareFamilies(const QSet<QString>& usable) {
+    QStringList out;
+    for (const char* fam : {"nvenc", "amf", "qsv"})
+        if (usable.contains(QString("hevc_") + fam) || usable.contains(QString("h264_") + fam)) out << fam;
+    return out;
+}
+
+QString describeHardware(const QVariantList& gpus, const QSet<QString>& usable) {
+    QStringList cards;
+    for (const auto& g : gpus) {
+        const QVariantMap m = g.toMap();
+        const QString name = cleanText(m["name"].toString(), 80), vendor = cleanText(m["vendor"].toString(), 20);
+        if (!name.isEmpty()) cards << (vendor.isEmpty() ? name : QString("%1 (%2)").arg(name, vendor));
+        if (cards.size() == 4) break;
+    }
+    QStringList encoders;
+    const QHash<QString, QString> vendorOf{{"nvenc", "NVIDIA NVENC"}, {"amf", "AMD AMF"}, {"qsv", "Intel Quick Sync"}};
+    for (const QString& fam : hardwareFamilies(usable)) {
+        QStringList codecs;
+        if (usable.contains("hevc_" + fam)) codecs << "HEVC";
+        if (usable.contains("h264_" + fam)) codecs << "H.264";
+        if (usable.contains("av1_" + fam)) codecs << "AV1";
+        encoders << QString("%1 (%2)").arg(vendorOf.value(fam), codecs.join(", "));
+    }
+    QString out = cards.isEmpty() ? QStringLiteral("Graphics: unknown.") : "Graphics: " + cards.join("; ") + ".";
+    out += encoders.isEmpty() ? QStringLiteral(" No graphics card video encoder works here, so the processor (CPU) will encode.")
+                              : " Hardware video encoders that work: " + encoders.join("; ") + ".";
+    return out;
+}
+
+QString buildSystemPrompt(const QString& hardwareText) {
+    // English instructions; the model answers in the user's language. Kept short: the whole
+    // request (with the conversation) has to stay well under 10k characters.
+    return QString::fromUtf8(
+R"P(You are the scene assistant inside Reflekt Studio, an app that exports videos from Adobe Premiere Pro with FFmpeg. The user describes in plain words what they want; you choose the export settings for them. Most users are not video experts: no jargon in questions or explanations without a short plain explanation.
+
+Reply with exactly ONE JSON object and nothing else (no markdown, no code fences). It is one of:
+{"action":"ask","question":"<one short plain-language question>","options":["<2-4 short answers>"]}
+{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless"},"name":"<short scene name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
+
+Settings:
+- platform, where the video goes:
+  youtube = YouTube uploads: HEVC video, high-quality AAC audio, MP4.
+  twitch-archive = saving streams and VODs: H.264 at a steady 6 Mb/s, MP4.
+  discord = small files to share in chats (Discord, WhatsApp, email): 720p H.264 at a low bitrate.
+  vertical-shorts = Shorts / TikTok / Reels: cropped to vertical 9:16, 1080x1920, H.264.
+  gameplay-archive = keeping a high-quality copy of gameplay or recordings: HEVC at extra quality, MKV.
+  master-intermediate = a master file for further editing or color grading: Apple ProRes with uncompressed audio, MOV, very large.
+  audio-master = sound only, lossless FLAC.
+- quality, picture quality: 90-100 = visually lossless (looks like the original), 70 = high, 40 = balanced, below 30 = low.
+- speedVsSize: 0 = fastest export, bigger file ... 100 = smallest file, slower export. 30 is a good default; 80-90 when the user wants the smallest file.
+- hdr: off unless the user mentions HDR; pq = HDR10, hlg = HLG.
+- preferHardware: true = use the graphics card's video encoder when there is one (much faster, recommended); false = processor only. The app picks the concrete encoder from the hardware below; never name encoders the hardware doesn't have.
+- audio: auto = the platform's usual audio (recommended); standard = AAC 160 kb/s; high = AAC 320 kb/s; lossless = ALAC/FLAC, much larger. master-intermediate and audio-master are always lossless.
+
+Hardware on this PC: )P") + hardwareText + QString::fromUtf8(R"P(
+
+Rules:
+- Apply directly whenever the description is clear enough, with sensible defaults for anything not mentioned.
+- Ask only when the answer really changes the result (for example where the video will be published when that isn't stated, or the audio quality when it matters and is unclear). At most 2 questions in the whole conversation, one per reply, each with 2-4 short options.
+- "As good as the original/raw", "lossless" or "no quality loss" for the picture means quality 90-95, not a lossless codec. "Smallest file" means speedVsSize 80-90.
+- The explanation says in plain words what was chosen and why, and names the encoder in plain words, e.g. "your NVIDIA graphics card (HEVC)" or "your processor (H.264)".
+- Never show the setting names or their numbers (quality, speedVsSize, preferHardware, 93, 85...) in the name, description or explanation; describe them in words such as "very high quality" or "the smallest file".
+- Write question, options, name, description and explanation in the language the user writes in.)P");
+}
+
+QVariantMap replyToMap(const AiReply& r) {
+    const QuickSettings& s = r.settings;
+    return {{"settings", QVariantMap{{"platform", s.platform}, {"quality", s.quality}, {"speedVsSize", s.speedVsSize}, {"hdr", s.hdr},
+                                     {"preferHardware", s.preferHardware}, {"audio", s.audio}}},
+            {"name", r.name}, {"description", r.description}, {"explanation", r.explanation}};
+}
+
+}  // namespace studio

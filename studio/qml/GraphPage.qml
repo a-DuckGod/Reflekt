@@ -212,6 +212,7 @@ Item {
             delegate: NodeItem {
                 required property var modelData
                 node: modelData
+                zoom: page.zoom
                 x: page.posOf(modelData).x
                 y: page.posOf(modelData).y
                 selected: page.selected === modelData.id

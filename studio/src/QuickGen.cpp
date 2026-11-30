@@ -15,12 +15,19 @@ QuickSettings QuickSettings::fromJson(const QJsonObject& q) {
     s.speedVsSize = q.value("speedVsSize").toInt(s.speedVsSize);
     s.hdr = q.value("hdr").toString(s.hdr);
     s.preferHardware = q.value("preferHardware").toBool(s.preferHardware);
+    s.audio = q.value("audio").toString(s.audio);
+    // Values can come from the scene assistant or a hand-edited file: keep them in range.
+    if (s.audio != "standard" && s.audio != "high" && s.audio != "lossless") s.audio = "auto";
+    if (!quickPlatforms().contains(s.platform)) s.platform = "youtube";
+    if (s.hdr != "pq" && s.hdr != "hlg") s.hdr = "off";
+    s.quality = std::clamp(s.quality, 0, 100);
+    s.speedVsSize = std::clamp(s.speedVsSize, 0, 100);
     return s;
 }
 
 QJsonObject QuickSettings::toJson(bool detached) const {
     return {{"platform", platform}, {"quality", quality}, {"speedVsSize", speedVsSize}, {"hdr", hdr},
-            {"preferHardware", preferHardware}, {"targetSizeMB", QJsonValue::Null}, {"detached", detached}};
+            {"preferHardware", preferHardware}, {"audio", audio}, {"targetSizeMB", QJsonValue::Null}, {"detached", detached}};
 }
 
 QStringList quickPlatforms() {
@@ -51,6 +58,23 @@ QJsonObject link(const QString& a, const QString& b, const QString& pin) {
 int cqFor(int quality) { return int(std::lround(32.0 - quality * 0.16)); }
 // 0 fastest .. 100 smallest -> NVENC p1..p7.
 QString nvPreset(int speed) { return "p" + QString::number(1 + int(std::lround(speed * 0.06))); }
+// 0 fastest .. 100 smallest -> AMF quality preset (it has only three).
+QString amfQuality(int speed) { return speed < 34 ? "speed" : speed < 67 ? "balanced" : "quality"; }
+// 0 fastest .. 100 smallest -> QSV preset names (veryfast .. veryslow).
+QString qsvPreset(int speed) {
+    static const char* names[] = {"veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"};
+    return names[std::clamp(int(std::lround(speed * 0.06)), 0, 6)];
+}
+QString qp(int v) { return QString::number(std::clamp(v, 0, 51)); }
+
+// "Using your NVIDIA graphics card (NVENC HEVC)." for a hardware encoder name.
+QString hardwareNote(const QString& enc) {
+    const QString codec = enc.startsWith("hevc") ? "HEVC" : "H.264";
+    if (enc.endsWith("_nvenc")) return QCoreApplication::translate("Quick", "Using your NVIDIA graphics card (NVENC %1).").arg(codec);
+    if (enc.endsWith("_amf")) return QCoreApplication::translate("Quick", "Using your AMD graphics card (AMF %1).").arg(codec);
+    return QCoreApplication::translate("Quick", "Using your Intel graphics (Quick Sync %1).").arg(codec);
+}
+
 // 0 fastest .. 100 smallest -> x264/x265 preset names.
 QString swPreset(int speed) {
     static const char* names[] = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"};
@@ -65,7 +89,6 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
     const bool hdr = s.hdr == "pq" || s.hdr == "hlg";
     const bool audioOnly = s.platform == "audio-master";
     const bool hw = s.preferHardware;
-    auto tr = [](const char* t) { return QCoreApplication::translate("Quick", t); };
 
     // ---- choose the video codec family ----
     enum class Fam { HEVC, H264, ProRes } fam = Fam::HEVC;
@@ -73,7 +96,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
     if (s.platform == "master-intermediate") fam = Fam::ProRes;
     if (hdr && fam == Fam::H264) {
         fam = Fam::HEVC;
-        r.notes << tr("HDR needs 10-bit HEVC, so HEVC is used instead of H.264.");
+        r.notes << QCoreApplication::translate("Quick", "HDR needs 10-bit HEVC, so HEVC is used instead of H.264.");
     }
 
     QJsonObject venc;
@@ -87,20 +110,28 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                     {"options", QJsonObject{{"profile", QString::number(profile)}, {"vendor", "apl0"}}}};
         } else {
             const bool hevc = fam == Fam::HEVC;
-            QString hwName = hevc ? "hevc_nvenc" : "h264_nvenc";
-            QString swName = hevc ? "libx265" : "libx264";
-            if (hw && have.contains(hwName)) vencName = hwName;
-            else if (have.contains(swName)) {
+            // GPU encoders in order of preference; each only when it actually runs here.
+            const QStringList hwNames = hevc ? QStringList{"hevc_nvenc", "hevc_amf", "hevc_qsv"} : QStringList{"h264_nvenc", "h264_amf", "h264_qsv"};
+            QString hwName;
+            for (const QString& n : hwNames)
+                if (have.contains(n)) { hwName = n; break; }
+            const QString swName = hevc ? "libx265" : "libx264";
+            if (hw && !hwName.isEmpty()) {
+                vencName = hwName;
+                r.notes << hardwareNote(hwName);
+            } else if (have.contains(swName)) {
                 vencName = swName;
-                if (hw) r.notes << tr("No usable NVIDIA encoder found; using the CPU encoder %1.").arg(swName);
-            } else if (have.contains(hwName)) vencName = hwName;
-            else {
+                if (hw) r.notes << QCoreApplication::translate("Quick", "No usable graphics card encoder found; using the processor (%1).").arg(swName);
+            } else if (!hwName.isEmpty()) {
+                vencName = hwName;  // no CPU encoder in this FFmpeg: the GPU even when not preferred
+                r.notes << hardwareNote(hwName);
+            } else {
                 vencName = hevc ? "libsvtav1" : "libopenh264";
-                r.notes << tr("Neither %1 nor %2 is available; using %3.").arg(hwName, swName, vencName);
+                r.notes << QCoreApplication::translate("Quick", "Neither a graphics card encoder nor %1 is available; using %2.").arg(swName, vencName);
             }
             QJsonObject g{{"g", s.platform == "twitch-archive" ? 120 : 120}, {"bf", 3}};
             QJsonObject o;
-            const bool nv = vencName.endsWith("_nvenc");
+            const bool nv = vencName.endsWith("_nvenc"), amf = vencName.endsWith("_amf"), qsv = vencName.endsWith("_qsv");
             if (nv) {
                 o["preset"] = nvPreset(s.speedVsSize);
                 if (s.platform == "twitch-archive") {
@@ -113,6 +144,26 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                     o["temporal-aq"] = "1";
                 }
                 if (hevc) o["profile"] = "main10"; else o["profile"] = "high";
+            } else if (amf) {
+                // Constant QP rather than QVBR: its scale is the same as NVENC's CQ (lower = better),
+                // so the quality slider means the same thing on every vendor.
+                o["usage"] = "transcoding";
+                o["quality"] = amfQuality(s.speedVsSize);
+                if (s.platform == "twitch-archive") {
+                    o["rc"] = "cbr";
+                    g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M";
+                } else {
+                    o["rc"] = "cqp";
+                    o["qp_i"] = qp(cq - 1);
+                    o["qp_p"] = qp(cq + 1);
+                    if (!hevc) o["qp_b"] = qp(cq + 3);  // hevc_amf has no B-frame QP
+                }
+                o["profile"] = hevc ? "main10" : "high";
+            } else if (qsv) {
+                o["preset"] = qsvPreset(s.speedVsSize);
+                if (s.platform == "twitch-archive") { g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M"; }
+                else o["global_quality"] = qp(cq);  // ICQ: constant quality, same scale as CQ
+                o["profile"] = hevc ? "main10" : "high";
             } else if (vencName == "libx264" || vencName == "libx265") {
                 o["preset"] = swPreset(s.speedVsSize);
                 if (s.platform == "twitch-archive") { g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M"; }
@@ -121,16 +172,21 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                 o["preset"] = QString::number(std::clamp(12 - int(std::lround(s.speedVsSize * 0.08)), 2, 12));
                 o["crf"] = QString::number(cq + 10);
             }
-            if (s.platform == "youtube") { g["maxrate"] = "60M"; g["bufsize"] = "120M"; }
+            // QSV leaves ICQ for a bitrate mode as soon as a maxrate is set: no cap there.
+            if (s.platform == "youtube" && !qsv) { g["maxrate"] = "60M"; g["bufsize"] = "120M"; }
             if (s.platform == "discord") {
                 int kbps = 600 + s.quality * 14;  // 0.6 .. 2 Mb/s
-                o.remove("cq"); o.remove("crf");
+                o.remove("cq"); o.remove("crf"); o.remove("global_quality");
+                o.remove("qp_i"); o.remove("qp_p"); o.remove("qp_b");
+                if (amf) o["rc"] = "vbr_peak";
                 g["bitrate"] = QString::number(kbps) + "k";
                 g["maxrate"] = QString::number(int(kbps * 1.1)) + "k";
                 g["bufsize"] = QString::number(kbps * 2) + "k";
             }
             const bool tenBit = hevc && vencName != "libopenh264";
-            venc = {{"encoder", vencName}, {"media", "video"}, {"pixelFormat", tenBit ? (nv ? "p010le" : "yuv420p10le") : "yuv420p"},
+            // The GPU encoders take 10-bit as P010; QSV takes no planar YUV at all.
+            const bool gpu = nv || amf || qsv;
+            venc = {{"encoder", vencName}, {"media", "video"}, {"pixelFormat", tenBit ? (gpu ? "p010le" : "yuv420p10le") : (qsv ? "nv12" : "yuv420p")},
                     {"global", g}, {"options", o}};
             if (s.hdr == "pq")
                 venc["sideData"] = QJsonObject{
@@ -147,7 +203,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
         if (s.hdr == "pq") { vin["colorSpace"] = "bt2020nc"; vin["colorPrimaries"] = "bt2020"; vin["colorTransfer"] = "smpte2084"; }
         else if (s.hdr == "hlg") { vin["colorSpace"] = "bt2020nc"; vin["colorPrimaries"] = "bt2020"; vin["colorTransfer"] = "arib-std-b67"; }
         else { vin["colorSpace"] = "bt709"; vin["colorPrimaries"] = "bt709"; vin["colorTransfer"] = "bt709"; }
-        nodes.append(node("vin", "input.video", tr("Video"), 0, 0, vin));
+        nodes.append(node("vin", "input.video", QCoreApplication::translate("Quick", "Video"), 0, 0, vin));
         QString prev = "vin";
         x = 240;
         auto addFilter = [&](const QString& id, const QJsonObject& data) {
@@ -175,11 +231,21 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
         aenc = {{"encoder", "flac"}, {"media", "audio"}, {"sampleRate", 48000}, {"sampleFormat", "s32"}};
         container = "flac";
     } else {
-        QString br = s.platform == "discord" ? "96k" : s.platform == "twitch-archive" ? "160k" : s.platform == "vertical-shorts" ? "256k" : "320k";
-        aenc = {{"encoder", "aac"}, {"media", "audio"}, {"sampleRate", 48000}, {"channelLayout", "stereo"}, {"global", QJsonObject{{"bitrate", br}}}};
         container = s.platform == "gameplay-archive" ? "matroska" : "mp4";
+        if (s.audio == "lossless") {
+            // MP4 holds ALAC (what Apple devices and editors read); MKV holds FLAC. Both 24-bit.
+            if (container == "matroska")
+                aenc = {{"encoder", "flac"}, {"media", "audio"}, {"sampleRate", 48000}, {"channelLayout", "stereo"}, {"sampleFormat", "s32"}};
+            else
+                aenc = {{"encoder", "alac"}, {"media", "audio"}, {"sampleRate", 48000}, {"channelLayout", "stereo"}, {"sampleFormat", "s32p"}};
+            if (s.platform == "discord") r.notes << QCoreApplication::translate("Quick", "Lossless audio makes this file much larger.");
+        } else {
+            QString br = s.audio == "standard" ? "160k" : s.audio == "high" ? "320k"
+                       : s.platform == "discord" ? "96k" : s.platform == "twitch-archive" ? "160k" : s.platform == "vertical-shorts" ? "256k" : "320k";
+            aenc = {{"encoder", "aac"}, {"media", "audio"}, {"sampleRate", 48000}, {"channelLayout", "stereo"}, {"global", QJsonObject{{"bitrate", br}}}};
+        }
     }
-    nodes.append(node("ain", "input.audio", tr("Audio"), 0, 180, QJsonObject{{"tracks", "mix"}}));
+    nodes.append(node("ain", "input.audio", QCoreApplication::translate("Quick", "Audio"), 0, 180, QJsonObject{{"tracks", "mix"}}));
     nodes.append(node("aenc", "encoder", aenc["encoder"].toString(), 240, 180, aenc));
     links.append(link("ain", "aenc", "in"));
 
@@ -187,7 +253,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
     if (container == "mp4") mux["options"] = QJsonObject{{"movflags", "+faststart"}};
     const double mx = std::max(x, 240.0) + 260;
     nodes.append(node("mux", "muxer", container, mx, 90, mux));
-    nodes.append(node("out", "output.file", tr("File"), mx + 240, 90, QJsonObject{{"filename", "{host_path}"}}));
+    nodes.append(node("out", "output.file", QCoreApplication::translate("Quick", "File"), mx + 240, 90, QJsonObject{{"filename", "{host_path}"}}));
     int pin = 0;
     if (!audioOnly) links.append(link("venc", "mux", "in" + QString::number(pin++)));
     links.append(link("aenc", "mux", "in" + QString::number(pin++)));

@@ -84,6 +84,7 @@
         "speedVsSize": { "type": "integer", "minimum": 0, "maximum": 100, "description": "0 = fastest encode, 100 = smallest file." },
         "hdr": { "enum": ["off", "pq", "hlg"] },
         "preferHardware": { "type": "boolean", "default": true },
+        "audio": { "enum": ["auto", "standard", "high", "lossless"], "default": "auto", "description": "auto = the platform's usual audio; standard = AAC 160k; high = AAC 320k; lossless = ALAC in MP4 / FLAC in MKV. Ignored by master-intermediate and audio-master (always lossless)." },
         "targetSizeMB": { "type": ["number", "null"], "minimum": 1 },
         "detached": { "type": "boolean", "description": "true once the graph was edited in Advanced mode in a way Quick mode cannot express." }
       },

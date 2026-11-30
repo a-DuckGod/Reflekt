@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import QtCore
 import Reflekt.Ui
 
 // Left column: scene list (open / rename / duplicate / export / delete) and tools.
@@ -13,16 +14,25 @@ GlassPanel {
     property string renaming: ""
     property bool collapsed: false
     signal openPalette()
+    signal askAssistant()
     clip: true
+    // Scene Test and Compare: under "More tools" (open by default with advanced details).
+    property bool moreTools: studio.advancedUi
+    Settings { category: "sidebar"; property alias moreTools: side.moreTools }
 
     function importScene() { importDialog.open() }
 
     Menu {
         id: newMenu
-        MenuItem { text: qsTr("Quick (plain-language settings)"); onTriggered: studio.newScene("quick") }
-        MenuItem { text: qsTr("Simple: one video + one audio path"); onTriggered: studio.newScene("simple") }
-        MenuItem { text: qsTr("With filters"); onTriggered: studio.newScene("filters") }
-        MenuItem { text: qsTr("Blank"); onTriggered: studio.newScene("blank") }
+        MenuItem { text: qsTr("Describe it to the assistant…"); onTriggered: side.askAssistant() }
+        MenuItem { text: qsTr("Guided (recommended)"); onTriggered: studio.newScene("quick") }
+        MenuItem { text: qsTr("From a preset…"); onTriggered: studio.page = "library" }
+        Menu {
+            title: qsTr("Advanced templates")
+            MenuItem { text: qsTr("One video + one audio path"); onTriggered: studio.newScene("simple") }
+            MenuItem { text: qsTr("With filters"); onTriggered: studio.newScene("filters") }
+            MenuItem { text: qsTr("Blank"); onTriggered: studio.newScene("blank") }
+        }
         MenuSeparator { }
         MenuItem { text: qsTr("Import from file…"); onTriggered: importDialog.open() }
     }
@@ -72,6 +82,8 @@ GlassPanel {
             ToolTip.text: text
         }
 
+        RailItem { rail: side.collapsed; glyph: "home"; label: qsTr("Home"); active: studio.page === "home"; onActivated: studio.page = "home" }
+
         Field {
             visible: !side.collapsed
             Layout.fillWidth: true
@@ -83,7 +95,23 @@ GlassPanel {
         // Rail: the scene list does not fit, so its entry opens the palette's scene search.
         RailItem { rail: true; visible: side.collapsed; glyph: "search"; label: qsTr("Search scenes and commands (Ctrl+K)"); onActivated: side.openPalette() }
 
-        SectionHeader { visible: !side.collapsed; text: qsTr("Scenes") + "  " + studio.scenes.length }
+        RowLayout {
+            visible: !side.collapsed
+            Layout.fillWidth: true
+            Layout.topMargin: Theme.s1
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            spacing: Theme.s2
+            SectionHeader { text: qsTr("Scenes"); first: true }
+            Item { Layout.fillWidth: true }
+            Rectangle {
+                implicitWidth: countText.implicitWidth + 12
+                implicitHeight: 18
+                radius: 9
+                color: Theme.hover
+                Text { id: countText; anchors.centerIn: parent; text: studio.scenes.length; color: Theme.text2; font.pixelSize: Theme.caption }
+            }
+        }
 
         ListView {
             id: list
@@ -99,6 +127,10 @@ GlassPanel {
                 required property var modelData
                 width: ListView.view.width
                 height: Math.max(34, implicitHeight)  // the rename field is taller than a plain row
+                leftPadding: 10
+                rightPadding: 10
+                topPadding: 0
+                bottomPadding: 0
                 readonly property bool isOpen: !!studio.current && studio.current.sceneId === modelData.id
                 background: Rectangle {
                     radius: Theme.radiusControl
@@ -106,7 +138,8 @@ GlassPanel {
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
                 contentItem: RowLayout {
-                    spacing: Theme.s2
+                    spacing: 10
+                    Icon { name: "scene"; size: 14; Layout.preferredWidth: 18; color: row.isOpen ? Theme.accentText : Theme.text3 }
                     Text {
                         visible: side.renaming !== row.modelData.id
                         Layout.fillWidth: true
@@ -133,7 +166,8 @@ GlassPanel {
                         }
                         Keys.onEscapePressed: side.renaming = ""
                     }
-                    Text { text: "r" + row.modelData.revision; color: row.isOpen ? Theme.text2 : Theme.text3; font.pixelSize: 11 }
+                    // how many times it was saved: for experts
+                    Text { visible: studio.advancedUi; text: "r" + row.modelData.revision; color: row.isOpen ? Theme.text2 : Theme.text3; font.pixelSize: Theme.caption }
                 }
                 onClicked: { forceActiveFocus(); studio.openScene(modelData.id) }  // focus first: an open rename field finishes
                 onDoubleClicked: side.renaming = modelData.id
@@ -160,23 +194,19 @@ GlassPanel {
 
         Item { visible: side.collapsed; Layout.fillHeight: true }  // rail: tools sit at the bottom
 
-        SectionHeader { visible: !side.collapsed; text: qsTr("Tools") }
-        Repeater {
-            model: [
-                { page: "library", glyph: "library", label: qsTr("Preset library") },
-                { page: "test", glyph: "play", label: qsTr("Scene Test") },
-                { page: "diff", glyph: "compare", label: qsTr("Compare scenes") },
-                { page: "settings", glyph: "settings", label: qsTr("Settings") }
-            ]
-            delegate: RailItem {
-                required property var modelData
-                rail: side.collapsed
-                glyph: modelData.glyph
-                label: modelData.label
-                active: studio.page === modelData.page
-                onActivated: studio.page = modelData.page
-            }
+        SectionHeader { visible: !side.collapsed; text: qsTr("Tools"); Layout.leftMargin: 10 }
+        RailItem { rail: side.collapsed; glyph: "library"; label: qsTr("Preset library"); active: studio.page === "library"; onActivated: studio.page = "library" }
+        RailItem { rail: side.collapsed; glyph: "settings"; label: qsTr("Settings"); active: studio.page === "settings"; onActivated: studio.page = "settings" }
+        // Testing and comparing: one click away, folded so the list stays short.
+        RailItem {
+            visible: !side.collapsed
+            glyph: side.moreTools ? "chevronDown" : "chevronRight"
+            label: qsTr("More tools")
+            muted: true
+            onActivated: side.moreTools = !side.moreTools
         }
+        RailItem { visible: side.collapsed || side.moreTools; rail: side.collapsed; indent: !side.collapsed; glyph: "play"; label: qsTr("Scene Test"); active: studio.page === "test"; onActivated: studio.page = "test" }
+        RailItem { visible: side.collapsed || side.moreTools; rail: side.collapsed; indent: !side.collapsed; glyph: "compare"; label: qsTr("Compare scenes"); active: studio.page === "diff"; onActivated: studio.page = "diff" }
     }
 
     // A tool row: icon and label, or the icon alone (with a tooltip) on the rail.
@@ -186,10 +216,12 @@ GlassPanel {
         property string label
         property bool active: false
         property bool rail: false
+        property bool muted: false   // a group toggle rather than a destination
+        property bool indent: false  // inside a group
         signal activated()
         Layout.fillWidth: true
         implicitHeight: item.rail ? 40 : 34
-        leftPadding: item.rail ? 0 : 10
+        leftPadding: item.rail ? 0 : item.indent ? 22 : 10
         rightPadding: item.rail ? 0 : 10
         onClicked: activated()
         Accessible.name: label
@@ -216,7 +248,7 @@ GlassPanel {
                 anchors { left: ic.right; leftMargin: 10; right: parent.right; verticalCenter: parent.verticalCenter }
                 text: item.label
                 elide: Text.ElideRight
-                color: item.active ? Theme.accentText : Theme.text
+                color: item.active ? Theme.accentText : item.muted ? Theme.text2 : Theme.text
                 font.weight: item.active ? Font.DemiBold : Font.Normal
             }
         }

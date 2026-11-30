@@ -23,6 +23,11 @@ ApplicationWindow {
     readonly property bool narrow: width < 1280
 
     property bool sidebarCollapsed: false
+    // The right-hand details panel on the Quick page (always there in Advanced mode).
+    property bool detailsOpen: false
+    readonly property bool inspectorShown: docPage && !!doc && (studio.page === "graph" || studio.advancedUi || detailsOpen)
+    // Which AssistantBox follows the shared assistant (null: any of them).
+    property Item assistantOwner: null
 
     onDocChanged: selectedNode = ""
 
@@ -33,12 +38,35 @@ ApplicationWindow {
 
     function openPalette(text) { palette_.openWith(text) }
     function closePalette() { palette_.close() }
+    function openWelcome(step) { welcome.openAt(step) }
+    function closeWelcome() { welcome.close() }
+    // Home, with the assistant's box focused (and the text sent, when there is some).
+    function askAssistant(text) {
+        studio.page = "home"
+        Qt.callLater(() => {
+            homePage.assistantBox.focusInput()
+            if (text) homePage.assistantBox.submit(text)
+        })
+    }
+    // Screenshots: the assistant in a canned state, on Home or the Quick page.
+    function assistantDemo(kind) { assistantOwner = null; assistant.showDemo(kind) }
 
     CommandPalette {
         id: palette_
         doc: win.doc
         onToggleSidebar: win.sidebarCollapsed = !win.sidebarCollapsed
         onImportScene: sidebar.importScene()
+        onAskAssistant: text => win.askAssistant(text)
+        onShowWelcome: welcome.openAt(0)
+    }
+
+    WelcomeOverlay {
+        id: welcome
+        onFinished: choice => {
+            if (choice === "describe") win.askAssistant("")
+            else if (choice === "quick") studio.newScene("quick")
+            else if (choice === "presets") studio.page = "library"
+        }
     }
 
     Component.onCompleted: {
@@ -46,6 +74,8 @@ ApplicationWindow {
         Theme.dark = Qt.binding(function() {
             return studio.theme === "dark" || (studio.theme === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         })
+        // First run: a short, skippable introduction (never during the screenshot run).
+        if (!studio.welcomeSeen && !studio.selfTest) Qt.callLater(() => welcome.openAt(0))
     }
 
     palette {
@@ -78,6 +108,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+2"; onActivated: studio.page = "graph" }
     Shortcut { sequences: ["Ctrl+K", "Ctrl+P"]; onActivated: palette_.visible ? palette_.close() : win.openPalette("") }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarCollapsed = !win.sidebarCollapsed }
+    Shortcut { sequence: "Ctrl+I"; enabled: studio.page === "quick" && !studio.advancedUi; onActivated: win.detailsOpen = !win.detailsOpen }
     Shortcut { sequence: "F5"; enabled: !!win.doc; onActivated: { studio.page = "test"; studio.sceneTest.run(win.doc.document) } }
 
     background: Backdrop { visible: !studio.micaActive }  // our own backdrop where Windows has none to give
@@ -129,6 +160,7 @@ ApplicationWindow {
             Layout.preferredWidth: collapsed ? 56 : 248
             Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.medium; easing.type: Theme.ease } }
             onOpenPalette: win.openPalette("")
+            onAskAssistant: win.askAssistant("")
         }
 
         ColumnLayout {
@@ -153,9 +185,13 @@ ApplicationWindow {
                     spacing: 0
 
                     // ---- banners ----
-                    UpdateBanner { Layout.fillWidth: true; u: updater; onOpenSettings: studio.page = "settings" }
+                    // Inset rounded cards, not full-width strips: a square strip's corners
+                    // poked out past the sheet's rounded corners (clip is rectangular).
+                    UpdateBanner { Layout.fillWidth: true; Layout.margins: Theme.s2; Layout.bottomMargin: 0; radius: Theme.radiusCard; u: updater; onOpenSettings: studio.page = "settings" }
                     Rectangle {
                         Layout.fillWidth: true
+                        Layout.margins: Theme.s2; Layout.bottomMargin: 0
+                        radius: Theme.radiusCard
                         visible: !studio.coreOk
                         color: Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.12)
                         implicitHeight: coreErr.implicitHeight + 16
@@ -169,6 +205,8 @@ ApplicationWindow {
                     }
                     Rectangle {
                         Layout.fillWidth: true
+                        Layout.margins: Theme.s2; Layout.bottomMargin: 0
+                        radius: Theme.radiusCard
                         visible: !!win.doc && (win.doc.changedOnDisk || win.doc.saveError !== "")
                         color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
                         implicitHeight: 44
@@ -198,7 +236,7 @@ ApplicationWindow {
                         onCurrentIndexChanged: pageIn.restart()
                         NumberAnimation { id: pageIn; target: pages; property: "opacity"; from: 0.0; to: 1.0; duration: Theme.medium; easing.type: Theme.ease }
                         currentIndex: {
-                            if (win.docPage && !win.doc) return 0
+                            if (studio.page === "home" || (win.docPage && !win.doc)) return 0
                             switch (studio.page) {
                             case "quick": return 1
                             case "graph": return 2
@@ -210,28 +248,8 @@ ApplicationWindow {
                             return 0
                         }
 
-                        // 0: nothing open
-                        Item {
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: Theme.s4
-                                width: 440
-                                Text { text: qsTr("No scene open"); color: Theme.text; font.pixelSize: Theme.display; font.family: Theme.fontDisplay; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.Wrap
-                                    color: Theme.text2
-                                    text: qsTr("A scene describes how Reflekt encodes: inputs, filters, encoders, container and outputs. Start from a ready-made preset or let Quick mode build one.")
-                                }
-                                RowLayout {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    spacing: Theme.s2
-                                    PillButton { kind: "primary"; text: qsTr("New Quick scene"); onClicked: studio.newScene("quick") }
-                                    PillButton { text: qsTr("Browse presets"); onClicked: studio.page = "library" }
-                                }
-                            }
-                        }
+                        // 0: Home (also what shows with no scene open)
+                        HomePage { id: homePage }
                         // Lazy pages: only instantiate each tab when first opened, keeping startup light and
                         // avoiding resize relayout of unvisited screens.
                         component LazyPage: Loader {
@@ -269,7 +287,7 @@ ApplicationWindow {
             objectName: "inspector"
             Layout.fillHeight: true
             Layout.preferredWidth: win.narrow ? 320 : 360
-            visible: win.docPage && !!win.doc
+            visible: win.inspectorShown
             doc: win.doc
             nodeId: studio.page === "graph" ? win.selectedNode : ""
             onClearSelection: win.selectedNode = ""

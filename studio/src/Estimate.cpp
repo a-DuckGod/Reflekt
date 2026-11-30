@@ -69,7 +69,8 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
             int ch = d["channelLayout"].toString() == "5.1" ? 6 : d["channelLayout"].toString() == "mono" ? 1 : 2;
             int rate = d["sampleRate"].toInt(48000);
             if (enc.startsWith("pcm_")) br = rate * ch * (enc.contains("24") ? 24 : enc.contains("32") ? 32 : 16);
-            else if (enc == "flac" || enc == "alac") br = rate * ch * 24 * 0.6;
+            // Lossless packs real-world 24-bit audio to about half: ~1.1 Mb/s for 48 kHz stereo.
+            else if (enc == "flac" || enc == "alac") br = rate * ch * (d["sampleFormat"].toString().contains("16") ? 16 : 24) * 0.5;
             else if (br <= 0) br = enc == "aac" ? 128000.0 * ch / 2 : 160000;
             audioBps += br;
             continue;
@@ -94,13 +95,16 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
             lo = best * 0.6;
             hi = best * 1.5;
             basis = "lossless";
-        } else if (bitrate > 0 && !o.contains("cq") && !o.contains("crf")) {
+        } else if (bitrate > 0 && !o.contains("cq") && !o.contains("crf") && !o.contains("global_quality") && !o.contains("qp_p")) {
             best = lo = hi = bitrate;
             basis = QString("%1 Mb/s").arg(bitrate / 1e6, 0, 'f', 1);
         } else {
             // Constant quality: ~0.10 bits/pixel at CQ/CRF 19 for HEVC-class codecs,
             // doubling every 6 steps; H.264 needs ~1.4x. Real content varies 3x either way.
-            double q = o["cq"].toString(o["crf"].toString("23")).toDouble();
+            // The quality value by encoder family: NVENC cq, x264/x265 crf, QSV global_quality
+            // (ICQ) and AMF qp_p (constant QP) share roughly one scale.
+            const char* qKey = o.contains("cq") ? "cq" : o.contains("crf") ? "crf" : o.contains("global_quality") ? "global_quality" : o.contains("qp_p") ? "qp_p" : "crf";
+            double q = o[qKey].toString("23").toDouble();
             double bpp = 0.10 * std::pow(2.0, (19.0 - q) / 6.0);
             if (enc.startsWith("h264") || enc == "libx264") bpp *= 1.4;
             if (enc.contains("av1")) bpp *= 0.75;
@@ -108,7 +112,7 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
             lo = best / 2.5;
             hi = best * 2.5;
             if (maxrate > 0) { best = std::min(best, maxrate); hi = std::min(hi, maxrate); lo = std::min(lo, maxrate); }
-            basis = QString("%1 %2").arg(o.contains("cq") ? "CQ" : "CRF").arg(q);
+            basis = QString("%1 %2").arg(o.contains("cq") ? "CQ" : o.contains("global_quality") ? "ICQ" : o.contains("qp_p") ? "QP" : "CRF").arg(q);
         }
         bestV += best;
         lowV += lo;

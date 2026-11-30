@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 // "Updates" block for the Settings pages of Studio and Transcode.
@@ -16,7 +15,7 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         color: Theme.text3
-        font.pixelSize: 11
+        font.pixelSize: Theme.caption
         text: qsTr("Version %1. This build has no update address, so it doesn't check for updates.").arg(sec.u.currentVersion)
     }
     ColumnLayout {
@@ -26,7 +25,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             Text { text: qsTr("Check for updates automatically"); color: Theme.text; Layout.fillWidth: true }
-            Switch { checked: sec.u.autoCheck; onToggled: sec.u.autoCheck = checked; Accessible.name: qsTr("Check for updates automatically") }
+            ToggleSwitch { checked: sec.u.autoCheck; onToggled: sec.u.autoCheck = checked; Accessible.name: qsTr("Check for updates automatically") }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -61,7 +60,7 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.text3
-            font.pixelSize: 11
+            font.pixelSize: Theme.caption
             text: qsTr("Updates are signed; Reflekt installs only what its own key signed. Installing asks for administrator rights once and closes Studio and Transcode; your scenes and settings stay.")
         }
     }

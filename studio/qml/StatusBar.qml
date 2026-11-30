@@ -3,11 +3,13 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Reflekt.Ui
 
+// The essentials (problems, size, unsaved) for everyone; FFmpeg build, encoders, revision and
+// the library folder only with "Show advanced details".
 GlassPanel {
     id: bar
     property var doc
+    readonly property bool expert: studio.advancedUi
     implicitHeight: 28
-    radius: Theme.translucent ? 10 : 0
     Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.border; visible: !Theme.translucent }
 
     component Cell: Text {
@@ -24,10 +26,10 @@ GlassPanel {
         anchors.leftMargin: Theme.s3
         anchors.rightMargin: Theme.s3
         spacing: Theme.s3
-        Cell { text: "FFmpeg " + (studio.ffmpeg.version || "–") + " · " + (studio.ffmpeg.license || "") }
-        Sep { }
-        Cell { text: studio.hardwareSummary.join("  ") }
-        Sep { visible: !!bar.doc }
+        Cell { visible: bar.expert; text: "FFmpeg " + (studio.ffmpeg.version || "–") + " · " + (studio.ffmpeg.license || "") }
+        Sep { visible: bar.expert }
+        Cell { visible: bar.expert; text: studio.hardwareSummary.join("  ") }
+        Sep { visible: bar.expert && !!bar.doc }
         Cell {
             visible: !!bar.doc
             text: bar.doc ? (bar.doc.errorCount ? qsTr("✖ %n error(s)", "", bar.doc.errorCount) + "  " : "")
@@ -36,9 +38,12 @@ GlassPanel {
         }
         Sep { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute }
         Cell { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute; text: bar.doc && bar.doc.estimate.mbPerMinute ? qsTr("≈ %1 MB/min").arg(bar.doc.estimate.mbPerMinute.toFixed(0)) : "" }
-        Sep { visible: !!bar.doc }
-        Cell { visible: !!bar.doc; text: bar.doc ? qsTr("rev %1").arg(bar.doc.revision) + (bar.doc.dirty ? " · " + qsTr("unsaved") : "") : "" }
+        Sep { visible: !!bar.doc && (bar.expert || bar.doc.dirty) }
+        Cell {
+            visible: !!bar.doc && (bar.expert || bar.doc.dirty)
+            text: !bar.doc ? "" : bar.expert ? qsTr("rev %1").arg(bar.doc.revision) + (bar.doc.dirty ? " · " + qsTr("unsaved") : "") : qsTr("Unsaved changes")
+        }
         Item { Layout.fillWidth: true }
-        Cell { text: studio.storeDir; Layout.maximumWidth: 380; elide: Text.ElideMiddle }
+        Cell { visible: bar.expert; text: studio.storeDir; Layout.maximumWidth: 380; elide: Text.ElideMiddle }
     }
 }

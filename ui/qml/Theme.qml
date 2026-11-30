@@ -46,6 +46,7 @@ QtObject {
     readonly property color shadow: dark ? Qt.rgba(0, 0, 0, 0.30) : Qt.rgba(30/255, 40/255, 80/255, 0.10)
 
     function mediaColor(m) { return m === "video" ? video : m === "audio" ? audio : data }
+    function severityLabel(s) { return s === "error" ? qsTr("Error") : s === "warning" ? qsTr("Warning") : qsTr("Note") }
     function severityColor(s) { return s === "error" ? err : s === "warning" ? warn : s === "info" ? text2 : ok }
 
     // spacing (8-pt grid)
@@ -75,7 +76,8 @@ QtObject {
         play: "", compare: "", scene: "", save: "", undo: "", redo: "",
         close: "", minimize: "", maximize: "", restore: "", importFile: "",
         quick: "", graph: "", theme: "", chevronRight: "", collapse: "", expand: "",
-        enter: ""
+        enter: "",
+        assistant: "", home: "", chevronDown: "", send: "", info: ""
     })
     readonly property int caption: 12
     readonly property int body: 14

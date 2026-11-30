@@ -49,7 +49,38 @@ Item {
                     Accessible.name: qsTr("Language")
                 }
             }
-            Text { color: Theme.text3; font.pixelSize: 11; text: studio.micaActive ? qsTr("Windows' Mica backdrop shows behind the panels.") : qsTr("Reflekt's own backdrop (Mica is unavailable or turned off).") }
+            Text { color: Theme.text3; font.pixelSize: Theme.caption; text: studio.micaActive ? qsTr("Windows' Mica backdrop shows behind the panels.") : qsTr("Reflekt's own backdrop (Mica is unavailable or turned off).") }
+
+            RowLayout {
+                Layout.topMargin: Theme.s2
+                Text { text: qsTr("Show advanced details"); color: Theme.text; Layout.preferredWidth: 180 }
+                ToggleSwitch { checked: studio.advancedUi; onToggled: studio.advancedUi = checked; Accessible.name: qsTr("Show advanced details") }
+                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption
+                       text: qsTr("Version numbers, the scene's JSON, FFmpeg details in the status bar, and the details panel on the Quick page. Nothing is removed when off.") }
+            }
+            RowLayout {
+                Text { text: qsTr("Introduction"); color: Theme.text; Layout.preferredWidth: 180 }
+                PillButton { compact: true; text: qsTr("Show the introduction again"); onClicked: ApplicationWindow.window.openWelcome(0) }
+            }
+
+            SectionHeader { text: qsTr("Assistant") }
+            RowLayout {
+                Text { text: qsTr("Use free online AI"); color: Theme.text; Layout.preferredWidth: 180 }
+                ToggleSwitch {
+                    checked: assistant.onlineEnabled
+                    enabled: !assistant.offlineForced
+                    onToggled: { assistant.onlineEnabled = checked; assistant.consentAsked = true }
+                    Accessible.name: qsTr("Use free online AI")
+                }
+                Item { Layout.fillWidth: true }
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.text3
+                font.pixelSize: Theme.caption
+                text: qsTr("On: your description and your graphics card model go to Pollinations (text.pollinations.ai), or to Kilo's free models (ai-gateway.kilo.ai) when Pollinations is busy. No account or key is needed, and no files, paths or names are sent, but these free services may keep or learn from what they receive. Off: the assistant uses Reflekt's built-in rules, which work offline and understand common requests.")
+            }
 
             SectionHeader { text: qsTr("Logging") }
             RowLayout {
@@ -64,7 +95,7 @@ Item {
             }
             RowLayout {
                 Text { text: qsTr("Write log files"); color: Theme.text; Layout.preferredWidth: 180 }
-                Switch { checked: studio.logToFile; onToggled: studio.logToFile = checked; Accessible.name: qsTr("Write log files") }
+                ToggleSwitch { checked: studio.logToFile; onToggled: studio.logToFile = checked; Accessible.name: qsTr("Write log files") }
             }
             RowLayout {
                 Text { text: qsTr("Keep logs for"); color: Theme.text; Layout.preferredWidth: 180 }
@@ -92,7 +123,7 @@ Item {
                 PillButton { compact: true; text: qsTr("Browse…"); onClicked: ffDialog.open() }
                 PillButton { compact: true; kind: "ghost"; text: qsTr("Default"); enabled: studio.ffmpegDir !== ""; onClicked: studio.ffmpegDir = "" }
             }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Takes effect after Studio and Premiere restart. The folder must hold Reflekt's renamed DLLs (rkcodec-62.dll and friends).") }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Takes effect after Studio and Premiere restart. The folder must hold Reflekt's renamed DLLs (rkcodec-62.dll and friends).") }
 
             SectionHeader { text: qsTr("Hardware") }
             Repeater {
@@ -107,7 +138,7 @@ Item {
                     delegate: Chip { required property string modelData; text: modelData; tone: modelData.indexOf("–") >= 0 ? Theme.text3 : Theme.ok; filled: modelData.indexOf("–") < 0 }
                 }
             }
-            Text { color: Theme.text3; font.pixelSize: 11; text: qsTr("Encoders are test-opened at start-up; only the ones that opened are offered as GPU options.") }
+            Text { color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Encoders are test-opened at start-up; only the ones that opened are offered as GPU options.") }
 
             SectionHeader { text: qsTr("Storage") }
             RowLayout {

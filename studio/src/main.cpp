@@ -1,5 +1,6 @@
 // Reflekt Studio entry point.
 //   ReflektStudio.exe [--scene <id>] [--page quick|graph|test|library|diff|settings] [--self-test <dir>]
+#include "AiAssistant.h"
 #include "CrashHandler.h"
 #include "InputMode.h"
 #include "Mica.h"
@@ -11,6 +12,8 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFont>
+#include <QFontDatabase>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -65,6 +68,16 @@ int main(int argc, char* argv[]) {
     QCoreApplication::setApplicationName(REFLEKT_EDITOR_NAME);
     QCoreApplication::setApplicationVersion(REFLEKT_VERSION);
     QQuickStyle::setStyle("Basic");
+    // Hinted, pixel-aligned glyphs like the rest of Windows: Qt's default distance-field text
+    // looks soft at 100% scaling. Text inside the zoomable graph opts into curve rendering,
+    // which stays sharp when scaled.
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+    // Plain Text items start from the application font: the same family as the controls.
+    if (QFontDatabase::hasFamily("Segoe UI Variable Text")) {
+        QFont f = QGuiApplication::font();
+        f.setFamily("Segoe UI Variable Text");
+        QGuiApplication::setFont(f);
+    }
 
     QCommandLineParser cli;
     cli.addHelpOption();
@@ -117,6 +130,9 @@ int main(int argc, char* argv[]) {
     auto enginePtr = std::make_unique<QQmlApplicationEngine>();
     QQmlApplicationEngine& engine = *enginePtr;
     Studio studio(&engine);
+    studio.setSelfTest(selfTest);
+    AiAssistant assistant(studio.system().value("gpus").toList(), studio.usableEncoders(), selfTest);
+    engine.rootContext()->setContextProperty("assistant", &assistant);
     qmlRegisterUncreatableType<SceneDoc>("Reflekt.Studio.Backend", 1, 0, "SceneDoc", "from studio");
     qmlRegisterUncreatableType<SceneTest>("Reflekt.Studio.Backend", 1, 0, "SceneTest", "from studio");
     studio::Updater updater("studio");
@@ -311,7 +327,14 @@ int main(int argc, char* argv[]) {
                              {"test", "dark", "22-scenetest-dark"}, {"settings", "dark", "23-settings-dark"},
                              {"diff", "dark", "24-diff-dark"},
                              {"quick", "light", "25-palette-light", "!palette"}, {"quick", "dark", "26-palette-search-dark", "!palette:you"},
-                             {"quick", "light", "27-rail-light", "!rail"}, {"library", "dark", "28-rail-dark", "!rail"}};
+                             {"quick", "light", "27-rail-light", "!rail"}, {"library", "dark", "28-rail-dark", "!rail"},
+                             {"home", "light", "29-home-light"}, {"home", "dark", "30-home-dark"},
+                             {"home", "light", "31-home-light-tr", "", "tr"},
+                             {"quick", "light", "32-welcome-1-light", "!welcome:0"}, {"quick", "dark", "33-welcome-2-dark", "!welcome:1"},
+                             {"quick", "light", "34-welcome-3-light", "!welcome:2"},
+                             {"home", "light", "35-assistant-question-light", "!assistant:question"},
+                             {"quick", "dark", "36-assistant-done-dark", "!assistant:done"},
+                             {"quick", "light", "37-quick-details-light", "!details"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -335,6 +358,20 @@ int main(int argc, char* argv[]) {
             QString node = s.node;
             window->setProperty("sidebarCollapsed", node == "!rail");
             QMetaObject::invokeMethod(window, "closePalette");
+            QMetaObject::invokeMethod(window, "closeWelcome");
+            window->setProperty("detailsOpen", node == "!details");
+            if (node == "!details") node.clear();
+            if (node.startsWith("!welcome")) {  // the first-run introduction at a step
+                const int step = node.section(':', 1).toInt();
+                node.clear();
+                QTimer::singleShot(150, window, [window, step] { QMetaObject::invokeMethod(window, "openWelcome", Q_ARG(QVariant, step)); });
+            }
+            if (node.startsWith("!assistant")) {  // the assistant in a canned state, no network
+                QMetaObject::invokeMethod(window, "assistantDemo", Q_ARG(QVariant, node.section(':', 1)));
+                node.clear();
+            } else if (node.isEmpty() || !node.startsWith('!')) {
+                QMetaObject::invokeMethod(&assistant, "reset");
+            }
             if (node == "!rail") node.clear();
             if (node.startsWith("!palette")) {  // the command palette, empty or with a search typed
                 const QString typed = node.section(':', 1);

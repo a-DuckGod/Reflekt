@@ -7,6 +7,8 @@ import Reflekt.Ui
 GlassPanel {
     id: bar
     property var doc
+    // the scene controls apply to the page showing the scene, not Home or the tools
+    readonly property bool onDoc: !!doc && (studio.page === "quick" || studio.page === "graph")
     implicitHeight: 52
 
     RowLayout {
@@ -80,37 +82,37 @@ GlassPanel {
             }
         }
 
-        // Quick | Advanced
-        Row {
-            visible: !!bar.doc
-            spacing: 0
-            Repeater {
-                model: [{ p: "quick", t: qsTr("Quick") }, { p: "graph", t: qsTr("Advanced") }]
-                delegate: Button {
-                    required property var modelData
-                    required property int index
-                    readonly property bool on: studio.page === modelData.p
-                    text: modelData.t
-                    height: 30
-                    width: bar.width < 820 ? 76 : 92
-                    onClicked: studio.page = modelData.p
-                    Accessible.name: modelData.t
-                    background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: parent.on ? Theme.accent : parent.hovered ? Theme.hover : Theme.surfaceSolid
-                        border.width: 1
-                        border.color: parent.on ? Theme.accent : Theme.border
-                    }
-                    contentItem: Text { text: parent.text; color: parent.on ? Theme.textOnAccent : Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.weight: Font.DemiBold }
-                }
-            }
+        // Quick | Advanced: room on both sides so it reads as its own control, not one more tab
+        SegmentedControl {
+            visible: bar.onDoc
+            Layout.leftMargin: Theme.s3
+            Layout.rightMargin: Theme.s2
+            options: [{ value: "quick", text: qsTr("Quick"), glyph: bar.width < 820 ? "" : "quick" },
+                      { value: "graph", text: qsTr("Advanced"), glyph: bar.width < 820 ? "" : "graph" }]
+            current: studio.page
+            onPicked: value => studio.page = value
+            Accessible.name: qsTr("Editing mode")
         }
 
-        Rectangle { width: 1; height: 24; color: Theme.border; visible: !!bar.doc }
+        // The scene's details (name, description, checks) beside the Quick page, on demand.
+        PillButton {
+            readonly property var win: ApplicationWindow.window
+            visible: bar.onDoc && studio.page === "quick" && !studio.advancedUi
+            kind: win && win.detailsOpen ? "primary" : "ghost"
+            compact: true
+            glyph: "info"
+            iconOnly: bar.width < 820
+            text: qsTr("Details")
+            onClicked: win.detailsOpen = !win.detailsOpen
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Name, description and checks (Ctrl+I)")
+        }
+
+        Rectangle { width: 1; height: 24; color: Theme.border; visible: bar.onDoc; Layout.rightMargin: Theme.s1 }
 
         PillButton {
             kind: "ghost"; compact: true
-            visible: !!bar.doc
+            visible: bar.onDoc
             enabled: !!bar.doc && bar.doc.canUndo
             glyph: "undo"
             iconOnly: bar.width < 820
@@ -121,7 +123,7 @@ GlassPanel {
         }
         PillButton {
             kind: "ghost"; compact: true
-            visible: !!bar.doc
+            visible: bar.onDoc
             enabled: !!bar.doc && bar.doc.canRedo
             glyph: "redo"
             iconOnly: bar.width < 820
@@ -132,7 +134,7 @@ GlassPanel {
         }
         PillButton {
             kind: "primary"; compact: true
-            visible: !!bar.doc
+            visible: bar.onDoc
             enabled: !!bar.doc && bar.doc.dirty && !bar.doc.readOnly
             text: bar.doc && !bar.doc.dirty ? qsTr("Saved") : qsTr("Save")
             onClicked: bar.doc.save()

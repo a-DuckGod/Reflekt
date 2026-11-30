@@ -18,6 +18,8 @@ add_library(studio_backend STATIC
   src/InputMode.cpp src/InputMode.h
   src/UpdateCheck.cpp src/UpdateCheck.h
   src/Updater.cpp src/Updater.h
+  src/AiSpec.cpp src/AiSpec.h
+  src/AiAssistant.cpp src/AiAssistant.h
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
 target_include_directories(studio_backend PUBLIC src ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/cli ${CMAKE_BINARY_DIR}/generated)
@@ -43,6 +45,9 @@ set(QML_FILES
   qml/AppLogo.qml
   qml/CommandPalette.qml
   qml/QuickPage.qml
+  qml/HomePage.qml
+  qml/AssistantBox.qml
+  qml/WelcomeOverlay.qml
   qml/GraphPage.qml
   qml/NodeItem.qml
   qml/NodePalette.qml

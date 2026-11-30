@@ -44,8 +44,8 @@ GlassPanel {
             onEditingFinished: if (text !== lt.value && lt.problem === "") lt.commit(text)
             Accessible.name: lt.label
         }
-        Text { visible: lt.problem !== ""; text: lt.problem; color: Theme.err; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; Accessible.role: Accessible.AlertMessage }
-        Text { visible: lt.help !== "" && lt.problem === ""; text: lt.help; color: Theme.text3; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Text { visible: lt.problem !== ""; text: lt.problem; color: Theme.err; font.pixelSize: Theme.caption; wrapMode: Text.Wrap; Layout.fillWidth: true; Accessible.role: Accessible.AlertMessage }
+        Text { visible: lt.help !== "" && lt.problem === ""; text: lt.help; color: Theme.text3; font.pixelSize: Theme.caption; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
     component LCombo: ColumnLayout {
         id: lc
@@ -89,7 +89,7 @@ GlassPanel {
             width: parent.width - 16
             spacing: Theme.s1
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text; text: ac.message }
-            Text { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: ac.value }
+            Text { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: Theme.caption; text: ac.value }
             PillButton { compact: true; kind: "primary"; text: qsTr("Approve"); onClicked: insp.doc.setDestinationTrusted(ac.destKind, ac.value, true) }
         }
     }
@@ -100,7 +100,7 @@ GlassPanel {
         signal commit(bool v)
         Layout.fillWidth: true
         Text { text: lsw.label; color: Theme.text; Layout.fillWidth: true; wrapMode: Text.Wrap }
-        Switch { checked: lsw.checked; onToggled: lsw.commit(checked); Accessible.name: lsw.label }
+        ToggleSwitch { checked: lsw.checked; onToggled: lsw.commit(checked); Accessible.name: lsw.label }
     }
 
     // ---- live checks for the typed fields (what the scene schema and FFmpeg accept) ----
@@ -110,6 +110,7 @@ GlassPanel {
 
     // Encoder form: whether the Advanced part is open (kept while moving between nodes).
     property bool advancedOpen: false
+    property bool jsonOpen: false
     component Disclosure: ItemDelegate {
         id: dis
         property string label
@@ -174,7 +175,7 @@ GlassPanel {
                 Rectangle { visible: !!insp.n; width: 4; height: 22; radius: 2; color: insp.n ? Theme.mediaColor(insp.n.media) : "transparent" }
                 Text {
                     Layout.fillWidth: true
-                    text: insp.n ? insp.n.title : qsTr("Scene")
+                    text: insp.n ? insp.n.title : qsTr("Scene details")
                     color: Theme.text
                     font.pixelSize: Theme.title
                     font.family: Theme.fontDisplay
@@ -183,7 +184,7 @@ GlassPanel {
                 }
                 PillButton { visible: !!insp.n; compact: true; kind: "ghost"; text: qsTr("Close"); onClicked: insp.clearSelection() }
             }
-            Text { visible: !!insp.n; text: insp.n ? insp.n.type : ""; color: Theme.text3; font.family: Theme.mono; font.pixelSize: 11 }
+            Text { visible: !!insp.n; text: insp.n ? insp.n.type : ""; color: Theme.text3; font.family: Theme.mono; font.pixelSize: Theme.caption }
             // What the checks say about this node, updated as it is edited.
             Repeater {
                 model: insp.n && insp.doc ? insp.doc.findings.filter(f => f.nodeId === insp.n.id) : []
@@ -192,7 +193,7 @@ GlassPanel {
                     required property var modelData
                     Layout.fillWidth: true
                     spacing: Theme.s2
-                    Chip { Layout.alignment: Qt.AlignTop; text: nf.modelData.severity; tone: Theme.severityColor(nf.modelData.severity); filled: true }
+                    Chip { Layout.alignment: Qt.AlignTop; text: Theme.severityLabel(nf.modelData.severity); tone: Theme.severityColor(nf.modelData.severity); filled: true }
                     Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: nf.modelData.message; color: Theme.text }
                 }
             }
@@ -206,8 +207,9 @@ GlassPanel {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { text: qsTr("Description (shown as the tooltip in Premiere's list and the library)"); color: Theme.text2; font.pixelSize: Theme.caption; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                    Text { text: qsTr("Description"); color: Theme.text2; font.pixelSize: Theme.caption; Layout.fillWidth: true }
                     TextArea {
+                        id: descArea
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.max(90, contentHeight + topPadding + bottomPadding)  // grows with the text; the inspector scrolls
                         wrapMode: TextEdit.Wrap
@@ -217,8 +219,15 @@ GlassPanel {
                         // Tab moves on (no keyboard trap, no stray tab characters in the description).
                         Keys.onTabPressed: e => { nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
                         Keys.onBacktabPressed: e => { nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
-                        background: Rectangle { radius: Theme.radiusControl; color: Theme.surfaceSolid; border.width: 1; border.color: Theme.border }
+                        hoverEnabled: true
+                        background: Rectangle {  // same states as Field
+                            radius: Theme.radiusControl
+                            color: Theme.surfaceSolid
+                            border.width: descArea.activeFocus ? 2 : 1
+                            border.color: descArea.activeFocus ? Theme.accent : descArea.hovered ? Theme.borderStrong : Theme.border
+                        }
                     }
+                    Text { text: qsTr("Shown as the tooltip in Premiere's list and in the library."); color: Theme.text3; font.pixelSize: Theme.caption; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 }
                 SectionHeader { text: qsTr("Checks") }
                 Text { visible: !!insp.doc && insp.doc.findings.length === 0; text: "✓ " + qsTr("No problems found"); color: Theme.ok }
@@ -230,8 +239,16 @@ GlassPanel {
                         spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
-                            Chip { text: modelData.severity; tone: Theme.severityColor(modelData.severity); filled: true }
-                            Text { text: modelData.nodeId; color: Theme.text3; font.family: Theme.mono; font.pixelSize: 11; Layout.fillWidth: true }
+                            Chip { text: Theme.severityLabel(modelData.severity); tone: Theme.severityColor(modelData.severity); filled: true }
+                            // the node's title (its id for experts, in the tooltip)
+                            Text {
+                                readonly property var nd: modelData.nodeId && insp.doc ? insp.doc.node(modelData.nodeId) : ({})
+                                text: nd.title || modelData.nodeId || ""
+                                color: Theme.text2; font.pixelSize: Theme.caption; elide: Text.ElideRight; Layout.fillWidth: true
+                                ToolTip.visible: !!modelData.nodeId && idMouse.containsMouse
+                                ToolTip.text: modelData.nodeId || ""
+                                MouseArea { id: idMouse; anchors.fill: parent; hoverEnabled: true }
+                            }
                         }
                         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: modelData.message; color: Theme.text }
                         PillButton {
@@ -245,24 +262,53 @@ GlassPanel {
                     }
                 }
                 SectionHeader { text: qsTr("Estimated size") }
-                Text {
+                ColumnLayout {
                     readonly property var e: insp.doc ? insp.doc.estimate : ({})
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.text
-                    text: e.mbPerMinute ? qsTr("≈ %1 MB/min (%2–%3) · video %4 Mb/s · audio %5 kb/s\n%6").arg(e.mbPerMinute.toFixed(0)).arg(e.low.toFixed(0)).arg(e.high.toFixed(0)).arg(e.videoMbps.toFixed(1)).arg(e.audioKbps.toFixed(0)).arg(e.basis) : qsTr("–")
+                    spacing: 2
+                    Text {
+                        text: parent.e.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(parent.e.mbPerMinute.toFixed(0)) : qsTr("–")
+                        color: Theme.text; font.weight: Font.DemiBold
+                    }
+                    Text {
+                        visible: !!parent.e.mbPerMinute
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.text2
+                        font.pixelSize: Theme.caption
+                        text: parent.e.mbPerMinute ? qsTr("%1–%2 MB/min depending on content · video %3 Mb/s · audio %4 kb/s · %5").arg(parent.e.low.toFixed(0)).arg(parent.e.high.toFixed(0)).arg(parent.e.videoMbps.toFixed(1)).arg(parent.e.audioKbps.toFixed(0)).arg(parent.e.basis) : ""
+                    }
                 }
-                SectionHeader { text: qsTr("Scene JSON") }
-                RowLayout {
-                    PillButton { compact: true; text: qsTr("Copy JSON"); onClicked: studio.copyText(insp.doc.json) }
+                // The raw file: for experts, closed until asked for.
+                Disclosure {
+                    visible: studio.advancedUi
+                    label: qsTr("Scene JSON")
+                    open: insp.jsonOpen
+                    onClicked: insp.jsonOpen = !insp.jsonOpen
                 }
-                Rectangle {
+                ColumnLayout {
+                    visible: studio.advancedUi && insp.jsonOpen
                     Layout.fillWidth: true
-                    implicitHeight: Math.min(jsonText.implicitHeight + 16, 420)
-                    radius: Theme.radiusControl
-                    color: Theme.canvas
-                    clip: true
-                    Text { id: jsonText; x: 8; y: 8; width: parent.width - 16; text: insp.doc ? insp.doc.json : ""; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
+                    spacing: Theme.s2
+                    PillButton { compact: true; text: qsTr("Copy JSON"); onClicked: studio.copyText(insp.doc.json) }
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(jsonArea.implicitHeight + 4, 360)
+                        clip: true
+                        background: Rectangle { radius: Theme.radiusControl; color: Theme.canvas }
+                        TextArea {
+                            id: jsonArea
+                            readOnly: true
+                            selectByMouse: true
+                            text: insp.jsonOpen && insp.doc ? insp.doc.json : ""  // laid out only when shown
+                            color: Theme.text2
+                            font.family: Theme.mono
+                            font.pixelSize: Theme.caption
+                            wrapMode: TextEdit.WrapAnywhere
+                            background: null
+                            Accessible.name: qsTr("Scene JSON")
+                        }
+                    }
                 }
             }
 
@@ -313,7 +359,7 @@ GlassPanel {
             LCombo { label: qsTr("Matrix"); items: insp.spaceItems; value: insp.d.colorSpace || "auto"; onCommit: v => insp.set("colorSpace", v) }
             LCombo { label: qsTr("Primaries"); items: insp.primItems; value: insp.d.colorPrimaries || "auto"; onCommit: v => insp.set("colorPrimaries", v) }
             LCombo { label: qsTr("Transfer"); items: insp.trcItems; value: insp.d.colorTransfer || "auto"; onCommit: v => insp.set("colorTransfer", v) }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("PQ or HLG here makes Premiere render in BT.2100 and the encoder write HDR tags.") }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("PQ or HLG here makes Premiere render in BT.2100 and the encoder write HDR tags.") }
             SectionHeader { text: qsTr("Alpha and track") }
             LCombo { label: qsTr("Alpha"); items: [{ v: "auto", t: qsTr("Auto") }, { v: "keep", t: qsTr("Keep (if the codec can)") }, { v: "drop", t: qsTr("Drop") }]; value: insp.d.alpha || "auto"; onCommit: v => insp.set("alpha", v) }
             LText { label: qsTr("Host video track"); value: String(insp.d.track || 0); onCommit: v => insp.set("track", parseInt(v) || 0) }
@@ -385,7 +431,7 @@ GlassPanel {
                         readonly property bool ok: path === "" || insp.approved("attachment", path)
                         Layout.fillWidth: true
                         Text { text: attRow.path; elide: Text.ElideMiddle; Layout.fillWidth: true; color: attRow.ok ? Theme.text : Theme.warn }
-                        Text { visible: !attRow.ok; text: qsTr("⚠ not approved, left out"); color: Theme.warn; font.pixelSize: 11 }
+                        Text { visible: !attRow.ok; text: qsTr("⚠ not approved, left out"); color: Theme.warn; font.pixelSize: Theme.caption }
                         PillButton { compact: true; visible: !attRow.ok; kind: "primary"; text: qsTr("Approve"); onClicked: insp.doc.setDestinationTrusted("attachment", attRow.path, true); Accessible.name: qsTr("Approve attachment %1").arg(attRow.path) }
                         PillButton { compact: true; kind: "ghost"; text: "×"; onClicked: { const a = insp.d.attachments.slice(); a.splice(index, 1); insp.set("attachments", a.length ? a : null) } }
                     }
@@ -442,7 +488,7 @@ GlassPanel {
                 message: qsTr("⚠ Sends the video to an address that isn't approved on this PC, so the export won't start. A scene from someone else could send your video anywhere: only approve an address you recognise.")
             }
             LSwitch { label: qsTr("Fail the export if this output fails"); checked: !!insp.d.failExportOnError; onCommit: v => insp.set("failExportOnError", v) }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Sent by its own thread: a slow server never holds up the file outputs. If it can't keep up (about 10 s behind) or stops responding for 10 s, it's dropped, or the export fails when the switch above is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Sent by its own thread: a slow server never holds up the file outputs. If it can't keep up (about 10 s behind) or stops responding for 10 s, it's dropped, or the export fails when the switch above is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
             SectionHeader { text: qsTr("Protocol options") }
             Repeater {
                 model: Object.keys(insp.d.protocolOptions || {})
@@ -460,7 +506,7 @@ GlassPanel {
                 Field { id: poVal; Layout.fillWidth: true; placeholderText: qsTr("value"); font.family: Theme.mono; Accessible.name: qsTr("Option value") }
                 PillButton { compact: true; text: qsTr("Add"); enabled: poKey.text !== ""; onClicked: { insp.sub("protocolOptions", poKey.text, poVal.text); poKey.text = ""; poVal.text = "" } }
             }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("Examples: rw_timeout (µs), latency and passphrase (SRT), rtmp_live, pkt_size (UDP).") }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Examples: rw_timeout (µs), latency and passphrase (SRT), rtmp_live, pkt_size (UDP).") }
         }
     }
     Component {
@@ -502,7 +548,7 @@ GlassPanel {
                         text: pp.trusted ? qsTr("✓ Approved on this PC: Reflekt will run this command after exports.")
                                          : qsTr("⚠ Not approved on this PC, so it won't run. A scene from someone else can contain any command: only approve one you recognise.")
                     }
-                    Text { visible: !pp.trusted; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: insp.d.command || "" }
+                    Text { visible: !pp.trusted; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: Theme.caption; text: insp.d.command || "" }
                     RowLayout {
                         PillButton { compact: true; visible: !pp.trusted; kind: "primary"; text: qsTr("Approve"); onClicked: insp.doc.setCommandTrusted(insp.n.id, true) }
                         PillButton { compact: true; visible: pp.trusted; text: qsTr("Revoke"); onClicked: insp.doc.setCommandTrusted(insp.n.id, false) }
@@ -594,7 +640,7 @@ GlassPanel {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: 11; text: qsTr("This node's settings, written the way ffmpeg.exe takes them. It follows every change.") }
+                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("This node's settings, written the way ffmpeg.exe takes them. It follows every change.") }
                 PillButton { compact: true; text: qsTr("Copy"); onClicked: { studio.copyText(enc.args); studio.showToast(qsTr("Copied")) } }
             }
 
@@ -612,7 +658,7 @@ GlassPanel {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.err
-                font.pixelSize: 11
+                font.pixelSize: Theme.caption
                 text: qsTr("The scene asks for %1, which %2 doesn't take. Pick one from the list.").arg(insp.d.pixelFormat || "").arg(insp.d.encoder || "")
             }
             LCombo {
@@ -671,7 +717,7 @@ GlassPanel {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         color: Theme.warn
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.caption
                         text: qsTr("Not in %1's own option list. FFmpeg still takes it if it is a general codec option; otherwise the export log says it wasn't recognised.").arg(insp.d.encoder || "")
                     }
                 }
@@ -733,7 +779,7 @@ GlassPanel {
                         onEdited: v => insp.sub("options", modelData.name, v)
                     }
                 }
-                Text { visible: optionList.count === 0; text: qsTr("No option matches."); color: Theme.text3; font.pixelSize: 11 }
+                Text { visible: optionList.count === 0; text: qsTr("No option matches."); color: Theme.text3; font.pixelSize: Theme.caption }
                 RowLayout {
                     Layout.fillWidth: true
                     Field { id: customKey; Layout.preferredWidth: 120; placeholderText: qsTr("option"); font.family: Theme.mono; Accessible.name: qsTr("Option name") }
@@ -790,7 +836,7 @@ GlassPanel {
                     implicitHeight: sendText.implicitHeight + 16
                     radius: Theme.radiusControl
                     color: Theme.canvas
-                    Text { id: sendText; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: 11; text: insp.advancedOpen ? JSON.stringify(insp.d, null, 2) : "" }
+                    Text { id: sendText; x: 8; y: 8; width: parent.width - 16; wrapMode: Text.WrapAnywhere; color: Theme.text2; font.family: Theme.mono; font.pixelSize: Theme.caption; text: insp.advancedOpen ? JSON.stringify(insp.d, null, 2) : "" }
                 }
                     }
                 }

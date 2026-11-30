@@ -15,6 +15,7 @@
 #include <tlhelp32.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <memory>
 
 namespace studio {
@@ -82,6 +83,91 @@ QByteArray httpGet(const QUrl& url, QString* err, const QString& sinkPath, const
         if (progress && !progress(got, total)) return fail(QObject::tr("Cancelled."));
     }
     return body;
+}
+
+void HttpAbort::abort() {
+    std::lock_guard lk(m_);
+    aborted_ = true;
+    if (request_) WinHttpCloseHandle(request_);  // the blocked WinHTTP call returns with an error
+    request_ = nullptr;
+}
+
+bool HttpAbort::attach(void* request) {
+    std::lock_guard lk(m_);
+    if (aborted_) return false;
+    request_ = request;
+    return true;
+}
+
+void* HttpAbort::detach() {
+    std::lock_guard lk(m_);
+    void* r = request_;
+    request_ = nullptr;
+    return r;
+}
+
+QByteArray httpPost(const QUrl& url, const QByteArray& body, const QList<QPair<QByteArray, QByteArray>>& headers, int timeoutMs,
+                    int* status, QString* err, HttpAbort* abort) {
+    if (status) *status = 0;
+    auto fail = [&](const QString& m) {
+        if (err) *err = m;
+        return QByteArray();
+    };
+    if (!allowedUrl(url)) return fail(QObject::tr("Only HTTPS addresses are allowed."));
+    Http session(WinHttpOpen(L"ReflektStudio", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    if (!session) return fail(winErr("WinHttpOpen"));
+    timeoutMs = std::max(timeoutMs, 1000);
+    WinHttpSetTimeouts(session.get(), std::min(timeoutMs, 10000), std::min(timeoutMs, 10000), timeoutMs, timeoutMs);
+    const bool https = url.scheme() == "https";
+    INTERNET_PORT port = url.port(https ? 443 : 80);
+    Http conn(WinHttpConnect(session.get(), reinterpret_cast<const wchar_t*>(url.host().utf16()), port, 0));
+    if (!conn) return fail(winErr("WinHttpConnect"));
+    QString path = url.path(QUrl::FullyEncoded) + (url.hasQuery() ? "?" + url.query(QUrl::FullyEncoded) : "");
+    if (path.isEmpty()) path = "/";
+    HINTERNET raw = WinHttpOpenRequest(conn.get(), L"POST", reinterpret_cast<const wchar_t*>(path.utf16()), nullptr, WINHTTP_NO_REFERER,
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
+    if (!raw) return fail(winErr("WinHttpOpenRequest"));
+    // The request handle belongs to `abort` while attached: whoever detaches it closes it.
+    if (abort && !abort->attach(raw)) {
+        WinHttpCloseHandle(raw);
+        return fail(QObject::tr("Cancelled."));
+    }
+    struct Release {
+        HINTERNET h;
+        HttpAbort* a;
+        ~Release() {
+            HINTERNET mine = a ? a->detach() : h;
+            if (mine) WinHttpCloseHandle(mine);
+        }
+    } release{raw, abort};
+    auto cancelled = [&] { return abort && abort->aborted(); };
+
+    QString extra;
+    for (const auto& [k, v] : headers) extra += QString::fromLatin1(k) + ": " + QString::fromUtf8(v) + "\r\n";
+    if (!WinHttpSendRequest(raw, extra.isEmpty() ? WINHTTP_NO_ADDITIONAL_HEADERS : reinterpret_cast<const wchar_t*>(extra.utf16()),
+                            extra.isEmpty() ? 0 : DWORD(-1), const_cast<char*>(body.constData()), DWORD(body.size()), DWORD(body.size()), 0) ||
+        !WinHttpReceiveResponse(raw, nullptr)) {
+        const DWORD e = GetLastError();
+        if (cancelled()) return fail(QObject::tr("Cancelled."));
+        if (e == ERROR_WINHTTP_TIMEOUT) return fail(QObject::tr("%1 did not answer in time.").arg(url.host()));
+        return fail(QObject::tr("Cannot reach %1 (Windows error %2).").arg(url.host()).arg(e));
+    }
+    if (cancelled()) return fail(QObject::tr("Cancelled."));  // abort() closed the handle just now
+    DWORD code = 0, len = sizeof code;
+    WinHttpQueryHeaders(raw, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &len,
+                        WINHTTP_NO_HEADER_INDEX);
+    QByteArray out;
+    std::vector<char> buf(1 << 16);
+    while (true) {
+        DWORD n = 0;
+        if (!WinHttpReadData(raw, buf.data(), (DWORD)buf.size(), &n))
+            return fail(cancelled() ? QObject::tr("Cancelled.") : QObject::tr("The answer from %1 was cut off.").arg(url.host()));
+        if (n == 0) break;
+        out.append(buf.data(), n);
+        if (out.size() > 1 << 20) return fail(QObject::tr("The answer from %1 is too large.").arg(url.host()));
+    }
+    if (status) *status = int(code);
+    return out;
 }
 
 bool adobeHostRunning() {
