@@ -3106,7 +3106,7 @@
     <name>StatusBar</name>
     <message>
         <location filename="../qml/StatusBar.qml" line="44"/>
-        <source>No problems</source>
+        <source>No Problems</source>
         <translation>Sorun yok</translation>
     </message>
     <message>

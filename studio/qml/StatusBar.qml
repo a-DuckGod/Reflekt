@@ -30,7 +30,7 @@ GlassPanel {
         Sep { visible: bar.expert }
         Cell { visible: bar.expert; text: studio.hardwareSummary.join("  ") }
         Sep { visible: bar.expert && !!bar.doc }
-        // Problems: an icon and plain words ("No problems", "2 warnings").
+        // Problems: an icon and plain words ("No Problems", "2 warnings").
         RowLayout {
             visible: !!bar.doc
             spacing: 5
@@ -41,7 +41,7 @@ GlassPanel {
             Cell {
                 color: parent.tone
                 text: parent.errors ? Theme.countText("error", parent.errors) + (parent.warnings ? " · " + Theme.countText("warning", parent.warnings) : "")
-                    : parent.warnings ? Theme.countText("warning", parent.warnings) : qsTr("No problems")
+                    : parent.warnings ? Theme.countText("warning", parent.warnings) : qsTr("No Problems")
             }
         }
         Sep { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute }
