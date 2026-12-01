@@ -16,6 +16,12 @@ struct QuickSettings {
     QString hdr = "off";           // off | pq | hlg
     bool preferHardware = true;
     QString audio = "auto";        // auto (per platform) | standard | high | lossless
+    // Custom-preset choices on top of the platform's defaults ("auto"/0 = what the platform does).
+    QString codec = "auto";        // auto | h264 | hevc | av1 | prores
+    int resolution = 0;            // output height: 0 (platform default) | 2160 | 1440 | 1080 | 720 | 480
+    int fps = 0;                   // 0 (as the sequence) | 24 | 25 | 30 | 50 | 60
+    QString container = "auto";    // auto | mp4 | mkv | mov
+    int videoMbps = 0;             // 0 = constant quality (the quality slider); else a target average bitrate
 
     static QuickSettings fromJson(const QJsonObject& q);
     QJsonObject toJson(bool detached) const;

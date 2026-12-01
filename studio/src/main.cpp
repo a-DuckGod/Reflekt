@@ -36,6 +36,7 @@
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Reflekt_UiPlugin)
+Q_IMPORT_QML_PLUGIN(ReflektStylePlugin)
 
 using namespace studio;
 
@@ -67,7 +68,7 @@ int main(int argc, char* argv[]) {
     QCoreApplication::setOrganizationName(REFLEKT_VENDOR);
     QCoreApplication::setApplicationName(REFLEKT_EDITOR_NAME);
     QCoreApplication::setApplicationVersion(REFLEKT_VERSION);
-    QQuickStyle::setStyle("Basic");
+    QQuickStyle::setStyle("ReflektStyle");  // ui/style: rounded menus, tooltips, dialogs; Basic for the rest
     // Hinted, pixel-aligned glyphs like the rest of Windows: Qt's default distance-field text
     // looks soft at 100% scaling. Text inside the zoomable graph opts into curve rendering,
     // which stays sharp when scaled.
@@ -334,7 +335,12 @@ int main(int argc, char* argv[]) {
                              {"quick", "light", "34-welcome-3-light", "!welcome:2"},
                              {"home", "light", "35-assistant-question-light", "!assistant:question"},
                              {"quick", "dark", "36-assistant-done-dark", "!assistant:done"},
-                             {"quick", "light", "37-quick-details-light", "!details"}};
+                             {"quick", "light", "37-quick-details-light", "!details"},
+                             {"home", "light", "38-assistant-draft-light", "!assistant:done"},
+                             {"home", "dark", "39-assistant-draft-more-dark", "!assistant:done+more"},
+                             {"quick", "light", "40-new-menu-light", "!menu"},
+                             {"quick", "light", "41-quick-more-options-light", "!more"},
+                             {"quick", "dark", "42-quick-more-options-dark", "!more"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -359,7 +365,14 @@ int main(int argc, char* argv[]) {
             window->setProperty("sidebarCollapsed", node == "!rail");
             QMetaObject::invokeMethod(window, "closePalette");
             QMetaObject::invokeMethod(window, "closeWelcome");
+            QMetaObject::invokeMethod(window, "closeMenus");
             window->setProperty("detailsOpen", node == "!details");
+            window->setProperty("quickMoreForced", node == "!more");
+            if (node == "!more") node.clear();
+            if (node == "!menu") {
+                node.clear();
+                QTimer::singleShot(150, window, [window] { QMetaObject::invokeMethod(window, "openNewMenu"); });
+            }
             if (node == "!details") node.clear();
             if (node.startsWith("!welcome")) {  // the first-run introduction at a step
                 const int step = node.section(':', 1).toInt();

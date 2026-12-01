@@ -655,6 +655,53 @@ private slots:
         QCOMPARE(s.speedVsSize, 0);
         QCOMPARE(s.hdr, QString("off"));
         QCOMPARE(s.audio, QString("auto"));
+        const QuickSettings c = QuickSettings::fromJson({{"codec", "vp9"}, {"resolution", 999}, {"fps", 120}, {"container", "avi"}, {"videoMbps", 5000}});
+        QCOMPARE(c.codec, QString("auto"));
+        QCOMPARE(c.resolution, 0);
+        QCOMPARE(c.fps, 0);
+        QCOMPARE(c.container, QString("auto"));
+        QCOMPARE(c.videoMbps, 200);
+    }
+    // Custom presets: every format on every vendor, with size, frame rate, file type and bitrate.
+    void quickCustomPresets() {
+        const QSet<QString> sw = cpuOnly_ + QSet<QString>{"libsvtav1"};
+        const QList<QPair<QString, QSet<QString>>> machines{
+            {"nvenc", sw + QSet<QString>{"hevc_nvenc", "h264_nvenc", "av1_nvenc"}}, {"amf", sw + QSet<QString>{"hevc_amf", "h264_amf", "av1_amf"}},
+            {"qsv", sw + QSet<QString>{"hevc_qsv", "h264_qsv", "av1_qsv"}}, {"cpu", sw}};
+        for (const auto& [vendor, have] : machines)
+            for (const QString codec : {"auto", "h264", "hevc", "av1", "prores"})
+                for (const QString container : {"auto", "mp4", "mkv", "mov"})
+                    for (const QString p : {"youtube", "discord", "vertical-shorts"}) {
+                        QuickSettings s; s.platform = p; s.codec = codec; s.container = container;
+                        s.resolution = 1440; s.fps = 30; s.videoMbps = codec == "hevc" ? 12 : 0;
+                        const QString what = vendor + "/" + codec + "/" + container + "/" + p;
+                        const QuickResult r = generateQuick(s, have);
+                        QVERIFY2(structurallyValid(r.scene, what), qPrintable(what));
+                        const QString enc = firstOfType(r.scene, "encoder", "video")["data"].toObject()["encoder"].toString();
+                        if (codec == "av1") QVERIFY2(enc.startsWith("av1_") || enc == "libsvtav1", qPrintable(what + " " + enc));
+                        if (codec == "prores") QCOMPARE(firstOfType(r.scene, "muxer", "")["data"].toObject()["format"].toString(), QString(container == "mkv" ? "matroska" : "mov"));
+                        if (vendor != "cpu" && codec != "prores") QVERIFY2(enc.endsWith("_" + vendor), qPrintable(what + " " + enc));
+                    }
+        // Size, frame rate and bitrate land in the graph and in the estimate.
+        QuickSettings s; s.resolution = 720; s.fps = 30; s.videoMbps = 8;
+        const QJsonObject scene = generateQuick(s, allEncoders_).scene;
+        QString h, fps;
+        for (const auto& n : scene["nodes"].toArray()) {
+            const QJsonObject d = n.toObject()["data"].toObject();
+            if (d["filter"] == "scale") h = d["options"].toObject()["h"].toString();
+            if (d["filter"] == "fps") fps = d["options"].toObject()["fps"].toString();
+        }
+        QCOMPARE(h, QString("720"));
+        QCOMPARE(fps, QString("30"));
+        const QJsonObject venc = firstOfType(scene, "encoder", "video")["data"].toObject();
+        QCOMPARE(venc["global"].toObject()["bitrate"].toString(), QString("8M"));
+        QVERIFY(!venc["options"].toObject().contains("cq"));
+        QVERIFY(estimateSize(scene).basis.contains("30 fps"));
+        // No AV1 encoder at all: HEVC, with a note saying so.
+        QuickSettings a; a.codec = "av1";
+        const QuickResult noAv1 = generateQuick(a, cpuOnly_ - QSet<QString>{"libsvtav1"});
+        QVERIFY(firstOfType(noAv1.scene, "encoder", "video")["data"].toObject()["encoder"].toString().contains("265"));
+        QVERIFY(!noAv1.notes.isEmpty());
     }
 
     // ---------------- Scene assistant ----------------
@@ -680,6 +727,30 @@ private slots:
         QCOMPARE(parseReply(R"({"action":"dance"})").kind, AiReply::Invalid);
         QCOMPARE(parseReply("I can't help with that.").kind, AiReply::Invalid);
         QCOMPARE(parseReply(R"({"action":"ask","question":""})").kind, AiReply::Invalid);
+    }
+    // The assistant designs custom presets: format, size, frame rate, file type and bitrate.
+    void aiCustomPresetFields() {
+        AiReply a = parseReply(QString::fromUtf8(R"({"action":"apply","settings":{"platform":"youtube","codec":"H.265","resolution":"4k","fps":"60fps","container":"Matroska","videoMbps":45},"name":"4K60"})"));
+        QCOMPARE(a.settings.codec, QString("hevc"));
+        QCOMPARE(a.settings.resolution, 2160);
+        QCOMPARE(a.settings.fps, 60);
+        QCOMPARE(a.settings.container, QString("mkv"));
+        QCOMPARE(a.settings.videoMbps, 45);
+        AiReply bad = parseReply(QString::fromUtf8(R"({"action":"apply","settings":{"codec":"vp9","resolution":1234,"fps":144,"container":"avi","videoMbps":-3}})"));
+        QCOMPARE(bad.settings.codec, QString("auto"));
+        QCOMPARE(bad.settings.resolution, 0);
+        QCOMPARE(bad.settings.fps, 0);
+        QCOMPARE(bad.settings.container, QString("auto"));
+        QCOMPARE(bad.settings.videoMbps, 0);
+        AiReply o = offlineRules("YouTube upload in 1440p at 30 fps with AV1, as an mkv, about 20 mbps", {"nvenc"});
+        QCOMPARE(o.settings.codec, QString("av1"));
+        QCOMPARE(o.settings.resolution, 1440);
+        QCOMPARE(o.settings.fps, 30);
+        QCOMPARE(o.settings.container, QString("mkv"));
+        QCOMPARE(o.settings.videoMbps, 20);
+        QVERIFY(o.explanation.contains("1440p"));
+        QCOMPARE(replyToMap(o)["settings"].toMap()["resolution"].toInt(), 1440);
+        QVERIFY(buildSystemPrompt("x").contains("\"codec\""));
     }
     void aiOfflineRules() {
         const QStringList nv{"nvenc"};

@@ -35,7 +35,7 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ReflektStudio.rc"
 target_sources(ReflektStudio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ReflektStudio.rc")
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/ReflektStudio.rc"
      PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/reflekt.ico")
-target_link_libraries(ReflektStudio PRIVATE studio_backend reflekt_uiplugin Qt6::Quick Qt6::QuickControls2 dwmapi dbghelp)
+target_link_libraries(ReflektStudio PRIVATE studio_backend reflekt_uiplugin reflekt_styleplugin Qt6::Quick Qt6::QuickControls2 dwmapi dbghelp)
 
 set(QML_FILES
   qml/Main.qml
@@ -45,6 +45,7 @@ set(QML_FILES
   qml/AppLogo.qml
   qml/CommandPalette.qml
   qml/QuickPage.qml
+  qml/QuickOptions.qml
   qml/HomePage.qml
   qml/AssistantBox.qml
   qml/WelcomeOverlay.qml
@@ -69,7 +70,7 @@ qt_add_qml_module(ReflektStudio
 
 qt_add_translations(ReflektStudio
   TS_FILES i18n/reflekt_studio_tr.ts
-  SOURCE_TARGETS ReflektStudio studio_backend reflekt_ui
+  SOURCE_TARGETS ReflektStudio studio_backend reflekt_ui reflekt_style
   LUPDATE_OPTIONS -no-obsolete)
 
 # Ship next to reflekt_core.dll; deploy the Qt runtime there after each build.

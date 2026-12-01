@@ -82,13 +82,35 @@ QString pick(const QJsonValue& v, const QStringList& allowed, const QString& def
 // "your NVIDIA graphics card (HEVC)": what Quick will encode with, in plain words.
 QString encoderPhrase(const QuickSettings& s, const QStringList& fams) {
     if (s.platform == "audio-master") return {};
-    if (s.platform == "master-intermediate") return QCoreApplication::translate("AiSpec", "your processor (Apple ProRes)");
-    const bool h264 = (s.platform == "twitch-archive" || s.platform == "discord" || s.platform == "vertical-shorts") && s.hdr == "off";
-    const QString codec = h264 ? "H.264" : "HEVC";
+    if (s.codec == "prores" || (s.platform == "master-intermediate" && s.codec == "auto"))
+        return QCoreApplication::translate("AiSpec", "your processor (Apple ProRes)");
+    const bool h264 = s.codec == "h264" ? s.hdr == "off"
+                    : s.codec == "auto" && (s.platform == "twitch-archive" || s.platform == "discord" || s.platform == "vertical-shorts") && s.hdr == "off";
+    const QString codec = s.codec == "av1" ? "AV1" : h264 ? "H.264" : "HEVC";
     if (s.preferHardware && fams.contains("nvenc")) return QCoreApplication::translate("AiSpec", "your NVIDIA graphics card (%1)").arg(codec);
     if (s.preferHardware && fams.contains("amf")) return QCoreApplication::translate("AiSpec", "your AMD graphics card (%1)").arg(codec);
     if (s.preferHardware && fams.contains("qsv")) return QCoreApplication::translate("AiSpec", "your Intel graphics (%1)").arg(codec);
     return QCoreApplication::translate("AiSpec", "your processor (%1)").arg(codec);
+}
+
+// "4k", "1080p", 1080, "720" -> one of the allowed heights (0 = platform default).
+int pickResolution(const QJsonValue& v) {
+    QString s = v.isDouble() ? QString::number(v.toInt()) : v.toString().trimmed().toLower();
+    if (s == "4k" || s == "uhd") return 2160;
+    if (s == "2k" || s == "qhd") return 1440;
+    if (s == "fhd" || s == "full hd") return 1080;
+    if (s == "hd") return 720;
+    s.remove('p');
+    const int h = s.toInt();
+    for (int allowed : {2160, 1440, 1080, 720, 480})
+        if (h == allowed) return h;
+    return 0;
+}
+int pickFps(const QJsonValue& v) {
+    const int f = v.isDouble() ? int(std::lround(v.toDouble())) : v.toString().trimmed().toLower().remove("fps").trimmed().toInt();
+    for (int allowed : {24, 25, 30, 50, 60})
+        if (f == allowed) return f;
+    return 0;
 }
 
 }  // namespace
@@ -172,6 +194,12 @@ AiReply parseReply(const QString& modelText) {
     q.hdr = pick(s["hdr"], {"off", "pq", "hlg"}, "off", {{"none", "off"}, {"sdr", "off"}, {"hdr10", "pq"}, {"hdr", "pq"}});
     q.preferHardware = toBool(s["preferHardware"], true);
     q.audio = pick(s["audio"], {"auto", "standard", "high", "lossless"}, "auto");
+    q.codec = pick(s["codec"], {"auto", "h264", "hevc", "av1", "prores"}, "auto",
+                   {{"h.264", "h264"}, {"avc", "h264"}, {"x264", "h264"}, {"h.265", "hevc"}, {"h265", "hevc"}, {"x265", "hevc"}, {"av-1", "av1"}});
+    q.resolution = pickResolution(s["resolution"]);
+    q.fps = pickFps(s["fps"]);
+    q.container = pick(s["container"], {"auto", "mp4", "mkv", "mov"}, "auto", {{"matroska", "mkv"}, {"quicktime", "mov"}});
+    q.videoMbps = toInt(s["videoMbps"], 0, 0, 200);
     r.settings = q;
     r.name = cleanText(o["name"].toString(), 40);
     if (r.name.isEmpty()) r.name = quickPlatformName(q.platform);
@@ -248,6 +276,28 @@ AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
                 "ekran karti yok*", "ekran kartim yok*", "ekran karti olmadan", "ekran kartsiz", "islemci*", "gpu yok*", "gpu kullanma*", "gpusuz"}))
         q.preferHardware = false;
 
+    // ---- custom choices: format, size, frame rate, file type, bitrate ----
+    if (has(t, {"av1", "av-1"})) q.codec = "av1";
+    else if (has(t, {"hevc", "h265", "h.265", "x265"})) q.codec = "hevc";
+    else if (has(t, {"h264", "h.264", "avc", "x264"})) q.codec = "h264";
+    else if (has(t, {"prores"}) && q.platform != "master-intermediate") q.codec = "prores";
+    if (has(t, {"4k", "2160p", "2160", "uhd"})) q.resolution = 2160;
+    else if (has(t, {"1440p", "1440", "2k", "qhd"})) q.resolution = 1440;
+    else if (has(t, {"1080p", "1080", "full hd", "fhd"})) q.resolution = 1080;
+    else if (has(t, {"720p", "720"})) q.resolution = 720;
+    else if (has(t, {"480p", "480"})) q.resolution = 480;
+    {
+        static const QRegularExpression fpsRx("\\b(24|25|30|50|60)\\s*(fps|frames|kare)");
+        const auto m = fpsRx.match(t);
+        if (m.hasMatch()) q.fps = m.captured(1).toInt();
+        static const QRegularExpression mbpsRx("\\b(\\d{1,3})\\s*(mbps|mb/s|mbit)");
+        const auto b = mbpsRx.match(t);
+        if (b.hasMatch()) q.videoMbps = std::clamp(b.captured(1).toInt(), 1, 200);
+    }
+    if (has(t, {"mkv", "matroska"})) q.container = "mkv";
+    else if (has(t, {".mov", "mov file", "quicktime"})) q.container = "mov";
+    else if (has(t, {"mp4"})) q.container = "mp4";
+
     AiReply r;
     r.kind = AiReply::Apply;
     r.settings = q;
@@ -283,6 +333,14 @@ AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
         QString enc = QCoreApplication::translate("AiSpec", "It encodes with %1.").arg(encoderPhrase(q, fams));
         if (q.hdr != "off") enc += ' ' + QCoreApplication::translate("AiSpec", "HDR is kept.");
         says << enc;
+    }
+    if (q.platform != "audio-master") {
+        QStringList custom;
+        if (q.resolution > 0) custom << QCoreApplication::translate("AiSpec", "%1p").arg(q.resolution);
+        if (q.fps > 0) custom << QCoreApplication::translate("AiSpec", "%1 frames per second").arg(q.fps);
+        if (q.videoMbps > 0) custom << QCoreApplication::translate("AiSpec", "about %1 Mb/s").arg(q.videoMbps);
+        if (q.container != "auto") custom << QCoreApplication::translate("AiSpec", "an %1 file").arg(q.container.toUpper());
+        if (!custom.isEmpty()) says << QCoreApplication::translate("AiSpec", "As you asked: %1.").arg(custom.join(", "));
     }
     if (q.platform != "audio-master" && q.platform != "master-intermediate") {
         if (q.audio == "lossless") says << QCoreApplication::translate("AiSpec", "The sound is saved without loss, which makes the file bigger.");
@@ -330,7 +388,9 @@ R"P(You are the scene assistant inside Reflekt Studio, an app that exports video
 
 Reply with exactly ONE JSON object and nothing else (no markdown, no code fences). It is one of:
 {"action":"ask","question":"<one short plain-language question>","options":["<2-4 short answers>"]}
-{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless"},"name":"<short scene name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
+{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless","codec":"auto|h264|hevc|av1|prores","resolution":0|2160|1440|1080|720|480,"fps":0|24|25|30|50|60,"container":"auto|mp4|mkv|mov","videoMbps":<0-200>},"name":"<short preset name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
+
+You are designing a NEW custom export preset that is saved in the user's library: platform is only the starting point, and the other settings shape it to exactly what the user described.
 
 Settings:
 - platform, where the video goes:
@@ -346,11 +406,17 @@ Settings:
 - hdr: off unless the user mentions HDR; pq = HDR10, hlg = HLG.
 - preferHardware: true = use the graphics card's video encoder when there is one (much faster, recommended); false = processor only. The app picks the concrete encoder from the hardware below; never name encoders the hardware doesn't have.
 - audio: auto = the platform's usual audio (recommended); standard = AAC 160 kb/s; high = AAC 320 kb/s; lossless = ALAC/FLAC, much larger. master-intermediate and audio-master are always lossless.
+- codec: auto = the platform's usual format. h264 = plays everywhere; hevc = same quality in about half the size; av1 = smallest files, but choose it only when the user asks for AV1 or the hardware list above shows an AV1 encoder (otherwise it is slow software encoding); prores = huge editing files.
+- resolution: output height (the short side for vertical); 0 = keep the platform's default. Only set it when the user asks for a size (4K = 2160, 1440p, 1080p, 720p, 480p) or it clearly helps (e.g. 720p for a tiny file).
+- fps: 0 = as the sequence; set 24/25/30/50/60 only when asked.
+- container: auto unless the user names a file type (mkv survives interrupted exports; mov for Apple/editing).
+- videoMbps: 0 = constant quality from "quality" (recommended); set a bitrate only when the user asks for one or a size limit per minute.
 
 Hardware on this PC: )P") + hardwareText + QString::fromUtf8(R"P(
 
 Rules:
 - Apply directly whenever the description is clear enough, with sensible defaults for anything not mentioned.
+- The name describes this preset (e.g. "Tiny 720p clips for chat", "4K60 YouTube, smallest file"), not just the platform.
 - Ask only when the answer really changes the result (for example where the video will be published when that isn't stated, or the audio quality when it matters and is unclear). At most 2 questions in the whole conversation, one per reply, each with 2-4 short options.
 - "As good as the original/raw", "lossless" or "no quality loss" for the picture means quality 90-95, not a lossless codec. "Smallest file" means speedVsSize 80-90.
 - The explanation says in plain words what was chosen and why, and names the encoder in plain words, e.g. "your NVIDIA graphics card (HEVC)" or "your processor (H.264)".
@@ -361,7 +427,8 @@ Rules:
 QVariantMap replyToMap(const AiReply& r) {
     const QuickSettings& s = r.settings;
     return {{"settings", QVariantMap{{"platform", s.platform}, {"quality", s.quality}, {"speedVsSize", s.speedVsSize}, {"hdr", s.hdr},
-                                     {"preferHardware", s.preferHardware}, {"audio", s.audio}}},
+                                     {"preferHardware", s.preferHardware}, {"audio", s.audio}, {"codec", s.codec},
+                                     {"resolution", s.resolution}, {"fps", s.fps}, {"container", s.container}, {"videoMbps", s.videoMbps}}},
             {"name", r.name}, {"description", r.description}, {"explanation", r.explanation}};
 }
 

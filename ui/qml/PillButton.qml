@@ -54,7 +54,7 @@ Button {
         radius: Theme.radiusControl
         color: b.kind === "primary" ? (b.enabled ? (b.down ? Qt.darker(b.tint, 1.15) : b.hovered ? Qt.lighter(b.tint, 1.08) : b.tint) : Theme.border)
              : b.kind === "ghost" ? (b.down ? Theme.border : b.hovered ? Theme.hover : "transparent")
-             : (b.down ? Theme.border : b.hovered ? Theme.hover : Theme.surfaceSolid)
+             : (b.down ? Theme.pressedSolid : b.hovered ? Theme.hoverSolid : Theme.surfaceSolid)
         border.width: b.kind === "secondary" ? 1 : 0
         border.color: Theme.border
         Behavior on color { enabled: b.hovered || b.down; ColorAnimation { duration: Theme.fast } }  // not on theme switches

@@ -30,11 +30,19 @@ GlassPanel {
         Sep { visible: bar.expert }
         Cell { visible: bar.expert; text: studio.hardwareSummary.join("  ") }
         Sep { visible: bar.expert && !!bar.doc }
-        Cell {
+        // Problems: an icon and plain words ("No problems", "2 warnings").
+        RowLayout {
             visible: !!bar.doc
-            text: bar.doc ? (bar.doc.errorCount ? qsTr("✖ %n error(s)", "", bar.doc.errorCount) + "  " : "")
-                          + (bar.doc.warningCount ? qsTr("⚠ %n warning(s)", "", bar.doc.warningCount) : (bar.doc.errorCount ? "" : qsTr("✓ no problems"))) : ""
-            color: bar.doc && bar.doc.errorCount ? Theme.err : bar.doc && bar.doc.warningCount ? Theme.warn : Theme.ok
+            spacing: 5
+            readonly property int errors: bar.doc ? bar.doc.errorCount : 0
+            readonly property int warnings: bar.doc ? bar.doc.warningCount : 0
+            readonly property color tone: errors ? Theme.err : warnings ? Theme.warn : Theme.ok
+            Icon { name: parent.errors ? "error" : parent.warnings ? "warning" : "ok"; size: 12; color: parent.tone }
+            Cell {
+                color: parent.tone
+                text: parent.errors ? Theme.countText("error", parent.errors) + (parent.warnings ? " · " + Theme.countText("warning", parent.warnings) : "")
+                    : parent.warnings ? Theme.countText("warning", parent.warnings) : qsTr("No problems")
+            }
         }
         Sep { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute }
         Cell { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute; text: bar.doc && bar.doc.estimate.mbPerMinute ? qsTr("≈ %1 MB/min").arg(bar.doc.estimate.mbPerMinute.toFixed(0)) : "" }

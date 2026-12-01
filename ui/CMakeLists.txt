@@ -24,4 +24,25 @@ qt_add_qml_module(reflekt_ui
     qml/UpdatesSection.qml
     qml/UpdateBanner.qml
     qml/ToggleSwitch.qml
-    qml/SegmentedControl.qml)
+    qml/SegmentedControl.qml
+    qml/PopupSurface.qml)
+
+# ReflektStyle: Reflekt's look for the stock controls (menus, dropdowns, tooltips, dialogs,
+# number boxes, scroll bars), so every one of them is rounded and themed without call-site
+# changes. Everything else falls back to the Basic style. Set with QQuickStyle::setStyle("ReflektStyle").
+qt_add_library(reflekt_style STATIC)
+qt_add_qml_module(reflekt_style
+  URI ReflektStyle
+  OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ReflektStyle
+  VERSION 1.0
+  IMPORTS QtQuick.Controls.Basic
+  QML_FILES
+    style/Menu.qml
+    style/MenuItem.qml
+    style/MenuSeparator.qml
+    style/ToolTip.qml
+    style/ComboBox.qml
+    style/SpinBox.qml
+    style/Dialog.qml
+    style/DialogButtonBox.qml
+    style/ScrollBar.qml)

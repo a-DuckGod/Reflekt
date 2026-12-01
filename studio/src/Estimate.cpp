@@ -33,10 +33,12 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
     const QJsonArray nodes = scene["nodes"].toArray();
     const QJsonArray links = scene["links"].toArray();
 
-    // Output resolution: honour scale filters with explicit sizes upstream of the encoder.
-    auto outSize = [&](const QString& encId, int& w, int& h) {
+    // Output resolution and frame rate: honour scale filters with explicit sizes and fps filters
+    // upstream of the encoder.
+    auto outSize = [&](const QString& encId, int& w, int& h, double& f) {
         w = width;
         h = height;
+        f = fps;
         QString cur = encId;
         for (int guard = 0; guard < 32; ++guard) {
             QString src;
@@ -51,6 +53,10 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
                 int sw = o["w"].toString().toInt(), sh = o["h"].toString().toInt();
                 if (sh > 0 && sw > 0) { w = sw; h = sh; }
                 else if (sh > 0) { w = int(std::lround(double(width) * sh / height / 2)) * 2; h = sh; }
+            }
+            if (d["filter"] == "fps") {
+                const double v = d["options"].toObject()["fps"].toString().toDouble();
+                if (v > 0) f = v;
             }
             cur = src;
         }
@@ -76,8 +82,9 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
             continue;
         }
         int w, h;
-        outSize(n["id"].toString(), w, h);
-        const double pixRate = double(w) * h * fps;
+        double f;
+        outSize(n["id"].toString(), w, h, f);
+        const double pixRate = double(w) * h * f;
         const double ref = 1920.0 * 1080 * 60;
         double bitrate = parseRate(g["bitrate"].toString());
         double maxrate = parseRate(g["maxrate"].toString());
@@ -117,7 +124,7 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
         bestV += best;
         lowV += lo;
         highV += hi;
-        basis = QString("%1×%2 at %3 fps, %4").arg(w).arg(h).arg(fps).arg(basis);
+        basis = QString("%1×%2 at %3 fps, %4").arg(w).arg(h).arg(f).arg(basis);
     }
     if (bestV <= 0 && audioBps <= 0) return e;
     auto mbPerMin = [](double bps) { return bps * 60 / 8 / 1e6; };

@@ -83,7 +83,7 @@ Item {
                             Layout.preferredWidth: 1
                             implicitHeight: 62
                             radius: Theme.radiusCard
-                            color: tileMouse.containsMouse ? Theme.hover : Theme.surfaceSolid
+                            color: tileMouse.pressed ? Theme.pressedSolid : tileMouse.containsMouse ? Theme.hoverSolid : Theme.surfaceSolid
                             border.width: 1
                             border.color: tileMouse.containsMouse ? Theme.borderStrong : Theme.border
                             Behavior on color { ColorAnimation { duration: Theme.fast } }

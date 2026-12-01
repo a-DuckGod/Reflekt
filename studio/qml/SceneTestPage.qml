@@ -141,7 +141,7 @@ Item {
                 Chip {
                     visible: page.t.result !== "" || page.t.running
                     text: page.t.running ? qsTr("running") : page.t.success ? qsTr("passed") : qsTr("failed")
-                    glyph: page.t.running ? "…" : page.t.success ? "✓" : "✖"
+                    icon: page.t.running ? "" : page.t.success ? "ok" : "error"
                     tone: page.t.running ? Theme.accentText : page.t.success ? Theme.ok : Theme.err
                     filled: true
                 }

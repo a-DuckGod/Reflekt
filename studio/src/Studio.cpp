@@ -1,5 +1,6 @@
 #include "Studio.h"
 
+#include "Estimate.h"
 #include "JsonDiff.h"
 #include "QuickGen.h"
 
@@ -191,6 +192,11 @@ void Studio::openScene(const QString& id) {
         i = docs_.size() - 1;
         emit docsChanged();
     }
+    showDoc(i);
+}
+
+void Studio::showDoc(int i) {
+    if (i < 0 || i >= docs_.size()) return;
     setCurrentIndex(i);
     if (page_ != "quick" && page_ != "graph") setPage(docs_[i]->document().contains("quick") && !docs_[i]->quickDetached() ? "quick" : "graph");
 }
@@ -263,6 +269,19 @@ QString Studio::newScene(const QString& templ) {
     openScene(s["id"].toString());
     setPage(templ == "quick" ? "quick" : "graph");
     return s["id"].toString();
+}
+
+QVariantMap Studio::previewQuick(const QVariantMap& settings) const {
+    const QuickResult r = generateQuick(QuickSettings::fromJson(QJsonObject::fromVariantMap(settings)), usableEncoders());
+    const SizeEstimate e = estimateSize(r.scene);
+    QString video, container;
+    for (const auto& v : r.scene["nodes"].toArray()) {
+        const QJsonObject n = v.toObject(), d = n["data"].toObject();
+        if (n["type"] == "encoder" && d["media"] == "video") video = d["encoder"].toString();
+        if (n["type"] == "muxer") container = d["format"].toString();
+    }
+    return {{"mbPerMinute", e.mbPerMinute}, {"low", e.lowMbPerMinute}, {"high", e.highMbPerMinute},
+            {"notes", r.notes}, {"video", video}, {"container", container}};
 }
 
 QString Studio::newQuickScene(const QVariantMap& settings, const QString& name, const QString& description) {

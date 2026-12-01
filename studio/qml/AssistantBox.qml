@@ -3,10 +3,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Reflekt.Ui
 
-// "Describe your export in your own words": the scene assistant's box. On Home it creates a
-// new scene from the answer; on the Quick page it applies the answer to the open scene.
+// "Describe your export in your own words": the scene assistant's box. The assistant designs a
+// custom preset, shown here as an editable draft (name, starting point, sliders, every option,
+// with a live size estimate); nothing is saved until "Save preset" (Home) or "Apply" (Quick page).
 // The assistant itself (C++ `assistant`) is shared, so a box only follows a conversation it
-// started (or a shared one: owner null, e.g. after Home created the scene).
+// started (or a shared one: owner null).
 Rectangle {
     id: box
     property bool createsScene: true
@@ -41,25 +42,42 @@ Rectangle {
         submit(t)
     }
 
-    function qualityWords(q) { return q >= 90 ? qsTr("looks like the original") : q >= 70 ? qsTr("high quality") : q >= 40 ? qsTr("balanced quality") : qsTr("small file first") }
-    function audioWords(a) { return a === "lossless" ? qsTr("lossless sound") : a === "high" ? qsTr("high-quality sound") : a === "standard" ? qsTr("standard sound") : qsTr("usual sound") }
-
-    Connections {
-        target: assistant
-        function onResultReady(r) {
-            if (box.owner !== box) return
-            if (box.createsScene) {
-                // The new scene opens on the Quick page; its box shows the explanation.
-                ApplicationWindow.window.assistantOwner = null
-                studio.newQuickScene(r.settings, r.name, r.description)
-                return
-            }
-            if (!box.doc) return
-            box.doc.applyQuick(r.settings)
-            if (box.doc.name.indexOf(qsTr("New scene")) === 0 && r.name) box.doc.name = r.name
-            if (box.doc.description === "" && r.description) box.doc.description = r.description
-            ApplicationWindow.window.assistantOwner = null
-        }
+    // ---- the draft preset ----
+    property var draft: ({})
+    property string draftName: ""
+    property string draftDesc: ""
+    property bool draftMore: false
+    readonly property bool draftVideo: draft.platform !== "audio-master"
+    readonly property bool draftTuning: draftVideo && draft.platform !== "master-intermediate"
+    readonly property var preview: st === "done" && draft.platform ? studio.previewQuick(draft) : ({})
+    onStChanged: if (st === "done") loadDraft()
+    function loadDraft() {
+        const r = assistant.result || {}
+        draft = Object.assign({}, r.settings || {})
+        draftName = r.name || ""
+        draftDesc = r.description || ""
+        draftMore = false
+    }
+    function setDraft(key, value) {
+        const d = Object.assign({}, draft)
+        d[key] = value
+        draft = d
+    }
+    function finish() {
+        ApplicationWindow.window.assistantOwner = null
+        assistant.reset()
+    }
+    function saveDraft() {  // a new scene in the library, opened on the Quick page
+        const d = draft, name = draftName.trim() || studio.platformNames[d.platform], desc = draftDesc
+        finish()
+        studio.newQuickScene(d, name, desc)
+    }
+    function applyDraft() {  // to the scene open on the Quick page
+        if (!doc) return
+        doc.applyQuick(draft)
+        if (doc.name.indexOf(qsTr("New scene")) === 0 && draftName.trim() !== "") doc.name = draftName.trim()
+        if (doc.description === "" && draftDesc !== "") doc.description = draftDesc
+        finish()
     }
 
     implicitHeight: col.implicitHeight + 2 * Theme.s4
@@ -85,7 +103,9 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true
-                text: box.st === "question" ? qsTr("One quick question") : box.st === "done" ? qsTr("Here's what I picked") : qsTr("Describe it in your own words")
+                text: box.st === "question" ? qsTr("One quick question")
+                    : box.st === "done" ? (box.createsScene ? qsTr("Your new preset") : qsTr("Suggested settings"))
+                    : qsTr("Describe it in your own words")
                 color: Theme.text
                 font.pixelSize: box.compact ? Theme.body : Theme.title
                 font.weight: Font.DemiBold
@@ -163,7 +183,7 @@ Rectangle {
                     Layout.alignment: Qt.AlignBottom
                     kind: "primary"
                     glyph: "send"
-                    text: box.createsScene ? qsTr("Create scene") : qsTr("Apply")
+                    text: box.createsScene ? qsTr("Create preset") : qsTr("Suggest settings")
                     enabled: input.text.trim() !== ""
                     onClicked: box.submit(input.text)
                     ToolTip.visible: hovered
@@ -248,27 +268,140 @@ Rectangle {
             }
         }
 
-        // ---- the answer ----
+        // ---- the answer: a draft preset to adjust, then save or apply ----
         ColumnLayout {
+            id: draftCol
             Layout.fillWidth: true
             visible: box.st === "done"
             spacing: Theme.s3
-            readonly property var s: assistant.result.settings || ({})
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: assistant.explanation; color: Theme.text; lineHeight: 1.15 }
-            Flow {
+            readonly property int labelWidth: 120
+
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: assistant.explanation; color: Theme.text2; lineHeight: 1.15 }
+
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                readonly property var s: parent.s
-                Chip { text: studio.platformNames[parent.s.platform] || ""; visible: text !== ""; tone: Theme.accent; filled: true }
-                Chip { text: box.qualityWords(parent.s.quality || 0); visible: parent.s.platform !== "audio-master"; tone: Theme.text2 }
-                Chip { text: parent.s.preferHardware ? qsTr("graphics card") : qsTr("processor"); visible: parent.s.platform !== "audio-master" && parent.s.platform !== "master-intermediate"; tone: Theme.text2 }
-                Chip { text: box.audioWords(parent.s.audio); visible: parent.s.platform !== "audio-master" && parent.s.platform !== "master-intermediate"; tone: Theme.text2 }
-                Chip { text: qsTr("HDR"); visible: !!parent.s.hdr && parent.s.hdr !== "off"; tone: Theme.text2 }
+                spacing: Theme.s3
+                Text { text: qsTr("Name"); color: Theme.text; font.weight: Font.DemiBold; Layout.preferredWidth: draftCol.labelWidth }
+                Field {
+                    Layout.fillWidth: true
+                    text: box.draftName
+                    placeholderText: studio.platformNames[box.draft.platform] || ""
+                    onTextEdited: box.draftName = text
+                    Accessible.name: qsTr("Preset name")
+                }
             }
             RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.s3
+                Text { text: qsTr("Starting point"); color: Theme.text; font.weight: Font.DemiBold; Layout.preferredWidth: draftCol.labelWidth }
+                BoundComboBox {
+                    readonly property var ids: studio.quickPlatforms()
+                    Layout.preferredWidth: 240
+                    model: ids.map(id => studio.platformNames[id])
+                    boundIndex: Math.max(0, ids.indexOf(box.draft.platform))
+                    onActivated: index => box.setDraft("platform", ids[index])
+                    Accessible.name: qsTr("Starting point")
+                }
+                Item { Layout.fillWidth: true }
+            }
+            LabeledSlider {
+                visible: box.draftVideo
+                Layout.fillWidth: true
+                label: qsTr("Quality")
+                value: box.draft.quality !== undefined ? box.draft.quality : 80
+                valueText: value >= 90 ? qsTr("Looks like the original") : value >= 70 ? qsTr("High") : value >= 40 ? qsTr("Balanced") : qsTr("Small")
+                leftText: qsTr("Smaller file")
+                rightText: qsTr("Visually lossless")
+                enabled: !(box.draft.videoMbps > 0) || box.draft.codec === "prores"
+                onMoved: box.setDraft("quality", Math.round(value))
+            }
+            LabeledSlider {
+                visible: box.draftTuning
+                Layout.fillWidth: true
+                label: qsTr("Speed vs size")
+                value: box.draft.speedVsSize !== undefined ? box.draft.speedVsSize : 30
+                valueText: value < 30 ? qsTr("Fast export") : value > 70 ? qsTr("Small file, slower") : qsTr("Balanced")
+                leftText: qsTr("Fastest export")
+                rightText: qsTr("Smallest file")
+                enabled: box.draft.codec !== "prores"
+                onMoved: box.setDraft("speedVsSize", Math.round(value))
+            }
+
+            // every other choice, folded like on the Quick page
+            ItemDelegate {
+                id: draftMoreToggle
+                Layout.fillWidth: true
+                implicitHeight: 30
+                leftPadding: 0; rightPadding: 0
+                background: null
+                onClicked: box.draftMore = !box.draftMore
+                contentItem: RowLayout {
+                    spacing: Theme.s2
+                    Icon {
+                        name: "chevronRight"; size: 12; color: Theme.text2
+                        rotation: box.draftMore ? 90 : 0
+                        Behavior on rotation { NumberAnimation { duration: Theme.medium; easing.type: Easing.OutCubic } }
+                    }
+                    Text { text: qsTr("More options"); color: draftMoreToggle.hovered ? Theme.text : Theme.text2; font.weight: Font.DemiBold }
+                    Text { Layout.fillWidth: true; text: box.draftMore ? "" : draftOptions.summary(); elide: Text.ElideRight; color: Theme.text3; font.pixelSize: Theme.caption }
+                }
+                Accessible.name: qsTr("More options")
+                Accessible.role: Accessible.Button
+            }
+            QuickOptions {
+                id: draftOptions
+                visible: box.draftMore
+                Layout.fillWidth: true
+                labelWidth: draftCol.labelWidth
+                s: box.draft
+                onEdit: (key, value) => box.setDraft(key, value)
+            }
+
+            // what it will make, live
+            Rectangle {
+                Layout.fillWidth: true
+                radius: Theme.radiusControl
+                color: Theme.accentSoft
+                implicitHeight: previewRow.implicitHeight + 16
+                RowLayout {
+                    id: previewRow
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 12; rightMargin: 12 }
+                    spacing: Theme.s3
+                    Icon { name: "info"; size: 14; color: Theme.accentText }
+                    Text {
+                        text: box.preview.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(box.preview.mbPerMinute.toFixed(box.preview.mbPerMinute < 10 ? 1 : 0)) : ""
+                        color: Theme.text
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: (box.preview.notes || []).join(" ")
+                        color: Theme.text2
+                        font.pixelSize: Theme.caption
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
                 spacing: Theme.s2
-                PillButton { text: qsTr("Describe something else"); onClicked: { assistant.reset(); box.focusInput() } }
-                Text { Layout.fillWidth: true; text: qsTr("Everything stays adjustable below."); visible: !box.createsScene; color: Theme.text3; font.pixelSize: Theme.caption; elide: Text.ElideRight }
+                PillButton {
+                    kind: "primary"
+                    glyph: box.createsScene ? "save" : "enter"
+                    text: box.createsScene ? qsTr("Save preset") : qsTr("Apply to this scene")
+                    onClicked: box.createsScene ? box.saveDraft() : box.applyDraft()
+                }
+                PillButton { visible: !box.createsScene; glyph: "save"; text: qsTr("Save as new preset"); onClicked: box.saveDraft() }
+                PillButton { kind: "ghost"; text: qsTr("Start over"); onClicked: { assistant.reset(); box.focusInput() } }
+                Text {
+                    Layout.fillWidth: true
+                    text: box.createsScene ? qsTr("Nothing is saved until you press Save preset.") : qsTr("Nothing changes until you apply it.")
+                    color: Theme.text3
+                    font.pixelSize: Theme.caption
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignRight
+                }
             }
         }
     }

@@ -21,6 +21,8 @@ GlassPanel {
     Settings { category: "sidebar"; property alias moreTools: side.moreTools }
 
     function importScene() { importDialog.open() }
+    function openNewMenu() { newMenu.popup(newBtn, 0, newBtn.height + 4) }
+    function closeMenus() { newMenu.dismiss() }
 
     Menu {
         id: newMenu
@@ -131,7 +133,7 @@ GlassPanel {
                 rightPadding: 10
                 topPadding: 0
                 bottomPadding: 0
-                readonly property bool isOpen: !!studio.current && studio.current.sceneId === modelData.id
+                readonly property bool isOpen: !!studio.current && studio.current.sceneId === modelData.id && (studio.page === "quick" || studio.page === "graph")
                 background: Rectangle {
                     radius: Theme.radiusControl
                     color: row.isOpen ? Theme.accentSoft : row.hovered ? Theme.hover : "transparent"
@@ -200,13 +202,35 @@ GlassPanel {
         // Testing and comparing: one click away, folded so the list stays short.
         RailItem {
             visible: !side.collapsed
-            glyph: side.moreTools ? "chevronDown" : "chevronRight"
+            glyph: "chevronRight"
+            glyphRotation: side.moreTools ? 90 : 0
             label: qsTr("More tools")
             muted: true
             onActivated: side.moreTools = !side.moreTools
+            Accessible.role: Accessible.Button
+            Accessible.description: side.moreTools ? qsTr("Expanded") : qsTr("Collapsed")
         }
-        RailItem { visible: side.collapsed || side.moreTools; rail: side.collapsed; indent: !side.collapsed; glyph: "play"; label: qsTr("Scene Test"); active: studio.page === "test"; onActivated: studio.page = "test" }
-        RailItem { visible: side.collapsed || side.moreTools; rail: side.collapsed; indent: !side.collapsed; glyph: "compare"; label: qsTr("Compare scenes"); active: studio.page === "diff"; onActivated: studio.page = "diff" }
+        // Slides open and closed. It carries its own gap above (the -s2 margin cancels the
+        // layout's spacing), so when closed it takes no room at all.
+        Item {
+            id: moreBox
+            property real reveal: side.collapsed || side.moreTools ? 1 : 0
+            Behavior on reveal { NumberAnimation { duration: Theme.medium; easing.type: Easing.OutCubic } }
+            Layout.fillWidth: true
+            Layout.topMargin: -Theme.s2
+            Layout.preferredHeight: Math.round(moreBox.reveal * (Theme.s2 + moreCol.implicitHeight))
+            clip: true
+            ColumnLayout {
+                id: moreCol
+                y: Theme.s2 - Math.round((1 - moreBox.reveal) * 8)
+                width: parent.width
+                spacing: Theme.s2
+                opacity: moreBox.reveal
+                enabled: moreBox.reveal > 0.5
+                RailItem { rail: side.collapsed; indent: !side.collapsed; glyph: "play"; label: qsTr("Scene Test"); active: studio.page === "test"; onActivated: studio.page = "test" }
+                RailItem { rail: side.collapsed; indent: !side.collapsed; glyph: "compare"; label: qsTr("Compare scenes"); active: studio.page === "diff"; onActivated: studio.page = "diff" }
+            }
+        }
     }
 
     // A tool row: icon and label, or the icon alone (with a tooltip) on the rail.
@@ -218,6 +242,7 @@ GlassPanel {
         property bool rail: false
         property bool muted: false   // a group toggle rather than a destination
         property bool indent: false  // inside a group
+        property real glyphRotation: 0
         signal activated()
         Layout.fillWidth: true
         implicitHeight: item.rail ? 40 : 34
@@ -241,6 +266,8 @@ GlassPanel {
                 color: item.active ? Theme.accentText : Theme.text2
                 x: item.rail ? (parent.width - width) / 2 : 0
                 width: 18
+                rotation: item.glyphRotation
+                Behavior on rotation { NumberAnimation { duration: Theme.medium; easing.type: Easing.OutCubic } }
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {

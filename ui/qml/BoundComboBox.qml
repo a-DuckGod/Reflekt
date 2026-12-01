@@ -19,7 +19,7 @@ ComboBox {
     background: Rectangle {
         implicitWidth: 120
         radius: Theme.radiusControl
-        color: c.down ? Theme.hover : Theme.surfaceSolid
+        color: c.down ? Theme.pressedSolid : c.hovered ? Theme.hoverSolid : Theme.surfaceSolid
         border.width: 1
         border.color: c.visualFocus || c.popup.visible ? Theme.accent : c.hovered ? Theme.borderStrong : Theme.border
         Behavior on border.color { ColorAnimation { duration: Theme.fast } }

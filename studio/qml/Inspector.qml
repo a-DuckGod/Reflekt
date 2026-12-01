@@ -230,7 +230,7 @@ GlassPanel {
                     Text { text: qsTr("Shown as the tooltip in Premiere's list and in the library."); color: Theme.text3; font.pixelSize: Theme.caption; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 }
                 SectionHeader { text: qsTr("Checks") }
-                Text { visible: !!insp.doc && insp.doc.findings.length === 0; text: "✓ " + qsTr("No problems found"); color: Theme.ok }
+                Row { visible: !!insp.doc && insp.doc.findings.length === 0; spacing: 6; Icon { name: "ok"; size: 13; color: Theme.ok; anchors.verticalCenter: parent.verticalCenter } Text { text: qsTr("No problems found"); color: Theme.ok } }
                 Repeater {
                     model: insp.doc ? insp.doc.findings : []
                     delegate: ColumnLayout {
@@ -612,7 +612,7 @@ GlassPanel {
                 Layout.fillWidth: true
                 spacing: 6
                 Chip { text: enc.info.longName || insp.d.encoder || ""; tone: Theme.text2 }
-                Chip { visible: !!enc.info.hardware; text: enc.info.usable ? qsTr("GPU ✓") : qsTr("GPU unavailable"); tone: enc.info.usable ? Theme.ok : Theme.err; filled: true }
+                Chip { visible: !!enc.info.hardware; icon: enc.info.usable ? "check" : ""; text: enc.info.usable ? qsTr("GPU") : qsTr("GPU unavailable"); tone: enc.info.usable ? Theme.ok : Theme.err; filled: true }
                 Chip { visible: !!enc.info.experimental; text: qsTr("experimental"); tone: Theme.warn }
             }
             Text { visible: !!enc.info.reason; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.err; text: enc.info.reason || "" }

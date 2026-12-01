@@ -48,8 +48,17 @@ ApplicationWindow {
             if (text) homePage.assistantBox.submit(text)
         })
     }
-    // Screenshots: the assistant in a canned state, on Home or the Quick page.
-    function assistantDemo(kind) { assistantOwner = null; assistant.showDemo(kind) }
+    // Screenshots: the assistant in a canned state, on Home or the Quick page ("done+more": the
+    // draft's More options open).
+    function assistantDemo(kind) {
+        assistantOwner = null
+        assistant.showDemo(kind.split("+")[0])
+        if (kind.indexOf("+more") >= 0) Qt.callLater(() => { homePage.assistantBox.draftMore = true })
+    }
+    // Screenshots: menus and folded sections open without touching the saved settings.
+    function openNewMenu() { sidebar.openNewMenu() }
+    function closeMenus() { sidebar.closeMenus() }
+    property bool quickMoreForced: false
 
     CommandPalette {
         id: palette_
@@ -298,7 +307,7 @@ ApplicationWindow {
         implicitHeight: status.implicitHeight + Theme.gap
         StatusBar {
             id: status
-            doc: win.doc
+            doc: win.docPage ? win.doc : null  // the scene's problems and size only while it is on screen
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Theme.gap; rightMargin: Theme.gap }
         }
     }

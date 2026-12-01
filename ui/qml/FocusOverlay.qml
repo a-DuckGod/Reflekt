@@ -11,7 +11,16 @@ Item {
     anchors.fill: parent
     z: 1000000
 
-    readonly property bool show: active && !!target && target.visible && target.width > 0 && target !== overlay.parent
+    // Not around a whole menu or dropdown list: their rows show the keyboard position themselves.
+    readonly property bool show: active && !!target && target.visible && target.width > 0 && target !== overlay.parent && !popupList(target)
+    function isPopupItem(item) { return String(item).indexOf("QQuickPopupItem") === 0 }
+    function popupList(item) {
+        if (isPopupItem(item)) return true
+        if (item.contentY === undefined || item.currentIndex === undefined) return false  // only a list inside a popup
+        for (let p = item.parent; p; p = p.parent)
+            if (isPopupItem(p)) return true
+        return false
+    }
     property rect box: Qt.rect(0, 0, 0, 0)
 
     function update() {

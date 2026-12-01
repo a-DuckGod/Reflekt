@@ -85,6 +85,11 @@
         "hdr": { "enum": ["off", "pq", "hlg"] },
         "preferHardware": { "type": "boolean", "default": true },
         "audio": { "enum": ["auto", "standard", "high", "lossless"], "default": "auto", "description": "auto = the platform's usual audio; standard = AAC 160k; high = AAC 320k; lossless = ALAC in MP4 / FLAC in MKV. Ignored by master-intermediate and audio-master (always lossless)." },
+        "codec": { "enum": ["auto", "h264", "hevc", "av1", "prores"], "default": "auto", "description": "Video format; auto = the platform's usual one." },
+        "resolution": { "enum": [0, 2160, 1440, 1080, 720, 480], "default": 0, "description": "Output height (the short side for vertical-shorts); 0 = the platform's default." },
+        "fps": { "enum": [0, 24, 25, 30, 50, 60], "default": 0, "description": "Output frame rate; 0 = as the sequence." },
+        "container": { "enum": ["auto", "mp4", "mkv", "mov"], "default": "auto", "description": "File type; auto = the platform's usual one. ProRes never goes in MP4 (MOV instead)." },
+        "videoMbps": { "type": "integer", "minimum": 0, "maximum": 200, "default": 0, "description": "Average video bitrate in Mb/s; 0 = constant quality from 'quality'." },
         "targetSizeMB": { "type": ["number", "null"], "minimum": 1 },
         "detached": { "type": "boolean", "description": "true once the graph was edited in Advanced mode in a way Quick mode cannot express." }
       },

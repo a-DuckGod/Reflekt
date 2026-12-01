@@ -34,6 +34,11 @@ QtObject {
     readonly property color warn: dark ? "#F0A43A" : "#9A5B00"
     readonly property color err: dark ? "#FF7A7A" : "#C22F2F"
     readonly property color hover: dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.045)
+    // Hover over a solid card, as one opaque colour: animating a solid colour to the translucent
+    // `hover` passes through a dark half-transparent grey (the flash on Home's tiles).
+    readonly property color hoverSolid: Qt.tint(surfaceSolid, hover)
+    readonly property color accentSoftSolid: Qt.tint(surfaceSolid, accentSoft)
+    readonly property color pressedSolid: Qt.tint(surfaceSolid, dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.08))
 
     // glass: the backdrop behind the panels, the light edge on top of a panel, and the
     // soft dark ring that lifts opaque floating pieces (toast, minimap, popups)
@@ -46,6 +51,11 @@ QtObject {
     readonly property color shadow: dark ? Qt.rgba(0, 0, 0, 0.30) : Qt.rgba(30/255, 40/255, 80/255, 0.10)
 
     function mediaColor(m) { return m === "video" ? video : m === "audio" ? audio : data }
+    // "1 warning" / "3 warnings", "1 error" / "2 errors" (no "(s)" in English).
+    function countText(kind, n) {
+        if (kind === "error") return n === 1 ? qsTr("1 error") : qsTr("%1 errors").arg(n)
+        return n === 1 ? qsTr("1 warning") : qsTr("%1 warnings").arg(n)
+    }
     function severityLabel(s) { return s === "error" ? qsTr("Error") : s === "warning" ? qsTr("Warning") : qsTr("Note") }
     function severityColor(s) { return s === "error" ? err : s === "warning" ? warn : s === "info" ? text2 : ok }
 
@@ -77,7 +87,8 @@ QtObject {
         close: "", minimize: "", maximize: "", restore: "", importFile: "",
         quick: "", graph: "", theme: "", chevronRight: "", collapse: "", expand: "",
         enter: "",
-        assistant: "", home: "", chevronDown: "", send: "", info: ""
+        assistant: "", home: "", chevronDown: "", send: "", info: "",
+        check: "", ok: "", warning: "", error: "", edit: "", save2: ""
     })
     readonly property int caption: 12
     readonly property int body: 14

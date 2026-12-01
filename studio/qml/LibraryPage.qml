@@ -83,7 +83,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 4
                             Repeater { model: modelData.tags.slice(0, 4); delegate: Chip { required property string modelData; text: modelData } }
-                            Chip { visible: modelData.missing.length > 0; glyph: "✖"; text: qsTr("needs %1").arg(modelData.missing.join(", ")); tone: Theme.warn; filled: true }
+                            Chip { visible: modelData.missing.length > 0; icon: "warning"; text: qsTr("needs %1").arg(modelData.missing.join(", ")); tone: Theme.warn; filled: true }
                         }
                         RowLayout {
                             Layout.fillWidth: true

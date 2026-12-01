@@ -97,8 +97,12 @@ public:
     // ---- scenes ----
     Q_INVOKABLE void openScene(const QString& id);
     Q_INVOKABLE void closeDoc(int index);
+    // Bring an open scene to the front, on its own page (from Home or a tool page too).
+    Q_INVOKABLE void showDoc(int index);
     Q_INVOKABLE QString newScene(const QString& templ);  // quick | simple | filters | blank
     // A saved, opened Quick scene with these settings (QuickSettings keys; missing ones default).
+    // What Quick settings would make, without saving: {mbPerMinute, low, high, notes, video, container}.
+    Q_INVOKABLE QVariantMap previewQuick(const QVariantMap& settings) const;
     Q_INVOKABLE QString newQuickScene(const QVariantMap& settings, const QString& name = {}, const QString& description = {});
     Q_INVOKABLE QString duplicateScene(const QString& id);
     Q_INVOKABLE bool renameScene(const QString& id, const QString& name);

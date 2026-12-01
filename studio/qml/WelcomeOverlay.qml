@@ -140,7 +140,7 @@ Popup {
                         Layout.fillWidth: true
                         implicitHeight: optRow.implicitHeight + 2 * Theme.s3
                         radius: Theme.radiusCard
-                        color: on ? Theme.accentSoft : optMouse.containsMouse ? Theme.hover : Theme.surfaceSolid
+                        color: on ? Theme.accentSoftSolid : optMouse.containsMouse ? Theme.hoverSolid : Theme.surfaceSolid
                         border.width: on ? 2 : 1
                         border.color: on ? Theme.accent : Theme.border
                         RowLayout {

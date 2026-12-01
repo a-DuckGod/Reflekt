@@ -37,138 +37,163 @@
 <context>
     <name>AiSpec</name>
     <message>
-        <location filename="../src/AiSpec.cpp" line="85"/>
+        <location filename="../src/AiSpec.cpp" line="86"/>
         <source>your processor (Apple ProRes)</source>
         <translation>işlemciniz (Apple ProRes)</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="88"/>
+        <location filename="../src/AiSpec.cpp" line="90"/>
         <source>your NVIDIA graphics card (%1)</source>
         <translation>NVIDIA ekran kartınız (%1)</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="89"/>
+        <location filename="../src/AiSpec.cpp" line="91"/>
         <source>your AMD graphics card (%1)</source>
         <translation>AMD ekran kartınız (%1)</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="90"/>
+        <location filename="../src/AiSpec.cpp" line="92"/>
         <source>your Intel graphics (%1)</source>
         <translation>Intel grafikleriniz (%1)</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="91"/>
+        <location filename="../src/AiSpec.cpp" line="93"/>
         <source>your processor (%1)</source>
         <translation>işlemciniz (%1)</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="258"/>
+        <location filename="../src/AiSpec.cpp" line="308"/>
         <source>best quality, small file</source>
         <translation>en iyi kalite, küçük dosya</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="259"/>
+        <location filename="../src/AiSpec.cpp" line="309"/>
         <source>best quality</source>
         <translation>en iyi kalite</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="260"/>
+        <location filename="../src/AiSpec.cpp" line="310"/>
         <source>small file</source>
         <translation>küçük dosya</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="261"/>
+        <location filename="../src/AiSpec.cpp" line="311"/>
         <source>fast export</source>
         <translation>hızlı dışa aktarma</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="264"/>
+        <location filename="../src/AiSpec.cpp" line="314"/>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="266"/>
+        <location filename="../src/AiSpec.cpp" line="316"/>
         <location filename="../src/AiAssistant.cpp" line="211"/>
         <source>Made by the scene assistant from: %1</source>
         <translation>Sahne asistanı tarafından şundan oluşturuldu: %1</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="269"/>
+        <location filename="../src/AiSpec.cpp" line="319"/>
         <source>This scene is made for YouTube uploads.</source>
         <translation>Bu sahne YouTube yüklemeleri için hazırlandı.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="270"/>
+        <location filename="../src/AiSpec.cpp" line="320"/>
         <source>This scene is made for saving streams.</source>
         <translation>Bu sahne yayınları kaydetmek için hazırlandı.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="271"/>
+        <location filename="../src/AiSpec.cpp" line="321"/>
         <source>This scene keeps files small enough to share in chats like Discord.</source>
         <translation>Bu sahne dosyaları Discord gibi sohbetlerde paylaşılacak kadar küçük tutar.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="272"/>
+        <location filename="../src/AiSpec.cpp" line="322"/>
         <source>This scene makes vertical videos for Shorts, TikTok and Reels.</source>
         <translation>Bu sahne Shorts, TikTok ve Reels için dikey videolar oluşturur.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="273"/>
+        <location filename="../src/AiSpec.cpp" line="323"/>
         <source>This scene keeps a high-quality copy of your recordings.</source>
         <translation>Bu sahne kayıtlarınızın yüksek kaliteli bir kopyasını saklar.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="274"/>
+        <location filename="../src/AiSpec.cpp" line="324"/>
         <source>This scene makes a large, high-quality master file for further editing.</source>
         <translation>Bu sahne sonraki düzenlemeler için büyük, yüksek kaliteli bir ana dosya oluşturur.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="275"/>
+        <location filename="../src/AiSpec.cpp" line="325"/>
         <source>This scene saves only the sound, without any loss.</source>
         <translation>Bu sahne yalnızca sesi, hiç kayıp olmadan kaydeder.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="278"/>
+        <location filename="../src/AiSpec.cpp" line="328"/>
         <source>It keeps the picture looking like the original while making the file as small as it can, so exporting takes a bit longer.</source>
         <translation>Görüntüyü orijinal gibi tutarken dosyayı olabildiğince küçültür, bu yüzden dışa aktarma biraz daha uzun sürer.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="279"/>
+        <location filename="../src/AiSpec.cpp" line="329"/>
         <source>It keeps the picture looking like the original.</source>
         <translation>Görüntüyü orijinal gibi tutar.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="280"/>
+        <location filename="../src/AiSpec.cpp" line="330"/>
         <source>It makes the file as small as it can, so exporting takes a bit longer.</source>
         <translation>Dosyayı olabildiğince küçültür, bu yüzden dışa aktarma biraz daha uzun sürer.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="281"/>
+        <location filename="../src/AiSpec.cpp" line="331"/>
         <source>It favours a quick export over the smallest file.</source>
         <translation>En küçük dosya yerine hızlı dışa aktarmayı önceler.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="282"/>
+        <location filename="../src/AiSpec.cpp" line="332"/>
         <source>It balances picture quality and file size.</source>
         <translation>Görüntü kalitesi ile dosya boyutu arasında denge kurar.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="283"/>
+        <location filename="../src/AiSpec.cpp" line="333"/>
         <source>It encodes with %1.</source>
         <translation>Kodlamayı %1 ile yapar.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="284"/>
+        <location filename="../src/AiSpec.cpp" line="334"/>
         <source>HDR is kept.</source>
         <translation>HDR korunur.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="288"/>
+        <location filename="../src/AiSpec.cpp" line="339"/>
+        <source>%1p</source>
+        <translation>%1p</translation>
+    </message>
+    <message>
+        <location filename="../src/AiSpec.cpp" line="340"/>
+        <source>%1 frames per second</source>
+        <translation>saniyede %1 kare</translation>
+    </message>
+    <message>
+        <location filename="../src/AiSpec.cpp" line="341"/>
+        <source>about %1 Mb/s</source>
+        <translation>yaklaşık %1 Mb/s</translation>
+    </message>
+    <message>
+        <location filename="../src/AiSpec.cpp" line="342"/>
+        <source>an %1 file</source>
+        <translation>%1 dosyası</translation>
+    </message>
+    <message>
+        <location filename="../src/AiSpec.cpp" line="343"/>
+        <source>As you asked: %1.</source>
+        <translation>İstediğiniz gibi: %1.</translation>
+    </message>
+    <message>
+        <location filename="../src/AiSpec.cpp" line="346"/>
         <source>The sound is saved without loss, which makes the file bigger.</source>
         <translation>Ses kayıpsız kaydedilir, bu da dosyayı büyütür.</translation>
     </message>
     <message>
-        <location filename="../src/AiSpec.cpp" line="289"/>
+        <location filename="../src/AiSpec.cpp" line="347"/>
         <source>The sound uses high-quality AAC (320 kb/s).</source>
         <translation>Ses yüksek kaliteli AAC (320 kb/s) kullanır.</translation>
     </message>
@@ -176,194 +201,248 @@
 <context>
     <name>AssistantBox</name>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="44"/>
-        <source>looks like the original</source>
-        <translation>orijinal gibi görünür</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="44"/>
-        <source>high quality</source>
-        <translation>yüksek kalite</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="44"/>
-        <source>balanced quality</source>
-        <translation>dengeli kalite</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="44"/>
-        <source>small file first</source>
-        <translation>önce küçük dosya</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="45"/>
-        <source>lossless sound</source>
-        <translation>kayıpsız ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="45"/>
-        <source>high-quality sound</source>
-        <translation>yüksek kaliteli ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="45"/>
-        <source>standard sound</source>
-        <translation>standart ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="45"/>
-        <source>usual sound</source>
-        <translation>olağan ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/AssistantBox.qml" line="59"/>
+        <location filename="../qml/AssistantBox.qml" line="78"/>
         <source>New scene</source>
         <translation>Yeni sahne</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="88"/>
+        <location filename="../qml/AssistantBox.qml" line="106"/>
         <source>One quick question</source>
         <translation>Kısa bir soru</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="88"/>
-        <source>Here&apos;s what I picked</source>
-        <translation>Seçtiklerim şunlar</translation>
+        <location filename="../qml/AssistantBox.qml" line="107"/>
+        <source>Your new preset</source>
+        <translation>Yeni hazır ayarınız</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="88"/>
+        <location filename="../qml/AssistantBox.qml" line="107"/>
+        <source>Suggested settings</source>
+        <translation>Önerilen ayarlar</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="108"/>
         <source>Describe it in your own words</source>
         <translation>Kendi sözlerinizle anlatın</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="96"/>
+        <location filename="../qml/AssistantBox.qml" line="116"/>
         <source>built-in rules</source>
         <translation>yerleşik kurallar</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="96"/>
+        <location filename="../qml/AssistantBox.qml" line="116"/>
         <source>via %1</source>
         <translation>%1 ile</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="104"/>
+        <location filename="../qml/AssistantBox.qml" line="124"/>
         <source>Describe…</source>
         <translation>Anlat…</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="126"/>
+        <location filename="../qml/AssistantBox.qml" line="146"/>
         <source>For example: the smallest file that still looks as good as the original on YouTube</source>
         <translation>Örneğin: YouTube&apos;da hâlâ orijinali kadar iyi görünen en küçük dosya</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="135"/>
+        <location filename="../qml/AssistantBox.qml" line="155"/>
         <source>Describe your export</source>
         <translation>Dışa aktarmanızı anlatın</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="145"/>
+        <location filename="../qml/AssistantBox.qml" line="165"/>
         <source>Smallest file that still looks great on YouTube</source>
         <translation>YouTube&apos;da hâlâ harika görünen en küçük dosya</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="145"/>
+        <location filename="../qml/AssistantBox.qml" line="165"/>
         <source>A small clip for Discord</source>
         <translation>Discord için küçük bir klip</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="146"/>
+        <location filename="../qml/AssistantBox.qml" line="166"/>
         <source>Archive my gameplay in top quality</source>
         <translation>Oyun kayıtlarımı en iyi kalitede arşivle</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="146"/>
+        <location filename="../qml/AssistantBox.qml" line="166"/>
         <source>Podcast, audio only</source>
         <translation>Podcast, yalnızca ses</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="166"/>
-        <source>Create scene</source>
-        <translation>Sahne oluştur</translation>
+        <location filename="../qml/AssistantBox.qml" line="186"/>
+        <source>Create preset</source>
+        <translation>Hazır ayar oluştur</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="166"/>
-        <source>Apply</source>
-        <translation>Uygula</translation>
+        <location filename="../qml/AssistantBox.qml" line="186"/>
+        <source>Suggest settings</source>
+        <translation>Ayar öner</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="170"/>
+        <location filename="../qml/AssistantBox.qml" line="190"/>
         <source>Ctrl+Enter</source>
         <translation>Ctrl+Enter</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="184"/>
+        <location filename="../qml/AssistantBox.qml" line="204"/>
         <source>Reflekt can use a free online AI to understand your description. Only what you type and your graphics card model are sent (to Pollinations, or Kilo when that is busy), never your files or names. These free services may keep what they receive.</source>
         <translation>Reflekt, anlattığınızı anlamak için ücretsiz bir çevrim içi yapay zekâ kullanabilir. Yalnızca yazdığınız metin ve ekran kartı modeliniz gönderilir (Pollinations&apos;a, o meşgulse Kilo&apos;ya); dosyalarınız veya adlarınız asla gönderilmez. Bu ücretsiz hizmetler aldıklarını saklayabilir.</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="188"/>
+        <location filename="../qml/AssistantBox.qml" line="208"/>
         <source>Use online AI</source>
         <translation>Çevrim içi yapay zekâyı kullan</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="189"/>
+        <location filename="../qml/AssistantBox.qml" line="209"/>
         <source>Built-in rules only</source>
         <translation>Yalnızca yerleşik kurallar</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="190"/>
+        <location filename="../qml/AssistantBox.qml" line="210"/>
         <source>You can change this in Settings.</source>
         <translation>Bunu Ayarlar&apos;dan değiştirebilirsiniz.</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="219"/>
+        <location filename="../qml/AssistantBox.qml" line="239"/>
         <source>Thinking about the best settings for your PC…</source>
         <translation>Bilgisayarınız için en iyi ayarlar düşünülüyor…</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="220"/>
+        <location filename="../qml/AssistantBox.qml" line="240"/>
         <source>Cancel</source>
         <translation>İptal</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="243"/>
+        <location filename="../qml/AssistantBox.qml" line="263"/>
         <source>Or type your answer</source>
         <translation>Ya da yanıtınızı yazın</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="245"/>
+        <location filename="../qml/AssistantBox.qml" line="265"/>
         <source>Your answer</source>
         <translation>Yanıtınız</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="247"/>
+        <location filename="../qml/AssistantBox.qml" line="267"/>
+        <location filename="../qml/AssistantBox.qml" line="396"/>
         <source>Start over</source>
         <translation>Baştan başla</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="264"/>
-        <source>graphics card</source>
-        <translation>ekran kartı</translation>
+        <location filename="../qml/AssistantBox.qml" line="284"/>
+        <source>Name</source>
+        <translation>Ad</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="264"/>
-        <source>processor</source>
-        <translation>işlemci</translation>
+        <location filename="../qml/AssistantBox.qml" line="290"/>
+        <source>Preset name</source>
+        <translation>Hazır ayar adı</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="266"/>
-        <source>HDR</source>
-        <translation>HDR</translation>
+        <location filename="../qml/AssistantBox.qml" line="296"/>
+        <location filename="../qml/AssistantBox.qml" line="303"/>
+        <source>Starting point</source>
+        <translation>Başlangıç noktası</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="270"/>
-        <source>Describe something else</source>
-        <translation>Başka bir şey anlat</translation>
+        <location filename="../qml/AssistantBox.qml" line="310"/>
+        <source>Quality</source>
+        <translation>Kalite</translation>
     </message>
     <message>
-        <location filename="../qml/AssistantBox.qml" line="271"/>
-        <source>Everything stays adjustable below.</source>
-        <translation>Aşağıda her şey ayarlanabilir kalır.</translation>
+        <location filename="../qml/AssistantBox.qml" line="312"/>
+        <source>Looks like the original</source>
+        <translation>Orijinal gibi görünür</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="312"/>
+        <source>High</source>
+        <translation>Yüksek</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="312"/>
+        <location filename="../qml/AssistantBox.qml" line="323"/>
+        <source>Balanced</source>
+        <translation>Dengeli</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="312"/>
+        <source>Small</source>
+        <translation>Küçük</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="313"/>
+        <source>Smaller file</source>
+        <translation>Daha küçük dosya</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="314"/>
+        <source>Visually lossless</source>
+        <translation>Görsel olarak kayıpsız</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="321"/>
+        <source>Speed vs size</source>
+        <translation>Hız ve boyut</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="323"/>
+        <source>Fast export</source>
+        <translation>Hızlı dışa aktarma</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="323"/>
+        <source>Small file, slower</source>
+        <translation>Küçük dosya, daha yavaş</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="324"/>
+        <source>Fastest export</source>
+        <translation>En hızlı dışa aktarma</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="325"/>
+        <source>Smallest file</source>
+        <translation>En küçük dosya</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="345"/>
+        <location filename="../qml/AssistantBox.qml" line="348"/>
+        <source>More options</source>
+        <translation>Daha fazla seçenek</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="372"/>
+        <source>≈ %1 MB per minute</source>
+        <translation>Dakikada ≈ %1 MB</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="392"/>
+        <source>Save preset</source>
+        <translation>Hazır ayarı kaydet</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="392"/>
+        <source>Apply to this scene</source>
+        <translation>Bu sahneye uygula</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="395"/>
+        <source>Save as new preset</source>
+        <translation>Yeni hazır ayar olarak kaydet</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="399"/>
+        <source>Nothing is saved until you press Save preset.</source>
+        <translation>Hazır ayarı kaydet&apos;e basana kadar hiçbir şey kaydedilmez.</translation>
+    </message>
+    <message>
+        <location filename="../qml/AssistantBox.qml" line="399"/>
+        <source>Nothing changes until you apply it.</source>
+        <translation>Uygulayana kadar hiçbir şey değişmez.</translation>
     </message>
 </context>
 <context>
@@ -1069,11 +1148,6 @@
     </message>
     <message>
         <location filename="../qml/Inspector.qml" line="615"/>
-        <source>GPU ✓</source>
-        <translation>GPU ✓</translation>
-    </message>
-    <message>
-        <location filename="../qml/Inspector.qml" line="615"/>
         <source>GPU unavailable</source>
         <translation>GPU kullanılamıyor</translation>
     </message>
@@ -1311,6 +1385,11 @@
         <translation>Onayı kaldır</translation>
     </message>
     <message>
+        <location filename="../qml/Inspector.qml" line="615"/>
+        <source>GPU</source>
+        <translation>GPU</translation>
+    </message>
+    <message>
         <location filename="../qml/Inspector.qml" line="621"/>
         <source>FFmpeg arguments</source>
         <translation>FFmpeg argümanları</translation>
@@ -1532,27 +1611,27 @@
 <context>
     <name>Main</name>
     <message>
-        <location filename="../qml/Main.qml" line="203"/>
+        <location filename="../qml/Main.qml" line="212"/>
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="219"/>
+        <location filename="../qml/Main.qml" line="228"/>
         <source>This scene was changed elsewhere (Premiere, another window) while you were editing it.</source>
         <translation>Siz düzenlerken bu sahne başka bir yerde (Premiere, başka bir pencere) değiştirildi.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="220"/>
+        <location filename="../qml/Main.qml" line="229"/>
         <source>Not saved: %1</source>
         <translation>Kaydedilmedi: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="222"/>
+        <location filename="../qml/Main.qml" line="231"/>
         <source>Load their version</source>
         <translation>Diğer sürümü yükle</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="223"/>
+        <location filename="../qml/Main.qml" line="232"/>
         <source>Keep mine</source>
         <translation>Benimkini koru</translation>
     </message>
@@ -1820,382 +1899,500 @@
 <context>
     <name>Quick</name>
     <message>
-        <location filename="../src/QuickGen.cpp" line="38"/>
+        <location filename="../src/QuickGen.cpp" line="49"/>
         <source>YouTube</source>
         <translation>YouTube</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="39"/>
+        <location filename="../src/QuickGen.cpp" line="50"/>
         <source>Twitch / stream archive</source>
         <translation>Twitch / yayın arşivi</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="40"/>
+        <location filename="../src/QuickGen.cpp" line="51"/>
         <source>Discord (small file)</source>
         <translation>Discord (küçük dosya)</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="41"/>
+        <location filename="../src/QuickGen.cpp" line="52"/>
         <source>Shorts / TikTok / Reels</source>
         <translation>Shorts / TikTok / Reels</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="42"/>
+        <location filename="../src/QuickGen.cpp" line="53"/>
         <source>Gameplay archive</source>
         <translation>Oyun arşivi</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="43"/>
+        <location filename="../src/QuickGen.cpp" line="54"/>
         <source>Master / intermediate</source>
         <translation>Master / ara format</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="44"/>
+        <location filename="../src/QuickGen.cpp" line="55"/>
         <source>Audio only</source>
         <translation>Yalnızca ses</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="73"/>
+        <location filename="../src/QuickGen.cpp" line="84"/>
         <source>Using your NVIDIA graphics card (NVENC %1).</source>
         <translation>NVIDIA ekran kartınız kullanılıyor (NVENC %1).</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="74"/>
+        <location filename="../src/QuickGen.cpp" line="85"/>
         <source>Using your AMD graphics card (AMF %1).</source>
         <translation>AMD ekran kartınız kullanılıyor (AMF %1).</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="75"/>
+        <location filename="../src/QuickGen.cpp" line="86"/>
         <source>Using your Intel graphics (Quick Sync %1).</source>
         <translation>Intel grafikleriniz kullanılıyor (Quick Sync %1).</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="99"/>
+        <location filename="../src/QuickGen.cpp" line="114"/>
+        <source>No AV1 encoder works on this PC, so HEVC is used instead.</source>
+        <translation>Bu bilgisayarda çalışan bir AV1 kodlayıcı yok, bu yüzden HEVC kullanılıyor.</translation>
+    </message>
+    <message>
+        <location filename="../src/QuickGen.cpp" line="118"/>
         <source>HDR needs 10-bit HEVC, so HEVC is used instead of H.264.</source>
         <translation>HDR 10 bit HEVC gerektirir, bu yüzden H.264 yerine HEVC kullanılıyor.</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="124"/>
+        <location filename="../src/QuickGen.cpp" line="144"/>
         <source>No usable graphics card encoder found; using the processor (%1).</source>
         <translation>Kullanılabilir ekran kartı kodlayıcısı bulunamadı; işlemci kullanılıyor (%1).</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="130"/>
+        <location filename="../src/QuickGen.cpp" line="150"/>
         <source>Neither a graphics card encoder nor %1 is available; using %2.</source>
         <translation>Ne ekran kartı kodlayıcısı ne de %1 kullanılabilir; %2 kullanılıyor.</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="206"/>
+        <location filename="../src/QuickGen.cpp" line="236"/>
         <source>Video</source>
         <translation>Video</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="241"/>
+        <location filename="../src/QuickGen.cpp" line="281"/>
         <source>Lossless audio makes this file much larger.</source>
         <translation>Kayıpsız ses bu dosyayı çok daha büyük yapar.</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="248"/>
+        <location filename="../src/QuickGen.cpp" line="288"/>
         <source>Audio</source>
         <translation>Ses</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="256"/>
+        <location filename="../src/QuickGen.cpp" line="296"/>
         <source>File</source>
         <translation>Dosya</translation>
     </message>
 </context>
 <context>
-    <name>QuickPage</name>
+    <name>QuickOptions</name>
     <message>
-        <location filename="../qml/QuickPage.qml" line="42"/>
-        <source>High-bitrate HEVC 10-bit so YouTube&apos;s own re-encode starts from a clean source.</source>
-        <translation>YouTube&apos;un kendi yeniden kodlaması temiz bir kaynaktan başlasın diye yüksek bit hızlı 10-bit HEVC.</translation>
+        <location filename="../qml/QuickOptions.qml" line="38"/>
+        <location filename="../qml/QuickOptions.qml" line="50"/>
+        <source>Video format</source>
+        <translation>Video biçimi</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="43"/>
-        <source>H.264 CBR like a live stream: re-uploadable to Twitch, plays everywhere.</source>
-        <translation>Canlı yayın gibi H.264 CBR: Twitch&apos;e yeniden yüklenebilir, her yerde oynar.</translation>
+        <location filename="../qml/QuickOptions.qml" line="39"/>
+        <location filename="../qml/QuickOptions.qml" line="108"/>
+        <source>Plays everywhere.</source>
+        <translation>Her yerde oynatılır.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="44"/>
-        <source>720p H.264 with a low bitrate cap so short clips stay under 10 MB.</source>
-        <translation>Kısa klipler 10 MB&apos;ın altında kalsın diye düşük bit hızı sınırlı 720p H.264.</translation>
+        <location filename="../qml/QuickOptions.qml" line="40"/>
+        <source>Same quality in about half the size.</source>
+        <translation>Aynı kalite, yaklaşık yarı boyutta.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="45"/>
-        <source>Crops 16:9 to 9:16 and scales to 1080×1920 for Shorts, TikTok and Reels.</source>
-        <translation>Shorts, TikTok ve Reels için 16:9&apos;u 9:16&apos;ya kırpar ve 1080×1920&apos;ye ölçekler.</translation>
+        <location filename="../qml/QuickOptions.qml" line="41"/>
+        <source>Smallest files; slower to make.</source>
+        <translation>En küçük dosyalar; oluşturması daha yavaş.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="46"/>
-        <source>Near-transparent HEVC for fast motion, in MKV so an interrupted export still plays.</source>
-        <translation>Hızlı hareket için neredeyse kayıpsız HEVC; yarıda kalan bir dışa aktarma yine oynasın diye MKV içinde.</translation>
+        <location filename="../qml/QuickOptions.qml" line="42"/>
+        <source>Huge files for editing.</source>
+        <translation>Düzenleme için çok büyük dosyalar.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="47"/>
-        <source>ProRes with uncompressed audio for finishing, colour and hand-off.</source>
-        <translation>Son işlem, renk ve teslim için sıkıştırılmamış sesli ProRes.</translation>
+        <location filename="../qml/QuickOptions.qml" line="43"/>
+        <source>What this destination usually uses.</source>
+        <translation>Bu hedefin genelde kullandığı.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="48"/>
-        <source>Lossless FLAC of the sequence mix, no video.</source>
-        <translation>Sekans miksinin kayıpsız FLAC hâli, video yok.</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="88"/>
-        <source>Custom: this scene was edited in Advanced mode. The settings below are what it was originally built from; re-applying them replaces the graph (you can undo).</source>
-        <translation>Özel: bu sahne Gelişmiş modda düzenlendi. Aşağıdaki ayarlar sahnenin ilk oluşturulduğu ayarlardır; yeniden uygulamak grafiği değiştirir (geri alabilirsiniz).</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="89"/>
-        <source>This scene was built in Advanced mode. Choosing Quick settings replaces its graph (you can undo).</source>
-        <translation>Bu sahne Gelişmiş modda oluşturuldu. Hızlı ayarları seçmek grafiğini değiştirir (geri alabilirsiniz).</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="93"/>
-        <source>Re-apply Quick settings</source>
-        <translation>Hızlı ayarları yeniden uygula</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="93"/>
-        <source>Use Quick settings</source>
-        <translation>Hızlı ayarları kullan</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="104"/>
-        <source>Where is this going?</source>
-        <translation>Bu nereye gidiyor?</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="143"/>
-        <source>Quality</source>
-        <translation>Kalite</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="145"/>
-        <location filename="../qml/QuickPage.qml" line="147"/>
-        <source>Visually lossless</source>
-        <translation>Görsel olarak kayıpsız</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="145"/>
-        <location filename="../qml/QuickPage.qml" line="234"/>
-        <source>High</source>
-        <translation>Yüksek</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="145"/>
-        <location filename="../qml/QuickPage.qml" line="155"/>
-        <source>Balanced</source>
-        <translation>Dengeli</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="145"/>
-        <source>Small</source>
-        <translation>Küçük</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="146"/>
-        <source>Smaller file</source>
-        <translation>Daha küçük dosya</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="153"/>
-        <source>Speed vs size</source>
-        <translation>Hız ve boyut</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="155"/>
-        <source>Fast export</source>
-        <translation>Hızlı dışa aktarma</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="155"/>
-        <location filename="../qml/QuickPage.qml" line="157"/>
-        <source>Smallest file</source>
-        <translation>En küçük dosya</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="156"/>
-        <source>Fastest export</source>
-        <translation>En hızlı dışa aktarma</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="175"/>
-        <location filename="../qml/QuickPage.qml" line="188"/>
-        <source>More options</source>
-        <translation>Daha fazla seçenek</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="183"/>
-        <source>SDR</source>
-        <translation>SDR</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="183"/>
-        <source>HDR10</source>
-        <translation>HDR10</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="184"/>
-        <source>graphics card</source>
-        <translation>ekran kartı</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="184"/>
-        <source>processor</source>
-        <translation>işlemci</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="185"/>
-        <source>usual audio</source>
-        <translation>olağan ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="185"/>
-        <source>standard audio</source>
-        <translation>standart ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="185"/>
-        <source>high-quality audio</source>
-        <translation>yüksek kaliteli ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="185"/>
-        <source>lossless audio</source>
-        <translation>kayıpsız ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="195"/>
-        <location filename="../qml/QuickPage.qml" line="202"/>
-        <source>HDR</source>
-        <translation>HDR</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="198"/>
-        <source>Off (SDR)</source>
-        <translation>Kapalı (SDR)</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="198"/>
-        <source>HDR10 (PQ)</source>
-        <translation>HDR10 (PQ)</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="183"/>
-        <location filename="../qml/QuickPage.qml" line="198"/>
-        <source>HLG</source>
-        <translation>HLG</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="211"/>
-        <location filename="../qml/QuickPage.qml" line="218"/>
-        <source>Use the GPU</source>
-        <translation>GPU kullan</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="230"/>
-        <source>Audio</source>
-        <translation>Ses</translation>
-    </message>
-    <message>
-        <location filename="../qml/QuickPage.qml" line="233"/>
+        <location filename="../qml/QuickOptions.qml" line="46"/>
+        <location filename="../qml/QuickOptions.qml" line="59"/>
+        <location filename="../qml/QuickOptions.qml" line="72"/>
+        <location filename="../qml/QuickOptions.qml" line="111"/>
+        <location filename="../qml/QuickOptions.qml" line="150"/>
         <source>Auto</source>
         <translation>Otomatik</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="233"/>
-        <source>Standard</source>
-        <translation>Standart</translation>
+        <location filename="../qml/QuickOptions.qml" line="55"/>
+        <location filename="../qml/QuickOptions.qml" line="63"/>
+        <source>Resolution</source>
+        <translation>Çözünürlük</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="234"/>
-        <source>Lossless</source>
-        <translation>Kayıpsız</translation>
+        <location filename="../qml/QuickOptions.qml" line="68"/>
+        <location filename="../qml/QuickOptions.qml" line="76"/>
+        <source>Frame rate</source>
+        <translation>Kare hızı</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="238"/>
-        <source>Audio quality</source>
-        <translation>Ses kalitesi</translation>
+        <location filename="../qml/QuickOptions.qml" line="69"/>
+        <source>Same as the sequence.</source>
+        <translation>Sekansla aynı.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="245"/>
+        <location filename="../qml/QuickOptions.qml" line="81"/>
+        <location filename="../qml/QuickOptions.qml" line="89"/>
+        <source>Bitrate</source>
+        <translation>Bit hızı</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="82"/>
+        <source>Predictable size: about %1 MB per minute of video.</source>
+        <translation>Öngörülebilir boyut: videonun dakikası başına yaklaşık %1 MB.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="83"/>
+        <source>Size follows the Quality slider.</source>
+        <translation>Boyut, Kalite kaydırıcısına göre belirlenir.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="86"/>
+        <source>By quality</source>
+        <translation>Kaliteye göre</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="86"/>
+        <source>Fixed</source>
+        <translation>Sabit</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="97"/>
+        <location filename="../qml/QuickOptions.qml" line="166"/>
+        <source>%1 Mb/s</source>
+        <translation>%1 Mb/s</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="100"/>
+        <source>Video bitrate in megabits per second</source>
+        <translation>Saniyede megabit cinsinden video bit hızı</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="105"/>
+        <location filename="../qml/QuickOptions.qml" line="114"/>
+        <source>File type</source>
+        <translation>Dosya türü</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="106"/>
+        <source>Still plays if an export stops halfway.</source>
+        <translation>Dışa aktarma yarıda kesilse bile oynatılır.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="107"/>
+        <source>For Apple apps and editing.</source>
+        <translation>Apple uygulamaları ve düzenleme için.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="119"/>
+        <location filename="../qml/QuickOptions.qml" line="125"/>
+        <source>HDR</source>
+        <translation>HDR</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="122"/>
+        <source>Off (SDR)</source>
+        <translation>Kapalı (SDR)</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="122"/>
+        <source>HDR10 (PQ)</source>
+        <translation>HDR10 (PQ)</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="122"/>
+        <location filename="../qml/QuickOptions.qml" line="168"/>
+        <source>HLG</source>
+        <translation>HLG</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="130"/>
+        <location filename="../qml/QuickOptions.qml" line="134"/>
+        <source>Use the GPU</source>
+        <translation>GPU&apos;yu kullan</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="142"/>
+        <source>Audio</source>
+        <translation>Ses</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="143"/>
         <source>Always lossless for this destination.</source>
         <translation>Bu hedef için her zaman kayıpsız.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="246"/>
+        <location filename="../qml/QuickOptions.qml" line="144"/>
         <source>What this destination usually needs.</source>
         <translation>Bu hedefin genelde ihtiyaç duyduğu.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="247"/>
+        <location filename="../qml/QuickOptions.qml" line="145"/>
         <source>AAC 160 kb/s: fine for speech.</source>
         <translation>AAC 160 kb/s: konuşma için yeterli.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="248"/>
+        <location filename="../qml/QuickOptions.qml" line="146"/>
         <source>AAC 320 kb/s: great for music.</source>
         <translation>AAC 320 kb/s: müzik için harika.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="249"/>
+        <location filename="../qml/QuickOptions.qml" line="147"/>
         <source>No loss at all; makes the file bigger.</source>
         <translation>Hiç kayıp yok; dosyayı büyütür.</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="267"/>
+        <location filename="../qml/QuickOptions.qml" line="150"/>
+        <source>Standard</source>
+        <translation>Standart</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="151"/>
+        <source>High</source>
+        <translation>Yüksek</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="151"/>
+        <source>Lossless</source>
+        <translation>Kayıpsız</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="155"/>
+        <source>Audio quality</source>
+        <translation>Ses kalitesi</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="165"/>
+        <source>%1 fps</source>
+        <translation>%1 fps</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="168"/>
+        <source>SDR</source>
+        <translation>SDR</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="168"/>
+        <source>HDR10</source>
+        <translation>HDR10</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="169"/>
+        <source>graphics card</source>
+        <translation>ekran kartı</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="169"/>
+        <source>processor</source>
+        <translation>işlemci</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="171"/>
+        <location filename="../qml/QuickOptions.qml" line="172"/>
+        <source>lossless audio</source>
+        <translation>kayıpsız ses</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="171"/>
+        <source>usual audio</source>
+        <translation>olağan ses</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="171"/>
+        <source>standard audio</source>
+        <translation>standart ses</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="172"/>
+        <source>high-quality audio</source>
+        <translation>yüksek kaliteli ses</translation>
+    </message>
+</context>
+<context>
+    <name>QuickPage</name>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="61"/>
+        <source>High-bitrate HEVC 10-bit so YouTube&apos;s own re-encode starts from a clean source.</source>
+        <translation>YouTube&apos;un kendi yeniden kodlaması temiz bir kaynaktan başlasın diye yüksek bit hızlı 10-bit HEVC.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="62"/>
+        <source>H.264 CBR like a live stream: re-uploadable to Twitch, plays everywhere.</source>
+        <translation>Canlı yayın gibi H.264 CBR: Twitch&apos;e yeniden yüklenebilir, her yerde oynar.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="63"/>
+        <source>720p H.264 with a low bitrate cap so short clips stay under 10 MB.</source>
+        <translation>Kısa klipler 10 MB&apos;ın altında kalsın diye düşük bit hızı sınırlı 720p H.264.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="64"/>
+        <source>Crops 16:9 to 9:16 and scales to 1080×1920 for Shorts, TikTok and Reels.</source>
+        <translation>Shorts, TikTok ve Reels için 16:9&apos;u 9:16&apos;ya kırpar ve 1080×1920&apos;ye ölçekler.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="65"/>
+        <source>Near-transparent HEVC for fast motion, in MKV so an interrupted export still plays.</source>
+        <translation>Hızlı hareket için neredeyse kayıpsız HEVC; yarıda kalan bir dışa aktarma yine oynasın diye MKV içinde.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="66"/>
+        <source>ProRes with uncompressed audio for finishing, colour and hand-off.</source>
+        <translation>Son işlem, renk ve teslim için sıkıştırılmamış sesli ProRes.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="67"/>
+        <source>Lossless FLAC of the sequence mix, no video.</source>
+        <translation>Sekans miksinin kayıpsız FLAC hâli, video yok.</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="107"/>
+        <source>Custom: this scene was edited in Advanced mode. The settings below are what it was originally built from; re-applying them replaces the graph (you can undo).</source>
+        <translation>Özel: bu sahne Gelişmiş modda düzenlendi. Aşağıdaki ayarlar sahnenin ilk oluşturulduğu ayarlardır; yeniden uygulamak grafiği değiştirir (geri alabilirsiniz).</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="108"/>
+        <source>This scene was built in Advanced mode. Choosing Quick settings replaces its graph (you can undo).</source>
+        <translation>Bu sahne Gelişmiş modda oluşturuldu. Hızlı ayarları seçmek grafiğini değiştirir (geri alabilirsiniz).</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="112"/>
+        <source>Re-apply Quick settings</source>
+        <translation>Hızlı ayarları yeniden uygula</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="112"/>
+        <source>Use Quick settings</source>
+        <translation>Hızlı ayarları kullan</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="123"/>
+        <source>Where is this going?</source>
+        <translation>Bu nereye gidiyor?</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="163"/>
+        <source>Quality</source>
+        <translation>Kalite</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="165"/>
+        <source>Looks like the original</source>
+        <translation>Orijinal gibi görünür</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="167"/>
+        <source>Visually lossless</source>
+        <translation>Görsel olarak kayıpsız</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="165"/>
+        <source>High</source>
+        <translation>Yüksek</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="165"/>
+        <location filename="../qml/QuickPage.qml" line="175"/>
+        <source>Balanced</source>
+        <translation>Dengeli</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="165"/>
+        <source>Small</source>
+        <translation>Küçük</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="166"/>
+        <source>Smaller file</source>
+        <translation>Daha küçük dosya</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="173"/>
+        <source>Speed vs size</source>
+        <translation>Hız ve boyut</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="175"/>
+        <source>Fast export</source>
+        <translation>Hızlı dışa aktarma</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="175"/>
+        <source>Small file, slower</source>
+        <translation>Küçük dosya, daha yavaş</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="177"/>
+        <source>Smallest file</source>
+        <translation>En küçük dosya</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="176"/>
+        <source>Fastest export</source>
+        <translation>En hızlı dışa aktarma</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="199"/>
+        <location filename="../qml/QuickPage.qml" line="208"/>
+        <source>More options</source>
+        <translation>Daha fazla seçenek</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickPage.qml" line="233"/>
         <source>Estimated size</source>
         <translation>Tahmini boyut</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="270"/>
+        <location filename="../qml/QuickPage.qml" line="236"/>
         <source>≈ %1 MB per minute</source>
         <translation>Dakikada ≈ %1 MB</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="270"/>
+        <location filename="../qml/QuickPage.qml" line="236"/>
         <source>–</source>
         <translation>–</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="279"/>
+        <location filename="../qml/QuickPage.qml" line="245"/>
         <source>Range %1–%2 MB/min depending on content · %3</source>
         <translation>İçeriğe göre %1–%2 MB/dk · %3</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="290"/>
+        <location filename="../qml/QuickPage.qml" line="256"/>
         <source>Result</source>
         <translation>Sonuç</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="295"/>
+        <location filename="../qml/QuickPage.qml" line="261"/>
         <source>Ready</source>
         <translation>Hazır</translation>
     </message>
-    <message numerus="yes">
-        <location filename="../qml/QuickPage.qml" line="296"/>
-        <source>%n error(s)</source>
-        <translation>
-            <numerusform>%n hata</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../qml/QuickPage.qml" line="297"/>
-        <source>%n warning(s)</source>
-        <translation>
-            <numerusform>%n uyarı</numerusform>
-        </translation>
-    </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="307"/>
+        <location filename="../qml/QuickPage.qml" line="273"/>
         <source>Choices made for this machine</source>
         <translation>Bu bilgisayar için yapılan seçimler</translation>
     </message>
     <message>
-        <location filename="../qml/QuickPage.qml" line="318"/>
+        <location filename="../qml/QuickPage.qml" line="284"/>
         <source>Checks</source>
         <translation>Denetimler</translation>
     </message>
@@ -2203,67 +2400,67 @@
 <context>
     <name>SceneTabs</name>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="72"/>
+        <location filename="../qml/SceneTabs.qml" line="74"/>
         <source>Close %1</source>
         <translation>Sekmeyi kapat: %1</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="90"/>
+        <location filename="../qml/SceneTabs.qml" line="92"/>
         <source>Quick</source>
         <translation>Hızlı</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="91"/>
+        <location filename="../qml/SceneTabs.qml" line="93"/>
         <source>Advanced</source>
         <translation>Gelişmiş</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="94"/>
+        <location filename="../qml/SceneTabs.qml" line="96"/>
         <source>Editing mode</source>
         <translation>Düzenleme modu</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="105"/>
+        <location filename="../qml/SceneTabs.qml" line="107"/>
         <source>Details</source>
         <translation>Ayrıntılar</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="108"/>
+        <location filename="../qml/SceneTabs.qml" line="110"/>
         <source>Name, description and checks (Ctrl+I)</source>
         <translation>Ad, açıklama ve denetimler (Ctrl+I)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="119"/>
+        <location filename="../qml/SceneTabs.qml" line="121"/>
         <source>Undo</source>
         <translation>Geri al</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="121"/>
+        <location filename="../qml/SceneTabs.qml" line="123"/>
         <source>Undo %1 (Ctrl+Z)</source>
         <translation>Geri al: %1 (Ctrl+Z)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="130"/>
+        <location filename="../qml/SceneTabs.qml" line="132"/>
         <source>Redo</source>
         <translation>Yinele</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="132"/>
+        <location filename="../qml/SceneTabs.qml" line="134"/>
         <source>Redo %1 (Ctrl+Y)</source>
         <translation>Yinele: %1 (Ctrl+Y)</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="139"/>
+        <location filename="../qml/SceneTabs.qml" line="141"/>
         <source>Saved</source>
         <translation>Kaydedildi</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="139"/>
+        <location filename="../qml/SceneTabs.qml" line="141"/>
         <source>Save</source>
         <translation>Kaydet</translation>
     </message>
     <message>
-        <location filename="../qml/SceneTabs.qml" line="142"/>
+        <location filename="../qml/SceneTabs.qml" line="144"/>
         <source>Save to the shared scene library (Ctrl+S). Premiere and Media Encoder see it immediately.</source>
         <translation>Paylaşılan sahne kitaplığına kaydet (Ctrl+S). Premiere ve Media Encoder hemen görür.</translation>
     </message>
@@ -2724,215 +2921,211 @@
 <context>
     <name>Sidebar</name>
     <message>
-        <location filename="../qml/Sidebar.qml" line="42"/>
+        <location filename="../qml/Sidebar.qml" line="44"/>
         <source>Import a scene</source>
         <translation>Sahne içe aktar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="43"/>
+        <location filename="../qml/Sidebar.qml" line="45"/>
         <source>Reflekt scenes (*.json *.reflekt-scene)</source>
         <translation>Reflekt sahneleri (*.json *.reflekt-scene)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="43"/>
+        <location filename="../qml/Sidebar.qml" line="45"/>
         <source>All files (*)</source>
         <translation>Tüm dosyalar (*)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="49"/>
+        <location filename="../qml/Sidebar.qml" line="51"/>
         <source>Export scene</source>
         <translation>Sahneyi dışa aktar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="51"/>
+        <location filename="../qml/Sidebar.qml" line="53"/>
         <source>Reflekt scene (*.json)</source>
         <translation>Reflekt sahnesi (*.json)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="61"/>
+        <location filename="../qml/Sidebar.qml" line="63"/>
         <source>Delete scene</source>
         <translation>Sahneyi sil</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="63"/>
+        <location filename="../qml/Sidebar.qml" line="65"/>
         <source>Move &quot;%1&quot; to the Recycle Bin? Exports already queued in Media Encoder keep their own copy.</source>
         <translation>&quot;%1&quot; Geri Dönüşüm Kutusu&apos;na taşınsın mı? Media Encoder&apos;da sıraya alınmış dışa aktarmalar kendi kopyalarını korur.</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="77"/>
+        <location filename="../qml/Sidebar.qml" line="79"/>
         <source>New scene</source>
         <translation>Yeni sahne</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="27"/>
+        <location filename="../qml/Sidebar.qml" line="29"/>
         <source>Describe it to the assistant…</source>
         <translation>Asistana anlat…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="28"/>
+        <location filename="../qml/Sidebar.qml" line="30"/>
         <source>Guided (recommended)</source>
         <translation>Rehberli (önerilen)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="29"/>
+        <location filename="../qml/Sidebar.qml" line="31"/>
         <source>From a preset…</source>
         <translation>Hazır ayardan…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="31"/>
+        <location filename="../qml/Sidebar.qml" line="33"/>
         <source>Advanced templates</source>
         <translation>Gelişmiş şablonlar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="32"/>
+        <location filename="../qml/Sidebar.qml" line="34"/>
         <source>One video + one audio path</source>
         <translation>Bir video + bir ses yolu</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="33"/>
+        <location filename="../qml/Sidebar.qml" line="35"/>
         <source>With filters</source>
         <translation>Filtreli</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="34"/>
+        <location filename="../qml/Sidebar.qml" line="36"/>
         <source>Blank</source>
         <translation>Boş</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="37"/>
+        <location filename="../qml/Sidebar.qml" line="39"/>
         <source>Import from file…</source>
         <translation>Dosyadan içe aktar…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="85"/>
+        <location filename="../qml/Sidebar.qml" line="87"/>
         <source>Home</source>
         <translation>Ana sayfa</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="90"/>
         <location filename="../qml/Sidebar.qml" line="92"/>
+        <location filename="../qml/Sidebar.qml" line="94"/>
         <source>Filter scenes</source>
         <translation>Sahneleri filtrele</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="96"/>
+        <location filename="../qml/Sidebar.qml" line="98"/>
         <source>Search scenes and commands (Ctrl+K)</source>
         <translation>Sahnelerde ve komutlarda ara (Ctrl+K)</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="105"/>
+        <location filename="../qml/Sidebar.qml" line="107"/>
         <source>Scenes</source>
         <translation>Sahneler</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="177"/>
+        <location filename="../qml/Sidebar.qml" line="179"/>
         <source>Open</source>
         <translation>Aç</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="178"/>
+        <location filename="../qml/Sidebar.qml" line="180"/>
         <source>Rename</source>
         <translation>Yeniden adlandır</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="179"/>
+        <location filename="../qml/Sidebar.qml" line="181"/>
         <source>Duplicate</source>
         <translation>Çoğalt</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="180"/>
+        <location filename="../qml/Sidebar.qml" line="182"/>
         <source>Export…</source>
         <translation>Dışa aktar…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="181"/>
+        <location filename="../qml/Sidebar.qml" line="183"/>
         <source>Compare with…</source>
         <translation>Şununla karşılaştır…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="183"/>
+        <location filename="../qml/Sidebar.qml" line="185"/>
         <source>Delete…</source>
         <translation>Sil…</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="190"/>
+        <location filename="../qml/Sidebar.qml" line="192"/>
         <source>No scenes yet</source>
         <translation>Henüz sahne yok</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="190"/>
+        <location filename="../qml/Sidebar.qml" line="192"/>
         <source>No match</source>
         <translation>Eşleşme yok</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="197"/>
+        <location filename="../qml/Sidebar.qml" line="199"/>
         <source>Tools</source>
         <translation>Araçlar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="198"/>
+        <location filename="../qml/Sidebar.qml" line="200"/>
         <source>Preset library</source>
         <translation>Hazır ayar kitaplığı</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="204"/>
+        <location filename="../qml/Sidebar.qml" line="207"/>
         <source>More tools</source>
         <translation>Diğer araçlar</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="208"/>
+        <location filename="../qml/Sidebar.qml" line="211"/>
+        <source>Expanded</source>
+        <translation>Açık</translation>
+    </message>
+    <message>
+        <location filename="../qml/Sidebar.qml" line="211"/>
+        <source>Collapsed</source>
+        <translation>Kapalı</translation>
+    </message>
+    <message>
+        <location filename="../qml/Sidebar.qml" line="230"/>
         <source>Scene Test</source>
         <translation>Sahne Testi</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="209"/>
+        <location filename="../qml/Sidebar.qml" line="231"/>
         <source>Compare scenes</source>
         <translation>Sahneleri karşılaştır</translation>
     </message>
     <message>
-        <location filename="../qml/Sidebar.qml" line="199"/>
+        <location filename="../qml/Sidebar.qml" line="201"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
 </context>
 <context>
     <name>StatusBar</name>
-    <message numerus="yes">
-        <location filename="../qml/StatusBar.qml" line="35"/>
-        <source>✖ %n error(s)</source>
-        <translation>
-            <numerusform>✖ %n hata</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../qml/StatusBar.qml" line="36"/>
-        <source>⚠ %n warning(s)</source>
-        <translation>
-            <numerusform>⚠ %n uyarı</numerusform>
-        </translation>
+    <message>
+        <location filename="../qml/StatusBar.qml" line="44"/>
+        <source>No problems</source>
+        <translation>Sorun yok</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="36"/>
-        <source>✓ no problems</source>
-        <translation>✓ sorun yok</translation>
-    </message>
-    <message>
-        <location filename="../qml/StatusBar.qml" line="40"/>
+        <location filename="../qml/StatusBar.qml" line="48"/>
         <source>≈ %1 MB/min</source>
         <translation>≈ %1 MB/dk</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="44"/>
+        <location filename="../qml/StatusBar.qml" line="52"/>
         <source>rev %1</source>
         <translation>rev %1</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="44"/>
+        <location filename="../qml/StatusBar.qml" line="52"/>
         <source>unsaved</source>
         <translation>kaydedilmedi</translation>
     </message>
     <message>
-        <location filename="../qml/StatusBar.qml" line="44"/>
+        <location filename="../qml/StatusBar.qml" line="52"/>
         <source>Unsaved changes</source>
         <translation>Kaydedilmemiş değişiklikler</translation>
     </message>
@@ -2940,17 +3133,37 @@
 <context>
     <name>Theme</name>
     <message>
-        <location filename="../../ui/qml/Theme.qml" line="49"/>
+        <location filename="../../ui/qml/Theme.qml" line="56"/>
+        <source>1 error</source>
+        <translation>1 hata</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/Theme.qml" line="56"/>
+        <source>%1 errors</source>
+        <translation>%1 hata</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/Theme.qml" line="57"/>
+        <source>1 warning</source>
+        <translation>1 uyarı</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/Theme.qml" line="57"/>
+        <source>%1 warnings</source>
+        <translation>%1 uyarı</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/Theme.qml" line="59"/>
         <source>Error</source>
         <translation>Hata</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/Theme.qml" line="49"/>
+        <location filename="../../ui/qml/Theme.qml" line="59"/>
         <source>Warning</source>
         <translation>Uyarı</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/Theme.qml" line="49"/>
+        <location filename="../../ui/qml/Theme.qml" line="59"/>
         <source>Note</source>
         <translation>Not</translation>
     </message>
@@ -3445,98 +3658,98 @@
 <context>
     <name>studio::Studio</name>
     <message>
-        <location filename="../src/Studio.cpp" line="182"/>
+        <location filename="../src/Studio.cpp" line="183"/>
         <source>Scene not found.</source>
         <translation>Sahne bulunamadı.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="272"/>
+        <location filename="../src/Studio.cpp" line="291"/>
         <source>New scene (Quick)</source>
         <translation>Yeni sahne (Hızlı)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="253"/>
+        <location filename="../src/Studio.cpp" line="259"/>
         <source>New scene (with filters)</source>
         <translation>Yeni sahne (filtreli)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="253"/>
+        <location filename="../src/Studio.cpp" line="259"/>
         <source>New scene</source>
         <translation>Yeni sahne</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="255"/>
+        <location filename="../src/Studio.cpp" line="261"/>
         <source>New blank scene</source>
         <translation>Yeni boş sahne</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="259"/>
-        <location filename="../src/Studio.cpp" line="276"/>
+        <location filename="../src/Studio.cpp" line="265"/>
+        <location filename="../src/Studio.cpp" line="295"/>
         <source>Could not create the scene: %1</source>
         <translation>Sahne oluşturulamadı: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="290"/>
+        <location filename="../src/Studio.cpp" line="309"/>
         <source>%1 (copy)</source>
         <translation>%1 (kopya)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="326"/>
+        <location filename="../src/Studio.cpp" line="345"/>
         <source>Scene moved to the Recycle Bin.</source>
         <translation>Sahne Geri Dönüşüm Kutusu&apos;na taşındı.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="326"/>
+        <location filename="../src/Studio.cpp" line="345"/>
         <source>Could not delete the scene.</source>
         <translation>Sahne silinemedi.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="340"/>
+        <location filename="../src/Studio.cpp" line="359"/>
         <source>Could not read %1</source>
         <translation>Okunamadı: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="345"/>
+        <location filename="../src/Studio.cpp" line="364"/>
         <source>That file is not a Reflekt scene.</source>
         <translation>Bu dosya bir Reflekt sahnesi değil.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="356"/>
+        <location filename="../src/Studio.cpp" line="375"/>
         <source>Import failed: %1</source>
         <translation>İçe aktarma başarısız: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="361"/>
+        <location filename="../src/Studio.cpp" line="380"/>
         <source>Imported &quot;%1&quot;.</source>
         <translation>&quot;%1&quot; içe aktarıldı.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="370"/>
+        <location filename="../src/Studio.cpp" line="389"/>
         <source>Exported to %1</source>
         <translation>Dışa aktarıldı: %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="370"/>
+        <location filename="../src/Studio.cpp" line="389"/>
         <source>Export failed.</source>
         <translation>Dışa aktarma başarısız.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="398"/>
+        <location filename="../src/Studio.cpp" line="417"/>
         <source>Added &quot;%1&quot; to your scenes.</source>
         <translation>&quot;%1&quot; sahnelerinize eklendi.</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="406"/>
+        <location filename="../src/Studio.cpp" line="425"/>
         <source>rev %1 (current)</source>
         <translation>rev %1 (güncel)</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="411"/>
+        <location filename="../src/Studio.cpp" line="430"/>
         <source>rev %1</source>
         <translation>rev %1</translation>
     </message>
     <message>
-        <location filename="../src/Studio.cpp" line="489"/>
+        <location filename="../src/Studio.cpp" line="508"/>
         <source>Copied to the clipboard.</source>
         <translation>Panoya kopyalandı.</translation>
     </message>

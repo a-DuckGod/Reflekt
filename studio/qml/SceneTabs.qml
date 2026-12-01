@@ -33,7 +33,8 @@ GlassPanel {
                 id: tab
                 required property var modelData
                 required property int index
-                readonly property bool active: index === studio.currentIndex
+                // Selected only while its scene is on screen: on Home or a tool page no tab looks open.
+                readonly property bool active: index === studio.currentIndex && bar.onDoc
                 height: 34
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 // Never wider than the strip: in a narrow window the name shortens with "…" and
@@ -59,7 +60,8 @@ GlassPanel {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    onClicked: mouse => mouse.button === Qt.MiddleButton ? studio.closeDoc(tab.index) : studio.currentIndex = tab.index
+                    onClicked: mouse => mouse.button === Qt.MiddleButton ? studio.closeDoc(tab.index)
+                                                                     : studio.showDoc(tab.index)
                 }
                 ToolButton {
                     id: closeBtn
@@ -70,12 +72,12 @@ GlassPanel {
                     font.pixelSize: 15
                     onClicked: studio.closeDoc(tab.index)
                     Accessible.name: qsTr("Close %1").arg(tab.modelData.name)
-                    background: Rectangle { radius: 4; color: closeBtn.hovered ? Theme.hover : "transparent" }
-                    contentItem: Text { text: closeBtn.text; color: Theme.text2; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font: closeBtn.font }
+                    background: Rectangle { radius: 11; color: closeBtn.hovered ? Theme.hover : "transparent" }
+                    contentItem: Icon { name: "close"; size: 9; color: closeBtn.hovered ? Theme.text : Theme.text2 }
                 }
                 activeFocusOnTab: true
-                Keys.onSpacePressed: studio.currentIndex = tab.index
-                Keys.onReturnPressed: studio.currentIndex = tab.index
+                Keys.onSpacePressed: studio.showDoc(tab.index)
+                Keys.onReturnPressed: studio.showDoc(tab.index)
                 Keys.onDeletePressed: studio.closeDoc(tab.index)
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.name
