@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       soak_iterations:
-        description: 'Number of reflekt-soak iterations (default 300, 900 for full M5 soak)'
+        description: 'Number of reflekt-soak iterations (default 600, 900 for full M5 soak)'
         required: false
-        default: '300'
+        default: '600'
         type: string
 
 concurrency:
@@ -209,5 +209,5 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $iters = "${{ inputs.soak_iterations || '300' }}"
+          $iters = "${{ inputs.soak_iterations || '600' }}"
           .\build\bin\reflekt-soak.exe $iters
