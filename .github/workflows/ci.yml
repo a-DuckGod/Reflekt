@@ -1,0 +1,207 @@
+name: Reflekt CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      soak_iterations:
+        description: 'Number of reflekt-soak iterations (default 300, 900 for full M5 soak)'
+        required: false
+        default: '300'
+        type: string
+
+concurrency:
+  group: reflekt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Stage 1 (parallel): UI contrast check, main Windows build, and ASan build+test
+  # ---------------------------------------------------------------------------
+  ui-contrast:
+    name: UI Contrast Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run WCAG contrast check
+        run: python3 tests/ui/contrast.py
+
+  build:
+    name: Build (Windows x64 RelWithDebInfo)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Install Qt 6.8.3
+        id: install-qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+            -DREFLEKT_QT_DIR="${{ steps.install-qt.outputs.qt-dir }}" `
+            -DREFLEKT_BUILD_PREMIERE=OFF
+          cmake --build build
+
+      - name: Bundle Qt test/network DLLs into build/bin for downstream test VMs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qtBin = Join-Path "${{ steps.install-qt.outputs.qt-dir }}" 'bin'
+          foreach ($dll in @('Qt6Test.dll', 'Qt6Network.dll')) {
+            $src = Join-Path $qtBin $dll
+            if (Test-Path $src) { Copy-Item $src 'build/bin/' -Force }
+          }
+
+      - name: Upload built binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: reflekt-build-win64
+          path: build/bin
+          retention-days: 1
+
+  asan:
+    name: Core Tests (AddressSanitizer)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build and run reflekt-tests with ASan
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S . -B build-asan -G Ninja `
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+            -DREFLEKT_ASAN=ON `
+            -DREFLEKT_BUILD_STUDIO=OFF `
+            -DREFLEKT_BUILD_PREMIERE=OFF
+          cmake --build build-asan --target reflekt-tests
+          .\build-asan\bin\reflekt-tests.exe
+
+  # ---------------------------------------------------------------------------
+  # Stage 2 (parallel across 5 VMs): Sharded core tests, Studio/Transcode, Soak
+  # ---------------------------------------------------------------------------
+  core-tests:
+    name: Core Tests (${{ matrix.shard }})
+    needs: build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: encode
+            filter: '--source-file=*test_encode.cpp'
+          - shard: transcode-robustness
+            filter: '--source-file=*test_transcode.cpp,*test_robustness.cpp'
+          - shard: unit-and-errors
+            filter: '--source-file-exclude=*test_encode.cpp,*test_transcode.cpp,*test_robustness.cpp'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Download built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: reflekt-build-win64
+          path: build/bin
+
+      - name: Run ${{ matrix.shard }} tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build\bin\reflekt-tests.exe ${{ matrix.filter }}
+
+  studio-and-transcode:
+    name: Studio & Transcode Tests
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Download built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: reflekt-build-win64
+          path: build/bin
+
+      - name: Run studio-tests
+        shell: pwsh
+        env:
+          REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-studio
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build\bin\studio-tests.exe
+
+      - name: Run transcode-tests
+        shell: pwsh
+        env:
+          REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-transcode
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build\bin\transcode-tests.exe
+
+      - name: Run ReflektStudio --self-test (16 screens, 0 QML/Qt warnings)
+        shell: pwsh
+        env:
+          REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-selftest
+          REFLEKT_NO_MICA: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build\bin\ReflektStudio.exe --self-test build/shots
+
+      - name: Upload Studio self-test screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-selftest-shots
+          path: build/shots
+          retention-days: 3
+
+  soak-test:
+    name: Leak / Soak Test
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Download built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: reflekt-build-win64
+          path: build/bin
+
+      - name: Run reflekt-soak
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iters = "${{ inputs.soak_iterations || '300' }}"
+          .\build\bin\reflekt-soak.exe $iters

@@ -1,0 +1,30 @@
+name: Setup FFmpeg 8.1 (Windows shared GPL)
+description: Downloads and caches the FFmpeg 8.1 Windows x64 shared GPL build into third_party/ffmpeg.
+
+runs:
+  using: composite
+  steps:
+    - name: Cache FFmpeg 8.1
+      id: cache-ffmpeg
+      uses: actions/cache@v4
+      with:
+        path: third_party/ffmpeg
+        key: ffmpeg-n8.1-win64-gpl-shared-v1
+
+    - name: Download and extract FFmpeg 8.1
+      if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip'
+        $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg-8.1.zip'
+        $extract = Join-Path $env:RUNNER_TEMP 'ffmpeg-extract'
+        Write-Host "Downloading $url ..."
+        Invoke-WebRequest -Uri $url -OutFile $zip
+        Expand-Archive -Path $zip -DestinationPath $extract -Force
+        $root = Get-ChildItem -Path $extract -Directory | Select-Object -First 1
+        New-Item -ItemType Directory -Path 'third_party' -Force | Out-Null
+        if (Test-Path 'third_party/ffmpeg') { Remove-Item -Recurse -Force 'third_party/ffmpeg' }
+        Move-Item -Path $root.FullName -Destination 'third_party/ffmpeg'
+        Remove-Item -Force $zip
+        Remove-Item -Recurse -Force $extract
