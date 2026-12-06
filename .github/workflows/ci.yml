@@ -56,7 +56,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cmake -S . -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
-            -DREFLEKT_QT_DIR="${{ steps.install-qt.outputs.qt-dir }}" `
+            -DREFLEKT_QT_DIR="$env:QT_ROOT_DIR" `
             -DREFLEKT_BUILD_PREMIERE=OFF
           cmake --build build
 
@@ -64,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $qtBin = Join-Path "${{ steps.install-qt.outputs.qt-dir }}" 'bin'
+          $qtBin = Join-Path $env:QT_ROOT_DIR 'bin'
           foreach ($dll in @('Qt6Test.dll', 'Qt6Network.dll')) {
             $src = Join-Path $qtBin $dll
             if (Test-Path $src) { Copy-Item $src 'build/bin/' -Force }
