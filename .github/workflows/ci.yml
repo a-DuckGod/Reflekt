@@ -156,16 +156,22 @@ jobs:
         env:
           REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-studio
         run: |
-          $ErrorActionPreference = 'Stop'
-          .\build\bin\studio-tests.exe
+          $log = Join-Path $env:RUNNER_TEMP 'studio-tests.log'
+          .\build\bin\studio-tests.exe -o "$log,txt"
+          $rc = $LASTEXITCODE
+          if (Test-Path $log) { Get-Content $log }
+          exit $rc
 
       - name: Run transcode-tests
         shell: pwsh
         env:
           REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-transcode
         run: |
-          $ErrorActionPreference = 'Stop'
-          .\build\bin\transcode-tests.exe
+          $log = Join-Path $env:RUNNER_TEMP 'transcode-tests.log'
+          .\build\bin\transcode-tests.exe -o "$log,txt"
+          $rc = $LASTEXITCODE
+          if (Test-Path $log) { Get-Content $log }
+          exit $rc
 
       - name: Run ReflektStudio --self-test (16 screens, 0 QML/Qt warnings)
         shell: pwsh
