@@ -227,7 +227,7 @@ private slots:
             // hevc_nvenc may be unusable on the test machine; only structural errors count.
             for (const auto& f : v.findings) {
                 QJsonObject o = f.toObject();
-                if (o["severity"].toString() == "error" && !o["code"].toString().contains("encoder"))
+                if (o["severity"].toString() == "error" && o["code"].toString() != "E_ENCODER_UNAVAILABLE")
                     QFAIL(qPrintable(p + ": " + o["message"].toString()));
             }
             Q_UNUSED(errors);
