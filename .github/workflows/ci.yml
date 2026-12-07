@@ -23,7 +23,7 @@ jobs:
     name: UI Contrast Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run WCAG contrast check
         run: python3 tests/ui/contrast.py
 
@@ -31,7 +31,7 @@ jobs:
     name: Build (Windows x64 RelWithDebInfo)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-ffmpeg
 
@@ -45,15 +45,14 @@ jobs:
           arch: 'win64_msvc2022_64'
           cache: true
 
-      - name: Setup MSVC x64 developer environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
       - name: Configure and build
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           cmake -S . -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
             -DREFLEKT_QT_DIR="$env:QT_ROOT_DIR" `
@@ -71,7 +70,7 @@ jobs:
           }
 
       - name: Upload built binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reflekt-build-win64
           path: build/bin
@@ -81,19 +80,18 @@ jobs:
     name: Core Tests (AddressSanitizer)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-ffmpeg
-
-      - name: Setup MSVC x64 developer environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
 
       - name: Build and run reflekt-tests with ASan
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           cmake -S . -B build-asan -G Ninja `
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
             -DREFLEKT_ASAN=ON `
@@ -120,12 +118,12 @@ jobs:
           - shard: unit-and-errors
             filter: '--source-file-exclude=*test_encode.cpp,*test_transcode.cpp,*test_robustness.cpp'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-ffmpeg
 
       - name: Download built binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: reflekt-build-win64
           path: build/bin
@@ -141,12 +139,12 @@ jobs:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-ffmpeg
 
       - name: Download built binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: reflekt-build-win64
           path: build/bin
@@ -184,7 +182,7 @@ jobs:
 
       - name: Upload Studio self-test screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: studio-selftest-shots
           path: build/shots
@@ -195,12 +193,12 @@ jobs:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-ffmpeg
 
       - name: Download built binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: reflekt-build-win64
           path: build/bin
