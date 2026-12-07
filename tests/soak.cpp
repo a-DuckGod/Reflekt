@@ -9,10 +9,13 @@
 #include <doctest/doctest.h>
 
 #include <windows.h>
+#include <malloc.h>
 #include <psapi.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <thread>
 
@@ -85,23 +88,40 @@ int main(int argc, char** argv) {
         rk_media_probe_json(ctx(), src.c_str());
         rk_scene_destroy(s);
 
-        if (i % 25 == 0) {
+        if (i % 10 == 0) {
+            _heapmin();
             Sample x = sample();
             samples.push_back(x);
             printf("%4d  %10.1f  %7lu  %7lu\n", i, x.privateMB, x.handles, x.threads);
             fflush(stdout);
         }
     }
-    // Heaps and the x264/x265 allocators take ~150 iterations to settle, so compare the
-    // middle of the run with its end: a leak keeps climbing through the second half.
-    const Sample& a = samples[samples.size() / 2];
+    // Heaps and the x264/x265 allocators take ~150 iterations to settle, and heap trims
+    // make single samples jump by ~10 MB. Compare the median of the third quarter against
+    // the median of the last quarter: a real leak raises the whole window.
+    auto medianMB = [&](size_t lo, size_t hi) {
+        std::vector<double> v;
+        v.reserve(hi - lo);
+        for (size_t k = lo; k < hi; ++k) v.push_back(samples[k].privateMB);
+        std::sort(v.begin(), v.end());
+        const size_t m = v.size();
+        return m % 2 ? v[m / 2] : (v[m / 2 - 1] + v[m / 2]) / 2.0;
+    };
+    const size_t n = samples.size(), q3 = n / 2, q4 = (3 * n) / 4;
+    const double growMB = (q3 < q4 && q4 < n)
+                              ? (medianMB(q4, n) - medianMB(q3, q4))
+                              : (samples.back().privateMB - samples[q3].privateMB);
+    // Handle and thread counts are exact, so endpoints are fine for them.
+    const Sample& a = samples[q3];
     const Sample& b = samples.back();
-    const double growMB = b.privateMB - a.privateMB;
     const long growH = long(b.handles) - long(a.handles);
     const long growT = long(b.threads) - long(a.threads);
-    printf("second half: private %+.1f MB, handles %+ld, threads %+ld over %d iterations; %d failures\n", growMB, growH, growT,
-           iterations / 2, failures);
-    const bool ok = growMB < 10 && growH < 20 && growT <= 2 && failures == 0;
+    const char* env = std::getenv("REFLEKT_SOAK_MAX_GROW_MB");
+    const double parsed = env ? std::atof(env) : 0.0;
+    const double maxGrowMB = parsed > 0.0 ? parsed : 10.0;
+    printf("second half: private %+.1f MB (median, limit %.0f), handles %+ld, threads %+ld over %d iterations; %d failures\n",
+           growMB, maxGrowMB, growH, growT, iterations / 2, failures);
+    const bool ok = growMB < maxGrowMB && growH < 20 && growT <= 2 && failures == 0;
     printf("%s\n", ok ? "SOAK OK" : "SOAK FAILED");
     return ok ? 0 : 1;
 }

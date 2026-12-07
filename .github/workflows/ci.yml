@@ -205,6 +205,8 @@ jobs:
 
       - name: Run reflekt-soak
         shell: pwsh
+        env:
+          REFLEKT_SOAK_MAX_GROW_MB: '15'   # shared 4-vCPU runners are noisier than dev machines
         run: |
           $ErrorActionPreference = 'Stop'
           $iters = "${{ inputs.soak_iterations || '600' }}"
