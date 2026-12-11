@@ -33,7 +33,7 @@ bool same(const json& e, const std::string& command, const std::string& wd) {
     return e.value("command", "") == command && e.value("workingDir", "") == wd;
 }
 
-std::string last_lines(const std::string& s, size_t max_lines) {
+[[maybe_unused]] std::string last_lines(const std::string& s, size_t max_lines) {  // unused off Windows
     size_t pos = s.size(), lines = 0;
     while (pos > 0 && lines <= max_lines) {
         pos = s.rfind('\n', pos - 1);

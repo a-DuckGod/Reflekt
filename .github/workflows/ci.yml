@@ -139,7 +139,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DREFLEKT_SANITIZE=${{ matrix.sanitizer }} \
             -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF -DREFLEKT_BUILD_CLI=OFF
-          cmake --build build --target reflekt-tests
+          cmake --build build --target reflekt-tests -- -k 0
 
       - name: Run the core tests
         env:

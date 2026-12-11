@@ -8,9 +8,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#endif
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
+#endif
 
 #include <atomic>
 #include <fstream>
