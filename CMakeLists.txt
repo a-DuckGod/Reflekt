@@ -42,6 +42,9 @@ if(REFLEKT_BUILD_STUDIO)
   list(APPEND CMAKE_PREFIX_PATH "${REFLEKT_QT_DIR}")
   find_package(Qt6 6.8 QUIET COMPONENTS Quick QuickControls2 Gui Concurrent Network Test LinguistTools)
   if(Qt6_FOUND)
+    # Studio's and Transcode's windeployqt steps write the same files into bin/: one at a time
+    # (in parallel they collide: "Cannot create ...\qml\QtQuick\Controls\...").
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS qt_deploy=1)
     add_subdirectory(ui)
     add_subdirectory(studio)
     add_subdirectory(transcode)

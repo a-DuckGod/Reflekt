@@ -40,6 +40,7 @@ add_custom_command(TARGET ReflektTranscode POST_BUILD
           --no-system-d3d-compiler --no-opengl-sw --skip-plugin-types qmltooling,generic,networkinformation,tls,iconengines
           "$<TARGET_FILE:ReflektTranscode>" > "${CMAKE_BINARY_DIR}/windeployqt-transcode.log"
   COMMENT "Deploying the Qt runtime next to ReflektTranscode.exe")
+set_property(TARGET ReflektTranscode PROPERTY JOB_POOL_LINK qt_deploy)  # the deploy runs in the link step
 
 if(REFLEKT_BUILD_TESTS)
   add_executable(transcode-tests tests/transcode_tests.cpp)
