@@ -8,17 +8,23 @@ Sections:
            SIMD converters, swscale), in ms per frame on the host's thread and the filter thread,
            from the timing lines of `reflekt-cli encode --static-source --null`. The encoder is
            rawvideo, so nothing else limits the pipeline.
+  size     The size limit ("targetSizeMB"): how close x264, x265 and SVT-AV1 land to a target on the
+           engine's grainy source, which never lets an encoder coast under its budget.
+  audio    CPU time of Reflekt's audio path against the ffmpeg command line: a real soundtrack (the
+           Sintel trailer, CC BY 3.0 Blender Foundation) to AAC 320k with each coder, beside a tiny
+           video both sides encode alike. Answers how much of an export's audio thread is the encoder.
 
 With --base, a second build (for example main) is measured in turns with --build, so a change
 can be compared on the same machine in the same minutes (shared CI runners are noisy).
 
   python tests/bench/ci_bench.py --build build --out build/ci-bench [--base build-base]
-                                 [--seconds 10] [--runs 3] [--sections engine,formats] [--smoke]
+                                 [--seconds 10] [--runs 3] [--sections engine,formats,size,audio] [--smoke]
 
 Writes results.json and summary.md (Markdown tables) to --out. Standard library only.
 """
 import argparse
 import copy
+import ctypes
 import json
 import os
 import platform
@@ -27,6 +33,7 @@ import statistics
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +88,23 @@ FORMATS = [
 ]
 SIZES = [("1080p", "1920x1080", 240), ("4K", "3840x2160", 90)]
 
+# Size limits in megabits per second of the whole file, so the targets scale with --seconds.
+SIZE_CASES = [
+    dict(id="x264", title="libx264 medium", pix="yuv420p",
+         venc={"encoder": "libx264", "media": "video", "pixelFormat": "yuv420p", "global": {"g": 60}, "options": {"preset": "medium"}}),
+    dict(id="x265", title="libx265 fast, 10-bit", pix="yuv420p10le",
+         venc={"encoder": "libx265", "media": "video", "pixelFormat": "yuv420p10le", "global": {"g": 60}, "options": {"preset": "fast"}}),
+    dict(id="svtav1", title="SVT-AV1 preset 10, 10-bit", pix="yuv420p10le",
+         venc={"encoder": "libsvtav1", "media": "video", "pixelFormat": "yuv420p10le", "global": {"g": 120}, "options": {"preset": "10"}}),
+]
+SIZE_MBPS = [2.4, 8.0]
+AAC128 = {"encoder": "aac", "media": "audio", "sampleRate": 48000, "channelLayout": "stereo", "global": {"bitrate": "128k"}}
+
+AUDIO_SECONDS = None  # the whole soundtrack; 5 s with --smoke
+SOUNDTRACK = ("sintel-trailer.flac", "https://media.xiph.org/sintel/sintel_trailer-audio.flac")
+AUDIO_CASES = [("video only", None, "-an"), ("AAC 320k twoloop", {}, "-c:a aac -b:a 320k -ar 48000 -ac 2"),
+               ("AAC 320k fast", {"aac_coder": "fast"}, "-c:a aac -b:a 320k -aac_coder fast -ar 48000 -ac 2")]
+
 TIMING = re.compile(r"video timing per frame \(([^)]*)\): host push ([\d.]+) ms copy \+ ([\d.]+) ms waiting for queue room; "
                     r"filter ([\d.]+) ms \+ ([\d.]+) ms waiting for the encoder; encoder ([\d.]+) ms")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -90,6 +114,24 @@ def run(cmd, timeout=1800):
     t = time.perf_counter()
     p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return p.returncode, p.stdout, ANSI.sub("", p.stderr), time.perf_counter() - t
+
+
+def cpu_seconds(p):
+    """User + kernel CPU time of a finished Popen (Windows: from its process handle)."""
+    if os.name != "nt":
+        return None
+    from ctypes import wintypes
+    ft = [wintypes.FILETIME() for _ in range(4)]
+    if not ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(int(p._handle)), *[ctypes.byref(f) for f in ft]):
+        return None
+    return sum(((f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7 for f in ft[2:])
+
+
+def run_cpu(cmd, timeout=1800):
+    t = time.perf_counter()
+    p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    so, se = p.communicate(timeout=timeout)
+    return p.returncode, so, ANSI.sub("", se), time.perf_counter() - t, cpu_seconds(p)
 
 
 def median(v):
@@ -169,7 +211,7 @@ def psnr_y(ffmpeg, out_file, src, pix):
     return float("inf") if m.group(1) == "inf" else float(m.group(1))
 
 
-def engine(builds, ffmpeg, work, seconds, runs, template):
+def engine_source(ffmpeg, work, seconds):
     src = work / f"source-1080p60-{seconds}s-prores.mov"
     if not src.exists():
         print(f"making the source ({seconds} s 1080p60 ProRes 422 HQ 10-bit with grain)", flush=True)
@@ -178,6 +220,11 @@ def engine(builds, ffmpeg, work, seconds, runs, template):
                              "-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s24le", src])
         if rc != 0:
             sys.exit("could not make the source: " + err)
+    return src
+
+
+def engine(builds, ffmpeg, work, seconds, runs, template):
+    src = engine_source(ffmpeg, work, seconds)
     frames = seconds * 60
     rows = []
     for c in ENGINE:
@@ -262,6 +309,82 @@ def formats(builds, work, runs, template):
     return {"runs": runs, "rows": rows}
 
 
+def size_limit(build, ffmpeg, work, seconds, template):
+    """One encode per case and target (single-pass rate control is deterministic enough): the
+    file's size against the target, and its PSNR-Y."""
+    src = engine_source(ffmpeg, work, seconds)
+    rows = []
+    for c in SIZE_CASES:
+        for mbps in SIZE_MBPS:
+            target = round(mbps * seconds / 8, 3)
+            venc = copy.deepcopy(c["venc"])
+            venc["global"]["targetSizeMB"] = target
+            sid = "7e000000-0000-4000-8000-00000000c3" + f"{SIZE_CASES.index(c) * len(SIZE_MBPS) + SIZE_MBPS.index(mbps):02d}"
+            scene = work / f"size-{c['id']}-{mbps}.json"
+            scene.write_text(json.dumps(scene_from(template, sid, f"CI bench · {c['title']} in {target} MB", venc, AAC128, MP4), indent=1),
+                             encoding="utf-8")
+            out = work / f"size-{c['id']}-{mbps}.mp4"
+            out.unlink(missing_ok=True)
+            rc, so, se, secs = run([build.cli, "transcode", scene, "-i", src, "-o", out])
+            row = {"case": c["id"], "title": c["title"], "target_mb": target, "errors": []}
+            m = re.search(r"fitting [\d.]+ MB over [\d.]+ s: video (\d+) kb/s, audio (\d+) kb/s", se + so)
+            if rc != 0 or not out.exists():
+                row["errors"].append(f"exit {rc}: {(se or so).strip()[-400:]}")
+            else:
+                mb = out.stat().st_size / 1e6
+                row.update(mb=mb, ratio=mb / target, fps=seconds * 60 / secs, psnr_y=psnr_y(ffmpeg, out, src, c["pix"]),
+                           video_kbps=int(m.group(1)) if m else None)
+            rows.append(row)
+            print(f"  {c['id']} {target} MB: " + (f"{row['mb']:.3f} MB ({row['ratio']:.1%})" if "mb" in row else "; ".join(row["errors"])),
+                  flush=True)
+    return {"source": f"{seconds} s 1080p60 with grain, AAC 128k", "rows": rows}
+
+
+def audio(builds, ffmpeg, work, runs, template):
+    flac = work / SOUNDTRACK[0]
+    if not flac.exists():
+        print("downloading " + SOUNDTRACK[1], flush=True)
+        urllib.request.urlretrieve(SOUNDTRACK[1], flac)
+    src = work / f"audio-source{'-smoke' if AUDIO_SECONDS else ''}.mkv"
+    if not src.exists():
+        trim = ["-t", str(AUDIO_SECONDS)] if AUDIO_SECONDS else []
+        rc, _, err, _ = run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60", "-i", flac, "-shortest", *trim,
+                             "-map", "0:v", "-map", "1:a", "-c:v", "ffv1", "-pix_fmt", "yuv420p", "-c:a", "flac", src])
+        if rc != 0:
+            sys.exit("could not make the audio source: " + err)
+    ffprobe = Path(ffmpeg).with_name(Path(ffmpeg).name.replace("ffmpeg", "ffprobe"))
+    rc, out, _, _ = run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src])
+    minutes = float(out.strip()) / 60
+    venc = {"encoder": "ffv1", "media": "video", "pixelFormat": "yuv420p"}
+    rows = []
+    for name, opts, ff in AUDIO_CASES:
+        aenc = None if opts is None else dict(AAC, options=opts) if opts else AAC
+        scene = work / f"audio-{AUDIO_CASES.index((name, opts, ff))}.json"
+        scene.write_text(json.dumps(scene_from(template, "7e000000-0000-4000-8000-00000000c4" + f"{AUDIO_CASES.index((name, opts, ff)):02d}",
+                                               "CI bench · audio · " + name, venc, aenc, MKV), indent=1), encoding="utf-8")
+        cpu = {b.label: [] for b in builds}
+        cpu["ffmpeg"] = []
+        errors = []
+        for i in range(runs):
+            jobs = [(b.label, b) for b in builds] + [("ffmpeg", None)]
+            if i % 2:
+                jobs.reverse()
+            for label, b in jobs:
+                out = work / f"audio-{label}.mkv"
+                out.unlink(missing_ok=True)
+                cmd = [b.cli, "transcode", scene, "-i", src, "-o", out] if b else \
+                      [ffmpeg, "-v", "error", "-y", "-i", src, "-c:v", "ffv1", "-pix_fmt", "yuv420p", *ff.split(), out]
+                rc, so, se, _, c = run_cpu(cmd)
+                if rc != 0 or not out.exists() or c is None:
+                    errors.append(f"{label}: exit {rc}: {(se or so).strip()[-400:]}")
+                    continue
+                cpu[label].append(c)
+        rows.append({"case": name, "errors": errors, "cpu_s": {k: median(v) for k, v in cpu.items() if v}, "runs": cpu})
+        print(f"  {name}: " + ", ".join(f"{k} {median(v):.2f} CPU-s" for k, v in cpu.items() if v), flush=True)
+    return {"source": f"Sintel trailer soundtrack ({minutes * 60:.0f} s, 48 kHz stereo FLAC) beside a 320x180 FFV1 video",
+            "minutes": minutes, "runs": runs, "rows": rows}
+
+
 def markdown(res, builds):
     head = builds[0].label
     md = ["# Reflekt CI benchmark", ""]
@@ -317,6 +440,42 @@ def markdown(res, builds):
         if errs:
             md += ["", "Errors:", ""] + [f"- `{x[:300]}`" for x in errs]
         md.append("")
+    if "size" in res:
+        s = res["size"]
+        md += ["## Size limit: file size against the target", "",
+               f"Source: {s['source']}. One single-pass encode per row with `global.targetSizeMB` ({head}); MB = 1,000,000 bytes.", "",
+               "| Encoder | Target MB | File MB | File ÷ target | Video kb/s set | PSNR-Y | fps |", "|---|---|---|---|---|---|---|"]
+        for r in s["rows"]:
+            if "mb" in r:
+                md.append(f"| {r['title']} | {r['target_mb']:g} | {r['mb']:.3f} | {r['ratio']:.1%}{'' if r['ratio'] <= 1 else ' **over**'} | "
+                          f"{r['video_kbps'] or '–'} | {fmt(r['psnr_y'], 2)} | {fmt(r['fps'])} |")
+            else:
+                md.append(f"| {r['title']} | {r['target_mb']:g} | fail | – | – | – | – |")
+        errs = [f"{r['case']} {r['target_mb']}: {x}" for r in s["rows"] for x in r["errors"]]
+        if errs:
+            md += ["", "Errors:", ""] + [f"- `{x[:300]}`" for x in errs]
+        md.append("")
+    if "audio" in res:
+        a = res["audio"]
+        sides = [b.label for b in builds] + ["ffmpeg"]
+        md += ["## Audio path: CPU time per minute of sound", "",
+               f"Source: {a['source']}. Process CPU time (user + kernel), median of {a['runs']} runs, divided by the minutes of sound. "
+               "The AAC rows' extra over the video-only row is what the audio costs.", "",
+               "| Case | " + " | ".join(f"{s} CPU-s/min" for s in sides) + " | " + " | ".join(f"{s} audio only" for s in sides) + " |",
+               "|" + "---|" * (1 + 2 * len(sides))]
+        base = next((r for r in a["rows"] if r["case"] == "video only"), None)
+        for r in a["rows"]:
+            cells = [r["case"]] + [fmt(r["cpu_s"][s] / a["minutes"], 2) if s in r["cpu_s"] else "fail" for s in sides]
+            for s in sides:
+                if r is base or not base or s not in r["cpu_s"] or s not in base["cpu_s"]:
+                    cells.append("–")
+                else:
+                    cells.append(fmt((r["cpu_s"][s] - base["cpu_s"][s]) / a["minutes"], 2))
+            md.append("| " + " | ".join(cells) + " |")
+        errs = [f"{r['case']}: {x}" for r in a["rows"] for x in r["errors"]]
+        if errs:
+            md += ["", "Errors:", ""] + [f"- `{x[:300]}`" for x in errs]
+        md.append("")
     return "\n".join(md)
 
 
@@ -330,13 +489,14 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "build" / "ci-bench"))
     ap.add_argument("--seconds", type=int, default=10)
     ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("--sections", default="engine,formats")
+    ap.add_argument("--sections", default="engine,formats,size,audio")
     ap.add_argument("--smoke", action="store_true", help="tiny sizes, one run: checks the script, measures nothing")
     a = ap.parse_args()
     if a.smoke:
-        global SIZES
+        global SIZES, AUDIO_SECONDS
         a.seconds, a.runs = 1, 1
         SIZES = [("small", "320x180", 8)]
+        AUDIO_SECONDS = 5
 
     if a.base and a.base_label == a.build_label:
         a.base_label += "-base"
@@ -353,11 +513,17 @@ def main():
     if "formats" in sections:
         print("frame formats", flush=True)
         res["formats"] = formats(builds, work, a.runs, template)
+    if "size" in sections:
+        print("size limit", flush=True)
+        res["size"] = size_limit(builds[0], a.ffmpeg, work, a.seconds, template)
+    if "audio" in sections:
+        print("audio path", flush=True)
+        res["audio"] = audio(builds, a.ffmpeg, work, a.runs, template)
     (work / "results.json").write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
     md = markdown(res, builds)
     (work / "summary.md").write_text(md, encoding="utf-8")
     print(md)
-    failed = any(r["errors"] for sec in ("engine", "formats") if sec in res for r in res[sec]["rows"])
+    failed = any(r["errors"] for sec in ("engine", "formats", "size", "audio") if sec in res for r in res[sec]["rows"])
     return 1 if failed else 0
 
 

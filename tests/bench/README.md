@@ -2,7 +2,7 @@
 
 | Script | Runs on | Measures |
 |---|---|---|
-| [ci_bench.py](ci_bench.py) | GitHub Actions ([bench.yml](../../.github/workflows/bench.yml)) or any PC | **engine**: Reflekt's transcode engine against the ffmpeg command line with the same CPU encoder (x264, x265, SVT-AV1, ProRes, DNxHR, FFV1): speed ratio, size, PSNR-Y. **formats**: Reflekt's own work per frame for each frame format Premiere hands over (copy, SIMD conversion, swscale), at 1080p and 4K. With `--base`, a second build measured in turns (A/B). |
+| [ci_bench.py](ci_bench.py) | GitHub Actions ([bench.yml](../../.github/workflows/bench.yml)) or any PC | **engine**: Reflekt's transcode engine against the ffmpeg command line with the same CPU encoder (x264, x265, SVT-AV1, ProRes, DNxHR, FFV1): speed ratio, size, PSNR-Y. **formats**: Reflekt's own work per frame for each frame format Premiere hands over (copy, SIMD conversion, swscale), at 1080p and 4K. **size**: how close the size limit (`targetSizeMB`) lands with x264, x265 and SVT-AV1. **audio**: CPU time of Reflekt's audio path against the ffmpeg command line on a real soundtrack, AAC 320k with each coder. With `--base`, a second build measured in turns (A/B). |
 | [aac_quality.py](aac_quality.py) | GitHub Actions (Linux job) or any PC | FFmpeg's AAC encoder, `twoloop` (default) against `fast`, at the presets' bitrates: CPU time per minute, real bitrate, ViSQOL audio quality on film sound and music. |
 | [engine-bench.ps1](engine-bench.ps1) | A PC with an NVIDIA GPU | The M5 engine benchmark with NVENC (h264_nvenc, hevc_nvenc) and x264, with VMAF. |
 | [ame-vmaf.ps1](ame-vmaf.ps1) | A PC with Premiere / Media Encoder | Scores Media Encoder outputs against a lossless reference (M5). |
@@ -36,4 +36,4 @@ pip install "visqol-jax @ git+https://github.com/google/visqol.git#subdirectory=
 python tests/bench/aac_quality.py --ffmpeg third_party/ffmpeg/bin/ffmpeg
 ```
 
-Test material for the AAC benchmark: the Sintel trailer and Big Buck Bunny soundtracks, © Blender Foundation, CC BY 3.0 ([sintel.org](https://durian.blender.org), [bigbuckbunny.org](https://peach.blender.org)), downloaded from [media.xiph.org](https://media.xiph.org) when the benchmark runs.
+Test material for the AAC and audio benchmarks: the Sintel trailer and Big Buck Bunny soundtracks, © Blender Foundation, CC BY 3.0 ([sintel.org](https://durian.blender.org), [bigbuckbunny.org](https://peach.blender.org)), downloaded from [media.xiph.org](https://media.xiph.org) when the benchmark runs.

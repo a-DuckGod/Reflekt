@@ -25,9 +25,9 @@ on:
         default: '3'
         type: string
       sections:
-        description: 'Any of engine, formats, aac'
+        description: 'Any of engine, formats, size, audio (Windows) and aac (Linux)'
         required: false
-        default: 'engine,formats,aac'
+        default: 'engine,formats,size,audio,aac'
         type: string
   push:
     branches: ['bench/**']
@@ -38,8 +38,8 @@ concurrency:
 
 jobs:
   engine:
-    name: Engine and frame formats (Windows)
-    if: contains(inputs.sections || 'engine,formats,aac', 'engine') || contains(inputs.sections || 'engine,formats,aac', 'formats')
+    name: Engine, frame formats, size limit, audio (Windows)
+    if: contains(inputs.sections || 'engine', 'engine') || contains(inputs.sections || '', 'formats') || contains(inputs.sections || '', 'size') || contains(inputs.sections || '', 'audio')
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -71,15 +71,15 @@ jobs:
             cmake --build build-base --target reflekt-cli
           }
 
-      - name: Run the engine and frame-format benchmarks
+      - name: Run the engine, frame-format, size-limit and audio benchmarks
         shell: pwsh
         env:
           COMPARE_REF: ${{ inputs.compare_ref || (github.event_name == 'push' && 'main' || '') }}
           SECONDS_IN: ${{ inputs.seconds || '10' }}
           RUNS_IN: ${{ inputs.runs || '3' }}
-          SECTIONS_IN: ${{ inputs.sections || 'engine,formats,aac' }}
+          SECTIONS_IN: ${{ inputs.sections || 'engine,formats,size,audio,aac' }}
         run: |
-          $sections = ($env:SECTIONS_IN -split ',' | Where-Object { $_.Trim() -in @('engine', 'formats') }) -join ','
+          $sections = ($env:SECTIONS_IN -split ',' | Where-Object { $_.Trim() -in @('engine', 'formats', 'size', 'audio') }) -join ','
           $cliArgs = @('tests/bench/ci_bench.py', '--build', 'build', '--build-label', ($env:GITHUB_REF_NAME -replace '[^\w.-]', '_'),
                        '--out', 'build/ci-bench', '--seconds', $env:SECONDS_IN, '--runs', $env:RUNS_IN, '--sections', $sections)
           if ($env:COMPARE_REF) { $cliArgs += @('--base', 'build-base', '--base-label', ($env:COMPARE_REF -replace '[^\w.-]', '_')) }
@@ -101,7 +101,7 @@ jobs:
 
   aac:
     name: AAC coder speed and quality (Linux)
-    if: contains(inputs.sections || 'engine,formats,aac', 'aac')
+    if: contains(inputs.sections || 'engine,formats,size,audio,aac', 'aac')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
