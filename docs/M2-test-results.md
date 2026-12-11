@@ -30,7 +30,7 @@ Channels, then a sequence created from it (5.1 master).
 
 | Item | Check | Result | Evidence |
 |------|-------|--------|----------|
-| 1 | Project + 10 s sequence + 2 named markers | PASS | Project `C:\Users\kutay\Downloads\aDuckAdobe\Videos\ReflektM2.prproj`; markers visible on the ruler and named via the marker dialog |
+| 1 | Project + 10 s sequence + 2 named markers | PASS | Project `%USERPROFILE%\…\ReflektM2.prproj`; markers visible on the ruler and named via the marker dialog |
 | 2.2 | **Reflekt** in the Format list | PASS | Listed between QuickTime and Targa, in Premiere and in AME |
 | 2.3 | Video/Audio sections + Reflekt section (Scene, Summary, Open in Reflekt Studio…, Refresh) | PASS (with findings F1, F2) | All four controls present. Frame size/rate/field order/aspect and sample rate/channels/sample size are present. |
 | 2.4 | Scene list contains "YouTube 1080p60 · NVENC HEVC (SDR)" (seeded) | PASS | log: `seeded library scene youtube-1080p60-nvenc-hevc.json`; the dropdown shows it (and later the 5.1 test scene too) |
@@ -50,7 +50,7 @@ Channels, then a sequence created from it (5.1 master).
 | 7 | Edit scene `"cq": "19"` → `"23"`, press Refresh, Summary shows CQ 23 | PASS | Summary before Refresh `CQ 19`, after `hevc_nvenc CQ 23 10-bit · aac 320k · mp4 — ✓ ready`; the Output panel also updated. The next encode used CQ 23 (18.4 Mb/s). The scene file was restored to CQ 19 afterwards. |
 | 8 | HDR | NOT RUN | No HDR sequence available |
 
-### Outputs (`C:\Users\kutay\Videos\reflekt-m2-test\`)
+### Outputs (`%USERPROFILE%\Videos\reflekt-m2-test\`)
 
 | File | How | Video | Frames | Audio | Chapters | Top / bottom strip | Mode, speed |
 |------|-----|-------|--------|-------|----------|--------------------|-------------|
@@ -164,7 +164,7 @@ Logs: `Adobe_Premiere_Pro-20261017-045317.log`, `Adobe_Media_Encoder-20261017-04
 - **R-B2: Refresh / Open in Reflekt Studio… look disabled in AME's Export Settings dialog**, for an item sent from
   Premiere and for a new file item. Clicking Refresh had no visible effect. In Premiere they work.
 
-### Re-test outputs (`C:\Users\kutay\Videos\reflekt-m2-test\`)
+### Re-test outputs (`%USERPROFILE%\Videos\reflekt-m2-test\`)
 
 | File | How | Video | Frames | Audio | Chapters | Mode, speed |
 |------|-----|-------|--------|-------|----------|-------------|
@@ -263,11 +263,11 @@ The plug-in's UI path works: every PostProcessParams and ParamButton rebuilds th
 
 **Root cause: not a Reflekt bug, a test-environment artifact.** The Claude desktop app is an MSIX-packaged app.
 File writes under `%LOCALAPPDATA%` made by processes it starts (my Bash, PowerShell and Python) are **redirected** to
-`C:\Users\kutay\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Reflekt\…`. Those processes see a merged
+`%LOCALAPPDATA%\Packages\<app package>\LocalCache\Local\Reflekt\…`. Those processes see a merged
 view, so the fixture *looked* present in `%LOCALAPPDATA%\Reflekt\scenes`, and my ctypes `rk_store_list_json` call (also a
 child of the app) listed both scenes. Premiere started from the Start menu sees only the real folder, where the fixture
 never existed. Evidence:
-- `Get-ChildItem …\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Reflekt\scenes` shows `0d6c5e1a-….json` (05:20:56) and my
+- `Get-ChildItem …\Packages\<app package>\LocalCache\Local\Reflekt\scenes` shows `0d6c5e1a-….json` (05:20:56) and my
   05:06 copy of the YouTube scene.
 - That LocalCache `logs\` folder holds only the logs of runs where Premiere/AME were **launched from my shell**
   (02:13–02:44), i.e. those hosts were inside the redirection too.
