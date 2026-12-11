@@ -171,7 +171,7 @@ jobs:
           if (Test-Path $log) { Get-Content $log }
           exit $rc
 
-      - name: Run ReflektStudio --self-test (16 screens, 0 QML/Qt warnings)
+      - name: Run ReflektStudio --self-test (42 screens, 0 QML/Qt warnings)
         shell: pwsh
         env:
           REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-selftest
