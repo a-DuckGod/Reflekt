@@ -1,0 +1,39 @@
+# Benchmarks
+
+| Script | Runs on | Measures |
+|---|---|---|
+| [ci_bench.py](ci_bench.py) | GitHub Actions ([bench.yml](../../.github/workflows/bench.yml)) or any PC | **engine**: Reflekt's transcode engine against the ffmpeg command line with the same CPU encoder (x264, x265, SVT-AV1, ProRes, DNxHR, FFV1): speed ratio, size, PSNR-Y. **formats**: Reflekt's own work per frame for each frame format Premiere hands over (copy, SIMD conversion, swscale), at 1080p and 4K. With `--base`, a second build measured in turns (A/B). |
+| [aac_quality.py](aac_quality.py) | GitHub Actions (Linux job) or any PC | FFmpeg's AAC encoder, `twoloop` (default) against `fast`, at the presets' bitrates: CPU time per minute, real bitrate, ViSQOL audio quality on film sound and music. |
+| [engine-bench.ps1](engine-bench.ps1) | A PC with an NVIDIA GPU | The M5 engine benchmark with NVENC (h264_nvenc, hevc_nvenc) and x264, with VMAF. |
+| [ame-vmaf.ps1](ame-vmaf.ps1) | A PC with Premiere / Media Encoder | Scores Media Encoder outputs against a lossless reference (M5). |
+| [make-bench-scenes.py](make-bench-scenes.py) | – | Writes the M5 benchmark scenes in [scenes/](scenes). |
+
+## On GitHub
+
+GitHub's runners have no GPU, so NVENC isn't measured there; Reflekt's own overhead (decode, filter graph, queues, threads, muxing, frame conversion) is.
+
+- **Start a run:** Actions → *Reflekt benchmarks* → *Run workflow*. Or from a terminal: `gh workflow run bench.yml -f compare_ref=main`.
+- **Compare a change:** push it to a branch named `bench/<anything>`. It is compared with `main` on the same runner, in turns.
+- **Results:** the run's summary page shows the tables. The `bench-engine` and `bench-aac` artifacts hold `results.json` with every run.
+
+Shared runners are noisy (4 vCPUs, other jobs on the host): trust the ratios between sides measured in turns, not absolute fps.
+
+## Locally
+
+```bash
+python tests/bench/ci_bench.py --smoke
+```
+
+`--smoke` checks the script in a few seconds and measures nothing. Drop it for real numbers (about 15 minutes); `--base <other build>` adds an A/B.
+
+The AAC test needs [visqol-jax](https://github.com/google/visqol/tree/master/jax) for its quality column:
+
+```bash
+pip install "visqol-jax @ git+https://github.com/google/visqol.git#subdirectory=jax"
+```
+
+```bash
+python tests/bench/aac_quality.py --ffmpeg third_party/ffmpeg/bin/ffmpeg
+```
+
+Test material for the AAC benchmark: the Sintel trailer and Big Buck Bunny soundtracks, © Blender Foundation, CC BY 3.0 ([sintel.org](https://durian.blender.org), [bigbuckbunny.org](https://peach.blender.org)), downloaded from [media.xiph.org](https://media.xiph.org) when the benchmark runs.

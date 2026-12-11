@@ -1,0 +1,142 @@
+name: Reflekt benchmarks
+
+# Benchmarks on GitHub's runners (no GPU), started by hand from the Actions tab or with
+#   gh workflow run bench.yml -f compare_ref=main
+# or by pushing a branch named bench/<anything>, which is compared with main. Results: the
+# run's summary page, and the "bench-*" artifacts (results.json + summary.md).
+# See tests/bench/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      compare_ref:
+        description: 'Also build this branch, tag or commit and measure it in turns with this one (A/B), e.g. main'
+        required: false
+        default: ''
+        type: string
+      seconds:
+        description: 'Engine source length in seconds (1080p60)'
+        required: false
+        default: '10'
+        type: string
+      runs:
+        description: 'Runs per case'
+        required: false
+        default: '3'
+        type: string
+      sections:
+        description: 'Any of engine, formats, aac'
+        required: false
+        default: 'engine,formats,aac'
+        type: string
+  push:
+    branches: ['bench/**']
+
+concurrency:
+  group: reflekt-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine and frame formats (Windows)
+    if: contains(inputs.sections || 'engine,formats,aac', 'engine') || contains(inputs.sections || 'engine,formats,aac', 'formats')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Build reflekt-cli
+        shell: pwsh
+        env:
+          COMPARE_REF: ${{ inputs.compare_ref || (github.event_name == 'push' && 'main' || '') }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $ff = (Resolve-Path third_party/ffmpeg).Path
+          $opts = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=RelWithDebInfo', "-DREFLEKT_FFMPEG_DIR=$ff",
+                    '-DREFLEKT_BUILD_STUDIO=OFF', '-DREFLEKT_BUILD_PREMIERE=OFF', '-DREFLEKT_BUILD_TESTS=OFF')
+          cmake -S . -B build @opts
+          cmake --build build --target reflekt-cli
+          if ($env:COMPARE_REF) {
+            git fetch --no-tags origin $env:COMPARE_REF
+            git worktree add --detach ../reflekt-base FETCH_HEAD
+            cmake -S ../reflekt-base -B build-base @opts
+            cmake --build build-base --target reflekt-cli
+          }
+
+      - name: Run the engine and frame-format benchmarks
+        shell: pwsh
+        env:
+          COMPARE_REF: ${{ inputs.compare_ref || (github.event_name == 'push' && 'main' || '') }}
+          SECONDS_IN: ${{ inputs.seconds || '10' }}
+          RUNS_IN: ${{ inputs.runs || '3' }}
+          SECTIONS_IN: ${{ inputs.sections || 'engine,formats,aac' }}
+        run: |
+          $sections = ($env:SECTIONS_IN -split ',' | Where-Object { $_.Trim() -in @('engine', 'formats') }) -join ','
+          $cliArgs = @('tests/bench/ci_bench.py', '--build', 'build', '--build-label', ($env:GITHUB_REF_NAME -replace '[^\w.-]', '_'),
+                       '--out', 'build/ci-bench', '--seconds', $env:SECONDS_IN, '--runs', $env:RUNS_IN, '--sections', $sections)
+          if ($env:COMPARE_REF) { $cliArgs += @('--base', 'build-base', '--base-label', ($env:COMPARE_REF -replace '[^\w.-]', '_')) }
+          python @cliArgs
+          $rc = $LASTEXITCODE
+          if (Test-Path build/ci-bench/summary.md) { Get-Content build/ci-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY }
+          exit $rc
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-engine
+          path: |
+            build/ci-bench/results.json
+            build/ci-bench/summary.md
+            build/ci-bench/*.json
+          retention-days: 90
+
+  aac:
+    name: AAC coder speed and quality (Linux)
+    if: contains(inputs.sections || 'engine,formats,aac', 'aac')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Cache the source soundtracks
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/reflekt-aac
+          key: reflekt-aac-sources-v1
+
+      - name: Install FFmpeg 8.1 (same AAC encoder as the Windows build) and visqol-jax
+        run: |
+          set -e
+          curl -sSL -o "$RUNNER_TEMP/ff.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          tar -xJf "$RUNNER_TEMP/ff.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+          python -m pip install --quiet "visqol-jax @ git+https://github.com/google/visqol.git#subdirectory=jax"
+
+      - name: Run the AAC benchmark
+        run: |
+          python tests/bench/aac_quality.py --ffmpeg ffmpeg --out build/aac-bench --cache ~/.cache/reflekt-aac
+          cat build/aac-bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-aac
+          path: |
+            build/aac-bench/results.json
+            build/aac-bench/summary.md
+          retention-days: 90
