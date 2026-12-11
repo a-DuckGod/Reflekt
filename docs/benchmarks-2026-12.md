@@ -220,6 +220,7 @@ The gap is Premiere's audio render. Switching coders would save under a second p
 5. **The core builds on Linux.** CI builds it and its tests with Clang on Ubuntu and runs them under ThreadSanitizer, and under AddressSanitizer with leak checking.
    - Tests of Windows-only behaviour (drive letters, long paths, DLL loading, Media Foundation, post-process commands) run on Windows only.
    - Post-process commands don't run on Linux: their quoting follows Windows rules.
+   - FFmpeg's libraries aren't instrumented, so the sanitizers check Reflekt's code; what FFmpeg does on its own threads is left out ([tests/sanitizers](../tests/sanitizers)).
 6. **Removed** the two handoff notes from October and November. Git keeps them.
 
 ### Still worth looking into

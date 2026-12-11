@@ -1,9 +1,19 @@
 # ThreadSanitizer suppressions for the Linux CI build (tests/sanitizers).
-# FFmpeg is not instrumented; list only reports whose racing accesses are all inside it.
-
-# The encoders built into BtbN's libavcodec (x264, x265, SVT-AV1) hand buffers between
-# their own threads in ways ThreadSanitizer can't see, so the memcpy and memset calls
-# they make race with each other in its eyes (first seen: x264's thread memsets a frame
-# buffer that the export thread's call into libavcodec then copies). This ignores the
-# memory accesses of functions libavcodec calls; Reflekt's own accesses stay checked.
+# FFmpeg is not instrumented; list only reports that come from inside it.
+#
+# FFmpeg's threads (its slice threads, and the encoders built into BtbN's libavcodec:
+# x264, x265, SVT-AV1) hand work over with atomics ThreadSanitizer can't see in
+# uninstrumented code, and it misses some of their mutex unlocks. So it reports races,
+# double locks and lock-order cycles inside FFmpeg that can't happen: in the first full
+# run, 137 reports, every one inside FFmpeg or against a buffer one of its slice threads
+# had read. These lines ignore the memory accesses of what FFmpeg's libraries call
+# (memcpy, memset, free) and its own mutexes. Reflekt's code and mutexes stay checked;
+# what FFmpeg does on its own threads is out of this job's reach.
 called_from_lib:libavcodec.so
+called_from_lib:libavutil.so
+called_from_lib:libavformat.so
+called_from_lib:libavfilter.so
+called_from_lib:libswscale.so
+called_from_lib:libswresample.so
+mutex:libavutil.so
+deadlock:libavutil.so
