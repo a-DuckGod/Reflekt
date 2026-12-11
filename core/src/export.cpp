@@ -657,8 +657,14 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
         video = kMinVideo;
     }
     e->bit_rate = video;
+    const bool svt = strcmp(e->codec->name, "libsvtav1") == 0;
     // SVT-AV1 takes a max rate only with crf ("capped CRF") and refuses to open otherwise.
-    e->rc_max_rate = strcmp(e->codec->name, "libsvtav1") == 0 ? 0 : video + video / 4;
+    e->rc_max_rate = svt ? 0 : video + video / 4;
+    // Its one-pass VBR also lets the rate sag far below the target (CI: 70 % of a 10 s budget
+    // used); undershoot-pct=0 makes it correct that (83 % on the same clip, never over). Only
+    // when the scene doesn't pass SVT-AV1 parameters of its own.
+    if (const json& o = n.data.value("options", json::object()); svt && !(o.is_object() && o.contains("svtav1-params")))
+        av_opt_set(e->priv_data, "svtav1-params", "undershoot-pct=0", 0);
     e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, video * 2);
     ex->ctx->log.log(RK_LOG_INFO, "{}: fitting {} MB over {:.1f} s: video {} kb/s, audio {} kb/s", n.label, mb, secs, video / 1000, audio / 1000);
     return true;
