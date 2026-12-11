@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <set>
 
 extern "C" {
@@ -94,6 +95,10 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
             add(Severity::Warning, "W_TARGET_SIZE_AUDIO", "A size target only works on a video encoder; " + name + " ignores it.");
         else if (ts->get<double>() <= 0)
             add(Severity::Error, "E_TARGET_SIZE", "The size target must be more than 0 MB.");
+        else if (!can_aim_at_bitrate(c))
+            add(Severity::Error, "E_TARGET_SIZE_UNSUPPORTED",
+                name + " can't aim at a file size: it encodes losslessly or at a rate its profile sets. "
+                       "Remove the size limit, or use an encoder that takes a bitrate, such as x264.");
         else if (const json& o = n.data.value("options", json::object()); o.is_object())
             for (const char* k : {"crf", "cq", "qp", "global_quality", "qp_i", "qp_p", "qp_b"})
                 if (o.contains(k)) {
@@ -388,6 +393,25 @@ std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_st
                                true});
             }
         }
+        // A size limit holds for the whole file, so every video stream in it shares it: one
+        // without a limit of its own could take the file past it.
+        const Node* limited = nullptr;
+        double file_mb = 0;
+        for (auto& in : rm.inputs) {
+            const Node& enc = *g.chains[in.chain].encoder;
+            if (const double mb = size_target_mb(enc); enc.media() == Media::Video && mb > 0 && (!limited || mb < file_mb)) {
+                limited = &enc;
+                file_mb = mb;
+            }
+        }
+        if (limited)
+            for (auto& in : rm.inputs) {
+                const Node& enc = *g.chains[in.chain].encoder;
+                if (enc.media() == Media::Video && size_target_mb(enc) <= 0)
+                    out.push_back({Severity::Error, enc.id, "E_TARGET_SIZE_SHARED",
+                                   enc.label + " goes into the same file as " + limited->label + ", which must stay under " + std::format("{:g}", file_mb) +
+                                       " MB, but has no size limit of its own, so the file could end up larger. Give " + enc.label + " a size limit too."});
+            }
         if ((fmt == "image2" || fmt == "apng" || fmt == "gif" || fmt == "webp") && (audio_streams > 0 || video_streams > 1))
             out.push_back({Severity::Error, mn.id, "E_IMAGE_STREAMS", fmt + " can hold exactly one video stream and no audio."});
         if (mn.data.contains("attachments") && !mn.data["attachments"].empty() && fmt != "matroska")

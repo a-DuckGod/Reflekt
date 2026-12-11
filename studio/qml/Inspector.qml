@@ -693,11 +693,14 @@ GlassPanel {
             }
             LText { label: qsTr("Bitrate (b)"); value: insp.g("bitrate"); placeholder: qsTr("e.g. %1").arg(enc.video ? "12M" : "320k"); check: insp.rateCheck; onCommit: v => insp.sub("global", "bitrate", v) }
             LText {
-                visible: enc.video
+                // Only encoders that keep to a bitrate can aim at a size (not ProRes, FFV1, ...);
+                // a limit already set stays visible so it can be cleared.
+                visible: enc.video && (enc.info.sizeTarget !== false || insp.g("targetSizeMB") !== "")
                 label: qsTr("Fit in (MB)")
                 value: insp.g("targetSizeMB")
                 placeholder: qsTr("no limit")
-                check: v => v === "" || (/^\d+(\.\d+)?$/.test(v.trim()) && parseFloat(v) > 0) ? "" : qsTr("A size in MB, for example 10")
+                check: v => v !== "" && enc.info.sizeTarget === false ? qsTr("%1 can't aim at a file size; leave this empty.").arg(enc.encName)
+                    : v === "" || (/^\d+(\.\d+)?$/.test(v.trim()) && parseFloat(v) > 0) ? "" : qsTr("A size in MB, for example 10")
                 onCommit: v => insp.sub("global", "targetSizeMB", v === "" ? null : parseFloat(v))
             }
             Repeater {

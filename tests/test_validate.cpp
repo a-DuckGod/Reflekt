@@ -49,6 +49,24 @@ TEST_CASE("size targets: must be above 0, video only, and constant-quality optio
     CHECK_FALSE(has_finding(ok, "W_TARGET_SIZE_OVERRIDDEN"));
 }
 
+TEST_CASE("size targets: refused where they can't hold, for the encoder or for the file") {
+    // Encoders that don't keep to a bitrate: lossless, or a rate their profile sets.
+    for (auto [enc, mux] : {std::pair{"prores_ks", "mov"}, {"ffv1", "matroska"}, {"dnxhd", "mov"}}) {
+        CAPTURE(enc);
+        CHECK(has_finding(findings(simple_scene(enc, {{"global", {{"targetSizeMB", 10}}}}, mux)), "E_TARGET_SIZE_UNSUPPORTED", "error"));
+    }
+    CHECK_FALSE(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}}, "mp4")), "E_TARGET_SIZE_UNSUPPORTED"));
+    // A second video stream in the same file, without a limit of its own, could take it past the limit.
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}}, "matroska");
+    node(j, "venc2", "encoder", {{"encoder", "libx264"}, {"media", "video"}});
+    link(j, "vin", "venc2");
+    link(j, "venc2", "mux", "in1");
+    CHECK(has_finding(findings(j), "E_TARGET_SIZE_SHARED", "error"));
+    for (auto& n : j["nodes"])
+        if (n["id"] == "venc2") n["data"]["global"] = {{"targetSizeMB", 25}};
+    CHECK_FALSE(has_finding(findings(j), "E_TARGET_SIZE_SHARED"));
+}
+
 TEST_CASE("SVT-AV1: a bitrate with a max rate can't start; capped CRF can") {
     if (!usable_encoder("libsvtav1")) return;
     auto vbr = simple_scene("libsvtav1", {{"global", {{"bitrate", "2M"}, {"maxrate", "3M"}}}}, "mp4");

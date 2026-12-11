@@ -633,10 +633,12 @@ int64_t audio_budget_bps(const rk_export* ex, const ChainRt& a) {
 // of the export once the audio in the same file and a margin are taken off: 5 % for the
 // container and single-pass rate control, which lands within a few per cent of its average,
 // and 32 KB for headers. Peaks may go 25 % over the average, inside a 2-second buffer.
+// Video streams in the same file share the smallest limit among them; validation refuses a
+// file where one of them has none.
 bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     const Node& n = *c.chain->encoder;
     AVCodecContext* e = c.enc.get();
-    const double mb = g["targetSizeMB"].get<double>();  // validated: a number above 0
+    double mb = g["targetSizeMB"].get<double>();  // validated: a number above 0
     const rk_stream_info& v = ex->video;
     if (v.total_frames <= 0) {
         if (e->bit_rate > 0) {
@@ -652,23 +654,29 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     // one pass within a few: a 2 % margin instead of 5 %.
     const bool x264 = strcmp(e->codec->name, "libx264") == 0, x265 = strcmp(e->codec->name, "libx265") == 0;
     const bool two_pass = ex->pass > 0 && !ex->pass_dir.empty() && (x264 || x265) && !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>());
-    const double bits = mb * 1e6 * 8 * (two_pass ? 0.98 : 0.95) - 32768.0 * 8;
-    // Per file this video goes into: what is left after that file's audio, shared with any other
-    // video stream in it. The tightest file sets the bitrate.
+    const auto bits_for = [&](double limit_mb) { return limit_mb * 1e6 * 8 * (two_pass ? 0.98 : 0.95) - 32768.0 * 8; };
+    // Per file this video goes into: the smallest limit among its video streams, less that file's
+    // audio, shared by its video streams. The tightest file sets the bitrate.
     int64_t video = INT64_MAX, audio = 0;
+    const double own_mb = mb;
     for (auto& [t, idx] : c.outs) {
         int64_t sum = 0;
         int videos = 0;
+        double file_mb = own_mb;
         for (auto& o : ex->chains)
             for (auto& [t2, i2] : o->outs)
                 if (t2 == t) {
-                    if (o->video) ++videos;
-                    else if (o->host_audio >= 0) sum += audio_budget_bps(ex, *o);
+                    if (o->video) {
+                        ++videos;
+                        if (const double m = size_target_mb(*o->chain->encoder); m > 0) file_mb = std::min(file_mb, m);
+                    } else if (o->host_audio >= 0) {
+                        sum += audio_budget_bps(ex, *o);
+                    }
                 }
-        const int64_t share = ((int64_t)(bits / secs) - sum) / std::max(1, videos);
-        if (share < video) { video = share; audio = sum; }
+        const int64_t share = ((int64_t)(bits_for(file_mb) / secs) - sum) / std::max(1, videos);
+        if (share < video) { video = share; audio = sum; mb = file_mb; }
     }
-    if (video == INT64_MAX) video = (int64_t)(bits / secs);
+    if (video == INT64_MAX) video = (int64_t)(bits_for(own_mb) / secs);
     constexpr int64_t kMinVideo = 64'000;
     if (video < kMinVideo) {
         ex->ctx->log.log(RK_LOG_WARN, "{}: {} MB is too small for {:.0f} s with {} kb/s of audio; the video gets {} kb/s, so the file will be larger",

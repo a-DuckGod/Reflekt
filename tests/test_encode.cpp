@@ -83,6 +83,26 @@ TEST_CASE("a size target keeps the file at or just under it") {
     CHECK(size >= 300000);  // the budget was used, not thrown away
 }
 
+TEST_CASE("two video streams with size limits in one file: the smaller limit holds for the file") {
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.5}}}, {"options", {{"preset", "ultrafast"}}}}, "matroska");
+    node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "40"}, {"allf", "t+u"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "vin") l["to"]["node"] = "grain";
+    link(j, "grain", "venc");
+    node(j, "venc2", "encoder", {{"encoder", "libx264"}, {"media", "video"}, {"global", {{"targetSizeMB", 5}}}, {"options", {{"preset", "ultrafast"}}}});
+    link(j, "grain", "venc2");
+    link(j, "venc2", "mux", "in1");
+    EncodeOpts o;
+    o.frames = 300;  // 10 s: each stream gets half of what 0.5 MB leaves, not half of 5 MB
+    auto out = out_path("target-size-two-videos.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const auto size = (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    MESSAGE("size " << size << " bytes for the smaller limit, 500000 bytes");
+    CHECK(size <= 500000);
+    CHECK(size >= 375000);
+}
+
 TEST_CASE("a size target without the export's length falls back to the scene's bitrate, or explains") {
     auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 1}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4");
     // total_frames 0: the host doesn't know the length (encode() passes frames as total_frames)

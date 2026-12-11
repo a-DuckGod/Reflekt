@@ -44,6 +44,9 @@ struct Node {
     bool flag(const char* key, bool def) const;  // def when missing or not true/false
 };
 
+// An encoder node's size limit in MB ("global": {"targetSizeMB": N}), or 0 when it has none.
+double size_target_mb(const Node& encoder);
+
 struct Link {
     std::string fromNode, fromPin, toNode, toPin;
 };

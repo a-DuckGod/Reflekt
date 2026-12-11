@@ -74,6 +74,13 @@ bool Node::flag(const char* key, bool def) const {
     return it != data.end() && it->is_boolean() ? it->get<bool>() : def;
 }
 
+double size_target_mb(const Node& n) {
+    auto g = n.data.find("global");
+    if (g == n.data.end() || !g->is_object()) return 0;
+    auto t = g->find("targetSizeMB");
+    return t != g->end() && t->is_number() && t->get<double>() > 0 ? t->get<double>() : 0;
+}
+
 const Node* Scene::find(const std::string& nid) const {
     for (auto& n : nodes)
         if (n.id == nid) return &n;
