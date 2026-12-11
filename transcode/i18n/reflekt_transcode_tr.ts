@@ -384,7 +384,7 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/App.cpp" line="163"/>
+        <location filename="../src/App.cpp" line="166"/>
         <source>The Reflekt core isn&apos;t running.</source>
         <translation>Reflekt çekirdeği çalışmıyor.</translation>
     </message>
@@ -738,53 +738,69 @@
     </message>
     <message>
         <location filename="../qml/SettingsPage.qml" line="27"/>
+        <location filename="../qml/SettingsPage.qml" line="34"/>
         <source>Decode video on the GPU</source>
         <translation>Videoyu GPU ile çöz</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="35"/>
-        <source>H.264, HEVC, AV1 and VP9 decode on the graphics card (NVIDIA, AMD or Intel) and use far less of the processor. It isn&apos;t faster on a fast processor and can be a little slower; it helps most beside a GPU encoder, on a laptop, or with several files at the same time. Other formats stay on the processor.</source>
-        <translation>H.264, HEVC, AV1 ve VP9 ekran kartında (NVIDIA, AMD veya Intel) çözülür ve işlemciyi çok daha az kullanır. Hızlı bir işlemcide daha hızlı değildir, biraz daha yavaş da olabilir; en çok GPU kodlayıcıyla birlikte, dizüstü bilgisayarda ya da aynı anda birkaç dosyada işe yarar. Diğer biçimler işlemcide kalır.</translation>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <source>Never</source>
+        <translation>Hiçbir zaman</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="37"/>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <source>HEVC only</source>
+        <translation>Yalnızca HEVC</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <source>Always</source>
+        <translation>Her zaman</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="42"/>
+        <source>The graphics card (NVIDIA, AMD or Intel) decodes HEVC as fast as a fast processor or faster, with a fraction of its work. H.264 decodes faster on a fast processor, so HEVC only is the default; Always also takes H.264, AV1 and VP9 off the processor, which helps on a laptop or with several files at the same time.</source>
+        <translation>Ekran kartı (NVIDIA, AMD veya Intel) HEVC&apos;yi hızlı bir işlemci kadar ya da daha hızlı, onun işinin küçük bir kısmıyla çözer. H.264 hızlı bir işlemcide daha hızlı çözülür, bu yüzden varsayılan Yalnızca HEVC&apos;dir; Her zaman, H.264, AV1 ve VP9&apos;u da işlemciden alır; bu, dizüstü bilgisayarda ya da aynı anda birkaç dosyada işe yarar.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="44"/>
         <source>Appearance</source>
         <translation>Görünüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="39"/>
         <location filename="../qml/SettingsPage.qml" line="46"/>
+        <location filename="../qml/SettingsPage.qml" line="53"/>
         <source>Theme</source>
         <translation>Tema</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="43"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
         <source>Follow Windows</source>
         <translation>Windows&apos;u izle</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="43"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
         <source>Light</source>
         <translation>Açık</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="43"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
         <source>Dark</source>
         <translation>Koyu</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="50"/>
         <location filename="../qml/SettingsPage.qml" line="57"/>
+        <location filename="../qml/SettingsPage.qml" line="64"/>
         <source>Language</source>
         <translation>Dil</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="61"/>
+        <location filename="../qml/SettingsPage.qml" line="68"/>
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="66"/>
+        <location filename="../qml/SettingsPage.qml" line="73"/>
         <source>Reflekt Transcode re-encodes existing files with the same scenes as the Premiere Pro exporter, through the same engine. Free software under the GNU GPL v3. FFmpeg %1.</source>
         <translation>Reflekt Transcode, mevcut dosyaları Premiere Pro dışa aktarıcısıyla aynı sahnelerle ve aynı motorla yeniden kodlar. GNU GPL v3 altında özgür yazılım. FFmpeg %1.</translation>
     </message>
@@ -1330,39 +1346,39 @@
 <context>
     <name>transcode::App</name>
     <message numerus="yes">
-        <location filename="../src/App.cpp" line="152"/>
+        <location filename="../src/App.cpp" line="155"/>
         <source>Added %n file(s).</source>
         <translation>
             <numerusform>%n dosya eklendi.</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="154"/>
+        <location filename="../src/App.cpp" line="157"/>
         <source>No media files found there.</source>
         <translation>Orada medya dosyası bulunamadı.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="257"/>
+        <location filename="../src/App.cpp" line="260"/>
         <source>Reflekt Studio isn&apos;t installed next to Reflekt Transcode.</source>
         <translation>Reflekt Studio, Reflekt Transcode&apos;un yanında kurulu değil.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="265"/>
+        <location filename="../src/App.cpp" line="268"/>
         <source>Copied to the clipboard.</source>
         <translation>Panoya kopyalandı.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="281"/>
+        <location filename="../src/App.cpp" line="284"/>
         <source>The scene for this file no longer exists. Pick another one and retry.</source>
         <translation>Bu dosyanın sahnesi artık yok. Başka birini seçip yeniden deneyin.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="315"/>
+        <location filename="../src/App.cpp" line="319"/>
         <source>Could not start (error %1).</source>
         <translation>Başlatılamadı (hata %1).</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="402"/>
+        <location filename="../src/App.cpp" line="406"/>
         <source>Queue finished: %1 done, %2 failed.</source>
         <translation>Kuyruk bitti: %1 bitti, %2 başarısız.</translation>
     </message>

@@ -124,11 +124,12 @@ bool setup_swr(AudioRt& a, const AVChannelLayout& in_layout, AVSampleFormat in_f
     return true;
 }
 
-// ---- decoding on the GPU (RK_TRANSCODE_HW_DECODE) ----
+// ---- decoding on the GPU (RK_TRANSCODE_HW_DECODE, _HEVC) ----
 // NVDEC first (the fastest here), D3D11VA for AMD and Intel. Frames come back to system memory
-// for the scene's filters. On an i5-14600KF with an RTX 3080 Ti (4K60, 15 s) decoding took
-// 75-90 % less processor time but was no faster: the processor decodes H.264 at 330 fps, the
-// GPU with the download at 185-200 (HEVC 10-bit: 195 both). Hence a setting, off by default.
+// for the scene's filters. On an i5-14600KF with an RTX 3080 Ti (15 s of 4K60, median of 4):
+// HEVC 10-bit was as fast or faster on the GPU (to NVENC 1080p 6.7 -> 5.5 s) with 25-86 % less
+// processor time; H.264 was slower (to NVENC 1080p 4.9 -> 6.3 s: the processor decodes it at
+// 330 fps, the GPU with its download at 185-200). Hence "HEVC only" as Transcode's default.
 struct HwDecode {
     AVBufferRef* device = nullptr;
     AVPixelFormat hw_fmt = AV_PIX_FMT_NONE;  // the decoder's GPU frames
@@ -153,9 +154,10 @@ AVPixelFormat pick_hw_format(AVCodecContext* c, const AVPixelFormat* fmts) {
     return AV_PIX_FMT_NONE;
 }
 
-bool hw_decode_wanted(uint32_t flags) {
-    if (const char* e = getenv("REFLEKT_HWDEC"); e && *e) return e[0] == '1';
-    return (flags & RK_TRANSCODE_HW_DECODE) != 0;
+enum class HwMode { Off, HevcOnly, All };
+HwMode hw_decode_mode(uint32_t flags) {
+    if (const char* e = getenv("REFLEKT_HWDEC"); e && *e) return e[0] == '1' ? HwMode::All : HwMode::Off;
+    return (flags & RK_TRANSCODE_HW_DECODE) ? HwMode::All : (flags & RK_TRANSCODE_HW_DECODE_HEVC) ? HwMode::HevcOnly : HwMode::Off;
 }
 
 // Decodes the first video frame of a fresh opening of the file with device: the format it
@@ -203,13 +205,14 @@ AVPixelFormat trial_decode(const std::string& path, AVBufferRef* device, AVPixel
 
 // Whether the GPU decodes this file's video: hw filled in when it does. Only the codecs that
 // cost the processor most, in the 4:2:0 formats every GPU decoder takes.
-bool probe_hw_decode(rk_context* ctx, const std::string& path, HwDecode& hw) {
+bool probe_hw_decode(rk_context* ctx, const std::string& path, HwMode mode, HwDecode& hw) {
     std::string err;
     InputPtr ic = open_input(path, err);
     const int vs = ic ? best_video(ic.get()) : -1;
     if (vs < 0) return false;
     const AVCodecParameters* par = ic->streams[vs]->codecpar;
     const AVCodecID id = par->codec_id;
+    if (mode == HwMode::HevcOnly && id != AV_CODEC_ID_HEVC) return false;  // the processor was faster
     if (!(id == AV_CODEC_ID_H264 || id == AV_CODEC_ID_HEVC || id == AV_CODEC_ID_AV1 || id == AV_CODEC_ID_VP9) ||
         !(par->format == AV_PIX_FMT_YUV420P || par->format == AV_PIX_FMT_YUV420P10LE)) {
         ctx->log.log(RK_LOG_INFO, "transcode: {} ({}) decodes on the processor: the GPU takes H.264, HEVC, AV1 and VP9 in 4:2:0", avcodec_get_name(id),
@@ -397,7 +400,7 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     d.audio_count = (uint32_t)ainfo.size();
     d.chapters = chapters.data();
     d.chapter_count = (uint32_t)chapters.size();
-    d.flags = t->flags & ~RK_TRANSCODE_HW_DECODE;
+    d.flags = t->flags & ~(RK_TRANSCODE_HW_DECODE | RK_TRANSCODE_HW_DECODE_HEVC);
     rk_export* exr = nullptr;
     rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
@@ -687,7 +690,8 @@ void run(rk_transcode* t) {
     }
     // Probed once for both passes; the device lives as long as the job.
     HwDecode hwdec;
-    const HwDecode* hw = hw_decode_wanted(t->flags) && probe_hw_decode(t->ctx, t->input, hwdec) ? &hwdec : nullptr;
+    const HwMode mode = hw_decode_mode(t->flags);
+    const HwDecode* hw = mode != HwMode::Off && probe_hw_decode(t->ctx, t->input, mode, hwdec) ? &hwdec : nullptr;
     t->gpu_decode = hw ? 1 : 0;
     if (!two) {
         run_pass(t, 0, hw);

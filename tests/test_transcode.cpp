@@ -237,6 +237,11 @@ TEST_CASE("transcode: GPU decoding gives the same pictures as the processor") {
         const std::string how = name + (b.status.gpu_decode ? ": decoded on the GPU" : ": no GPU decoder here; decoded on the processor");
         MESSAGE(how);
         CHECK(b.status.frames_encoded == 60);
+        // "HEVC only": H.264 stays on the processor whatever the GPU.
+        auto c = transcode(j, src, out_path(name + "-hevc-only.mkv"), false, RK_TRANSCODE_HW_DECODE_HEVC);
+        REQUIRE_MESSAGE(c.r == RK_OK, c.error);
+        if (name.find("h264") != std::string::npos) CHECK(c.status.gpu_decode == 0);
+        else CHECK(c.status.gpu_decode == b.status.gpu_decode);
         // Lossless out: the decoded pictures themselves, identical either way and to ffmpeg's.
         const std::string want = content_md5(src, "0:v", std::string("-pix_fmt ") + s.pix);
         CHECK(content_md5(cpu, "0:v") == want);

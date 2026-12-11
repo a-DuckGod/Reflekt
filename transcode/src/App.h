@@ -27,7 +27,7 @@ class App : public QObject {
     Q_PROPERTY(QString outputFolder READ outputFolder WRITE setOutputFolder NOTIFY settingsChanged)
     Q_PROPERTY(QString namePattern READ namePattern WRITE setNamePattern NOTIFY settingsChanged)
     Q_PROPERTY(int parallel READ parallel WRITE setParallel NOTIFY settingsChanged)
-    Q_PROPERTY(bool gpuDecode READ gpuDecode WRITE setGpuDecode NOTIFY settingsChanged)     // RK_TRANSCODE_HW_DECODE
+    Q_PROPERTY(QString gpuDecode READ gpuDecode WRITE setGpuDecode NOTIFY settingsChanged)  // never | hevc | always
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)             // the queue is processing
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY settingsChanged)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY settingsChanged)
@@ -54,8 +54,8 @@ public:
     QString namePattern() const;
     void setNamePattern(const QString& p);
     int parallel() const;
-    bool gpuDecode() const;
-    void setGpuDecode(bool on);
+    QString gpuDecode() const;
+    void setGpuDecode(const QString& mode);
     void setParallel(int n);
     bool running() const { return running_; }
     void setRunning(bool r);

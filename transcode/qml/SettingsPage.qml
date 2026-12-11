@@ -24,15 +24,22 @@ Item {
             text: qsTr("One at a time is usually fastest: each encode already uses every CPU core. Two can help when a GPU encoder (NVENC) is waiting on decoding.")
         }
         RowLayout {
-            Text { id: gpuLabel; text: qsTr("Decode video on the GPU"); color: Theme.text; Layout.preferredWidth: 220 }
-            ToggleSwitch { checked: app.gpuDecode; onToggled: app.gpuDecode = checked; Accessible.name: gpuLabel.text }
+            Text { text: qsTr("Decode video on the GPU"); color: Theme.text; Layout.preferredWidth: 220 }
+            BoundComboBox {
+                Layout.preferredWidth: 220
+                readonly property var v: ["never", "hevc", "always"]
+                model: [qsTr("Never"), qsTr("HEVC only"), qsTr("Always")]
+                boundIndex: Math.max(0, v.indexOf(app.gpuDecode))
+                onActivated: i => app.gpuDecode = v[i]
+                Accessible.name: qsTr("Decode video on the GPU")
+            }
         }
         Text {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.text3
             font.pixelSize: 11
-            text: qsTr("H.264, HEVC, AV1 and VP9 decode on the graphics card (NVIDIA, AMD or Intel) and use far less of the processor. It isn't faster on a fast processor and can be a little slower; it helps most beside a GPU encoder, on a laptop, or with several files at the same time. Other formats stay on the processor.")
+            text: qsTr("The graphics card (NVIDIA, AMD or Intel) decodes HEVC as fast as a fast processor or faster, with a fraction of its work. H.264 decodes faster on a fast processor, so HEVC only is the default; Always also takes H.264, AV1 and VP9 off the processor, which helps on a laptop or with several files at the same time.")
         }
         SectionHeader { text: qsTr("Appearance") }
         RowLayout {

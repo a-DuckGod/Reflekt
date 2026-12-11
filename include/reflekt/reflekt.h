@@ -249,10 +249,12 @@ typedef struct rk_transcode_desc {
     uint32_t flags;                   /* RK_EXPORT_*, RK_TRANSCODE_* */
 } rk_transcode_desc;
 /* Decode the video on the GPU (NVDEC, else D3D11VA) when it can take the stream: H.264,
-   HEVC, AV1 or VP9 in 4:2:0, 8 or 10 bit. Frames are downloaded for the scene's filters, so
-   it saves processor time rather than wall time. The environment variable REFLEKT_HWDEC=1/0
-   overrides it. */
-#define RK_TRANSCODE_HW_DECODE  0x100u
+   HEVC, AV1 or VP9 in 4:2:0, 8 or 10 bit. Frames are downloaded for the scene's filters.
+   _HEVC: only HEVC sources, which the GPU decoded as fast or faster than a 14-core processor
+   with a fraction of its time; H.264 decoded faster on the processor. The environment
+   variable REFLEKT_HWDEC=1/0 overrides both. */
+#define RK_TRANSCODE_HW_DECODE       0x100u
+#define RK_TRANSCODE_HW_DECODE_HEVC  0x200u
 typedef struct rk_transcode_status {
     uint32_t struct_size;
     rk_transcode_state state;

@@ -65,8 +65,11 @@ QString App::namePattern() const { return QSettings().value("namePattern", "{nam
 void App::setNamePattern(const QString& p) { QSettings().setValue("namePattern", p); emit settingsChanged(); }
 int App::parallel() const { return std::clamp(QSettings().value("parallel", 1).toInt(), 1, 4); }
 void App::setParallel(int n) { QSettings().setValue("parallel", std::clamp(n, 1, 4)); emit settingsChanged(); }
-bool App::gpuDecode() const { return QSettings().value("gpuDecode", false).toBool(); }
-void App::setGpuDecode(bool on) { QSettings().setValue("gpuDecode", on); emit settingsChanged(); }
+QString App::gpuDecode() const {
+    const QString m = QSettings().value("gpuDecodeMode", "hevc").toString();
+    return m == "never" || m == "always" ? m : "hevc";
+}
+void App::setGpuDecode(const QString& mode) { QSettings().setValue("gpuDecodeMode", mode); emit settingsChanged(); }
 QString App::theme() const { return QSettings().value("theme", "system").toString(); }
 void App::setTheme(const QString& t) { QSettings().setValue("theme", t); emit settingsChanged(); }
 QString App::language() const { return QSettings().value("language", "en").toString(); }
@@ -306,7 +309,8 @@ bool App::startJob(Job& j) {
     d.scene = sc;
     d.input_path = in.constData();
     d.output_path = out.constData();
-    d.flags = gpuDecode() ? RK_TRANSCODE_HW_DECODE : 0;
+    const QString gpu = gpuDecode();
+    d.flags = gpu == "always" ? RK_TRANSCODE_HW_DECODE : gpu == "hevc" ? RK_TRANSCODE_HW_DECODE_HEVC : 0;
     rk_transcode* t = nullptr;
     rk_result r = rk_transcode_start(ctx, &d, &t);
     rk_scene_destroy(sc);
