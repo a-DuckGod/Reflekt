@@ -211,102 +211,107 @@
 <context>
     <name>JobRow</name>
     <message>
-        <location filename="../qml/JobRow.qml" line="40"/>
+        <location filename="../qml/JobRow.qml" line="41"/>
         <source>%1 min %2 s</source>
         <translation>%1 dk %2 sn</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="40"/>
+        <location filename="../qml/JobRow.qml" line="41"/>
         <source>%1 s</source>
         <translation>%1 sn</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="58"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>reading</source>
         <translation>okunuyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="58"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>waiting</source>
         <translation>bekliyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="58"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>encoding</source>
         <translation>kodlanıyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="58"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>done</source>
         <translation>bitti</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="59"/>
+        <location filename="../qml/JobRow.qml" line="60"/>
         <source>failed</source>
         <translation>başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="59"/>
+        <location filename="../qml/JobRow.qml" line="60"/>
         <source>cancelled</source>
         <translation>iptal edildi</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="63"/>
+        <location filename="../qml/JobRow.qml" line="64"/>
         <source>watch folder</source>
         <translation>izlenen klasör</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="69"/>
+        <location filename="../qml/JobRow.qml" line="70"/>
         <source>(scene missing)</source>
         <translation>(sahne yok)</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="71"/>
+        <location filename="../qml/JobRow.qml" line="72"/>
         <source>Scene for %1</source>
         <translation>Sahne: %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="73"/>
+        <location filename="../qml/JobRow.qml" line="74"/>
         <source>Cancel</source>
         <translation>İptal</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="74"/>
+        <location filename="../qml/JobRow.qml" line="75"/>
         <source>Retry</source>
         <translation>Yeniden dene</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="75"/>
+        <location filename="../qml/JobRow.qml" line="76"/>
         <source>Show</source>
         <translation>Göster</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="76"/>
+        <location filename="../qml/JobRow.qml" line="77"/>
         <source>Remove %1</source>
         <translation>Kaldır: %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="92"/>
+        <location filename="../qml/JobRow.qml" line="93"/>
         <source>%1 percent</source>
         <translation>yüzde %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="98"/>
+        <location filename="../qml/JobRow.qml" line="99"/>
         <source>%1 fps</source>
         <translation>%1 fps</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="100"/>
+        <location filename="../qml/JobRow.qml" line="101"/>
         <source>Pass %1 of %2</source>
         <translation>Geçiş %1 / %2</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="103"/>
+        <location filename="../qml/JobRow.qml" line="102"/>
+        <source>GPU decoding</source>
+        <translation>GPU ile çözme</translation>
+    </message>
+    <message>
+        <location filename="../qml/JobRow.qml" line="105"/>
         <source>%1 left</source>
         <translation>%1 kaldı</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="119"/>
+        <location filename="../qml/JobRow.qml" line="121"/>
         <source>Copy</source>
         <translation>Kopyala</translation>
     </message>
@@ -379,7 +384,7 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/App.cpp" line="161"/>
+        <location filename="../src/App.cpp" line="163"/>
         <source>The Reflekt core isn&apos;t running.</source>
         <translation>Reflekt çekirdeği çalışmıyor.</translation>
     </message>
@@ -732,44 +737,54 @@
         <translation>Genelde tek tek en hızlısıdır: her kodlama zaten tüm CPU çekirdeklerini kullanır. GPU kodlayıcısı (NVENC) kod çözmeyi beklerken iki tane yardımcı olabilir.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="26"/>
+        <location filename="../qml/SettingsPage.qml" line="27"/>
+        <source>Decode video on the GPU</source>
+        <translation>Videoyu GPU ile çöz</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="35"/>
+        <source>H.264, HEVC, AV1 and VP9 decode on the graphics card (NVIDIA, AMD or Intel) and use far less of the processor. It isn&apos;t faster on a fast processor and can be a little slower; it helps most beside a GPU encoder, on a laptop, or with several files at the same time. Other formats stay on the processor.</source>
+        <translation>H.264, HEVC, AV1 ve VP9 ekran kartında (NVIDIA, AMD veya Intel) çözülür ve işlemciyi çok daha az kullanır. Hızlı bir işlemcide daha hızlı değildir, biraz daha yavaş da olabilir; en çok GPU kodlayıcıyla birlikte, dizüstü bilgisayarda ya da aynı anda birkaç dosyada işe yarar. Diğer biçimler işlemcide kalır.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="37"/>
         <source>Appearance</source>
         <translation>Görünüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="28"/>
-        <location filename="../qml/SettingsPage.qml" line="35"/>
+        <location filename="../qml/SettingsPage.qml" line="39"/>
+        <location filename="../qml/SettingsPage.qml" line="46"/>
         <source>Theme</source>
         <translation>Tema</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="32"/>
+        <location filename="../qml/SettingsPage.qml" line="43"/>
         <source>Follow Windows</source>
         <translation>Windows&apos;u izle</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="32"/>
+        <location filename="../qml/SettingsPage.qml" line="43"/>
         <source>Light</source>
         <translation>Açık</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="32"/>
+        <location filename="../qml/SettingsPage.qml" line="43"/>
         <source>Dark</source>
         <translation>Koyu</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="39"/>
-        <location filename="../qml/SettingsPage.qml" line="46"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
+        <location filename="../qml/SettingsPage.qml" line="57"/>
         <source>Language</source>
         <translation>Dil</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="50"/>
+        <location filename="../qml/SettingsPage.qml" line="61"/>
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="55"/>
+        <location filename="../qml/SettingsPage.qml" line="66"/>
         <source>Reflekt Transcode re-encodes existing files with the same scenes as the Premiere Pro exporter, through the same engine. Free software under the GNU GPL v3. FFmpeg %1.</source>
         <translation>Reflekt Transcode, mevcut dosyaları Premiere Pro dışa aktarıcısıyla aynı sahnelerle ve aynı motorla yeniden kodlar. GNU GPL v3 altında özgür yazılım. FFmpeg %1.</translation>
     </message>
@@ -1315,39 +1330,39 @@
 <context>
     <name>transcode::App</name>
     <message numerus="yes">
-        <location filename="../src/App.cpp" line="150"/>
+        <location filename="../src/App.cpp" line="152"/>
         <source>Added %n file(s).</source>
         <translation>
             <numerusform>%n dosya eklendi.</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="152"/>
+        <location filename="../src/App.cpp" line="154"/>
         <source>No media files found there.</source>
         <translation>Orada medya dosyası bulunamadı.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="255"/>
+        <location filename="../src/App.cpp" line="257"/>
         <source>Reflekt Studio isn&apos;t installed next to Reflekt Transcode.</source>
         <translation>Reflekt Studio, Reflekt Transcode&apos;un yanında kurulu değil.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="263"/>
+        <location filename="../src/App.cpp" line="265"/>
         <source>Copied to the clipboard.</source>
         <translation>Panoya kopyalandı.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="279"/>
+        <location filename="../src/App.cpp" line="281"/>
         <source>The scene for this file no longer exists. Pick another one and retry.</source>
         <translation>Bu dosyanın sahnesi artık yok. Başka birini seçip yeniden deneyin.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="312"/>
+        <location filename="../src/App.cpp" line="315"/>
         <source>Could not start (error %1).</source>
         <translation>Başlatılamadı (hata %1).</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="398"/>
+        <location filename="../src/App.cpp" line="402"/>
         <source>Queue finished: %1 done, %2 failed.</source>
         <translation>Kuyruk bitti: %1 bitti, %2 başarısız.</translation>
     </message>

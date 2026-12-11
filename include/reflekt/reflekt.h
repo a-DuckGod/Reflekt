@@ -246,8 +246,13 @@ typedef struct rk_transcode_desc {
     rk_scene* scene;                  /* copied; may be destroyed after start */
     const char* input_path;           /* UTF-8 */
     const char* output_path;          /* UTF-8; resolves {host_path} in the scene's file outputs */
-    uint32_t flags;                   /* RK_EXPORT_* */
+    uint32_t flags;                   /* RK_EXPORT_*, RK_TRANSCODE_* */
 } rk_transcode_desc;
+/* Decode the video on the GPU (NVDEC, else D3D11VA) when it can take the stream: H.264,
+   HEVC, AV1 or VP9 in 4:2:0, 8 or 10 bit. Frames are downloaded for the scene's filters, so
+   it saves processor time rather than wall time. The environment variable REFLEKT_HWDEC=1/0
+   overrides it. */
+#define RK_TRANSCODE_HW_DECODE  0x100u
 typedef struct rk_transcode_status {
     uint32_t struct_size;
     rk_transcode_state state;
@@ -259,6 +264,7 @@ typedef struct rk_transcode_status {
        pass is 1 or 2 of passes == 2, else 1 of 1. Filled only when struct_size covers them. */
     int32_t pass;
     int32_t passes;
+    int32_t gpu_decode;               /* 1 when the video is decoded on the GPU */
 } rk_transcode_status;
 /* Runs on its own thread; the source is read, decoded and pushed through the same
    export path as a host plug-in, file-input chapters become chapters. */

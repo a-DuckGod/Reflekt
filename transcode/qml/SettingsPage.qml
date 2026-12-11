@@ -23,6 +23,17 @@ Item {
             font.pixelSize: 11
             text: qsTr("One at a time is usually fastest: each encode already uses every CPU core. Two can help when a GPU encoder (NVENC) is waiting on decoding.")
         }
+        RowLayout {
+            Text { id: gpuLabel; text: qsTr("Decode video on the GPU"); color: Theme.text; Layout.preferredWidth: 220 }
+            ToggleSwitch { checked: app.gpuDecode; onToggled: app.gpuDecode = checked; Accessible.name: gpuLabel.text }
+        }
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.text3
+            font.pixelSize: 11
+            text: qsTr("H.264, HEVC, AV1 and VP9 decode on the graphics card (NVIDIA, AMD or Intel) and use far less of the processor. It isn't faster on a fast processor and can be a little slower; it helps most beside a GPU encoder, on a laptop, or with several files at the same time. Other formats stay on the processor.")
+        }
         SectionHeader { text: qsTr("Appearance") }
         RowLayout {
             Text { text: qsTr("Theme"); color: Theme.text; Layout.preferredWidth: 220 }

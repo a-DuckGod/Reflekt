@@ -11,6 +11,7 @@
 
 extern "C" {
 #include <libavutil/channel_layout.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
@@ -123,9 +124,129 @@ bool setup_swr(AudioRt& a, const AVChannelLayout& in_layout, AVSampleFormat in_f
     return true;
 }
 
+// ---- decoding on the GPU (RK_TRANSCODE_HW_DECODE) ----
+// NVDEC first (the fastest here), D3D11VA for AMD and Intel. Frames come back to system memory
+// for the scene's filters. On an i5-14600KF with an RTX 3080 Ti (4K60, 15 s) decoding took
+// 75-90 % less processor time but was no faster: the processor decodes H.264 at 330 fps, the
+// GPU with the download at 185-200 (HEVC 10-bit: 195 both). Hence a setting, off by default.
+struct HwDecode {
+    AVBufferRef* device = nullptr;
+    AVPixelFormat hw_fmt = AV_PIX_FMT_NONE;  // the decoder's GPU frames
+    AVPixelFormat sw_fmt = AV_PIX_FMT_NONE;  // what they download as (NV12, P010)
+    const char* name = "";
+    HwDecode() = default;
+    HwDecode(const HwDecode&) = delete;
+    HwDecode& operator=(const HwDecode&) = delete;
+    ~HwDecode() { av_buffer_unref(&device); }
+};
+
+// get_format: the GPU format when offered (opaque holds it), else the first software one, so a
+// stream the GPU turns down (a profile or size it lacks) decodes on the processor instead.
+AVPixelFormat pick_hw_format(AVCodecContext* c, const AVPixelFormat* fmts) {
+    const auto want = (AVPixelFormat)(intptr_t)c->opaque;
+    for (const AVPixelFormat* p = fmts; *p != AV_PIX_FMT_NONE; ++p)
+        if (*p == want) return *p;
+    for (const AVPixelFormat* p = fmts; *p != AV_PIX_FMT_NONE; ++p) {
+        const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(*p);
+        if (d && !(d->flags & AV_PIX_FMT_FLAG_HWACCEL)) return *p;
+    }
+    return AV_PIX_FMT_NONE;
+}
+
+bool hw_decode_wanted(uint32_t flags) {
+    if (const char* e = getenv("REFLEKT_HWDEC"); e && *e) return e[0] == '1';
+    return (flags & RK_TRANSCODE_HW_DECODE) != 0;
+}
+
+// Decodes the first video frame of a fresh opening of the file with device: the format it
+// downloads as, or NONE when the GPU didn't decode it.
+AVPixelFormat trial_decode(const std::string& path, AVBufferRef* device, AVPixelFormat hw_fmt) {
+    std::string err;
+    InputPtr ic = open_input(path, err);
+    const int vs = ic ? best_video(ic.get()) : -1;
+    if (vs < 0) return AV_PIX_FMT_NONE;
+    AVStream* st = ic->streams[vs];
+    const AVCodec* dc = avcodec_find_decoder(st->codecpar->codec_id);
+    CodecCtxPtr c(dc ? avcodec_alloc_context3(dc) : nullptr);
+    PacketPtr pkt(av_packet_alloc());
+    FramePtr f(av_frame_alloc()), sw(av_frame_alloc());
+    if (!c || !pkt || !f || !sw) return AV_PIX_FMT_NONE;
+    avcodec_parameters_to_context(c.get(), st->codecpar);
+    c->pkt_timebase = st->time_base;
+    c->hw_device_ctx = av_buffer_ref(device);
+    c->opaque = (void*)(intptr_t)hw_fmt;
+    c->get_format = pick_hw_format;
+    if (avcodec_open2(c.get(), dc, nullptr) < 0) return AV_PIX_FMT_NONE;
+    bool flushed = false;
+    for (int packets = 0; packets < 300;) {  // one thread: a frame comes out after a few packets
+        if (!flushed) {
+            if (av_read_frame(ic.get(), pkt.get()) < 0) {
+                avcodec_send_packet(c.get(), nullptr);
+                flushed = true;
+            } else {
+                if (pkt->stream_index == vs) {
+                    ++packets;
+                    avcodec_send_packet(c.get(), pkt.get());
+                }
+                av_packet_unref(pkt.get());
+            }
+        }
+        int r = avcodec_receive_frame(c.get(), f.get());
+        if (r == 0) {
+            if (f->format != hw_fmt || av_hwframe_transfer_data(sw.get(), f.get(), 0) < 0) return AV_PIX_FMT_NONE;
+            return (AVPixelFormat)sw->format;
+        }
+        if (r != AVERROR(EAGAIN) || flushed) return AV_PIX_FMT_NONE;
+    }
+    return AV_PIX_FMT_NONE;
+}
+
+// Whether the GPU decodes this file's video: hw filled in when it does. Only the codecs that
+// cost the processor most, in the 4:2:0 formats every GPU decoder takes.
+bool probe_hw_decode(rk_context* ctx, const std::string& path, HwDecode& hw) {
+    std::string err;
+    InputPtr ic = open_input(path, err);
+    const int vs = ic ? best_video(ic.get()) : -1;
+    if (vs < 0) return false;
+    const AVCodecParameters* par = ic->streams[vs]->codecpar;
+    const AVCodecID id = par->codec_id;
+    if (!(id == AV_CODEC_ID_H264 || id == AV_CODEC_ID_HEVC || id == AV_CODEC_ID_AV1 || id == AV_CODEC_ID_VP9) ||
+        !(par->format == AV_PIX_FMT_YUV420P || par->format == AV_PIX_FMT_YUV420P10LE)) {
+        ctx->log.log(RK_LOG_INFO, "transcode: {} ({}) decodes on the processor: the GPU takes H.264, HEVC, AV1 and VP9 in 4:2:0", avcodec_get_name(id),
+                     av_get_pix_fmt_name((AVPixelFormat)par->format) ? av_get_pix_fmt_name((AVPixelFormat)par->format) : "?");
+        return false;
+    }
+    const AVCodec* dc = avcodec_find_decoder(id);
+    if (!dc) return false;
+    for (AVHWDeviceType type : {AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_D3D11VA}) {
+        AVPixelFormat hw_fmt = AV_PIX_FMT_NONE;
+        for (int i = 0; const AVCodecHWConfig* cfg = avcodec_get_hw_config(dc, i); ++i)
+            if (cfg->device_type == type && (cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) {
+                hw_fmt = cfg->pix_fmt;
+                break;
+            }
+        AVBufferRef* dev = nullptr;
+        if (hw_fmt == AV_PIX_FMT_NONE || av_hwdevice_ctx_create(&dev, type, nullptr, nullptr, 0) < 0) continue;
+        const AVPixelFormat sw = trial_decode(path, dev, hw_fmt);
+        if (sw == AV_PIX_FMT_NONE) {
+            av_buffer_unref(&dev);
+            continue;
+        }
+        hw.device = dev;
+        hw.hw_fmt = hw_fmt;
+        hw.sw_fmt = sw;
+        hw.name = av_hwdevice_get_type_name(type);
+        ctx->log.log(RK_LOG_INFO, "transcode: {} decodes on the GPU ({}), frames come back as {}", avcodec_get_name(id), hw.name, av_get_pix_fmt_name(sw));
+        return true;
+    }
+    ctx->log.log(RK_LOG_INFO, "transcode: no GPU here decodes this {} stream; decoding it on the processor", avcodec_get_name(id));
+    return false;
+}
+
 // pass: 0 = the only pass, 1 = the analysis pass of two (writes nothing), 2 = the real encode of
-// two. Returns false when the job ended here (failed or cancelled; its state is set).
-bool run_pass(rk_transcode* t, int pass) {
+// two. hw: decode the video on the GPU with it. Returns false when the job ended here (failed or
+// cancelled; its state is set).
+bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     Logger::set_current_phase(RK_PHASE_PRE_INIT);
     auto finish_with = [t](rk_result r, rk_transcode_state st, const std::string& err) {
         {
@@ -166,10 +287,16 @@ bool run_pass(rk_transcode* t, int pass) {
         avcodec_parameters_to_context(vdec.get(), st->codecpar);
         vdec->pkt_timebase = st->time_base;
         vdec->thread_count = 0;
+        if (hw) {
+            vdec->hw_device_ctx = av_buffer_ref(hw->device);
+            vdec->opaque = (void*)(intptr_t)hw->hw_fmt;
+            vdec->get_format = pick_hw_format;
+        }
         if (int r = avcodec_open2(vdec.get(), dc, nullptr); r < 0)
             return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, std::string("Cannot open the ") + dc->name + " decoder: " + av_err(r));
         fps = video_rate(ic.get(), st);
-        native = vdec->pix_fmt != AV_PIX_FMT_NONE ? vdec->pix_fmt : (AVPixelFormat)st->codecpar->format;
+        // GPU frames enter the graph in the format they download as.
+        native = hw ? hw->sw_fmt : vdec->pix_fmt != AV_PIX_FMT_NONE ? vdec->pix_fmt : (AVPixelFormat)st->codecpar->format;
         if (native == AV_PIX_FMT_NONE) return finish_with(RK_E_UNSUPPORTED, RK_TRANSCODE_FAILED, "Unknown pixel format in the video stream.");
         vinfo.width = st->codecpar->width;
         vinfo.height = st->codecpar->height;
@@ -270,7 +397,7 @@ bool run_pass(rk_transcode* t, int pass) {
     d.audio_count = (uint32_t)ainfo.size();
     d.chapters = chapters.data();
     d.chapter_count = (uint32_t)chapters.size();
-    d.flags = t->flags;
+    d.flags = t->flags & ~RK_TRANSCODE_HW_DECODE;
     rk_export* exr = nullptr;
     rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
@@ -288,6 +415,8 @@ bool run_pass(rk_transcode* t, int pass) {
     FramePtr frame(checked(av_frame_alloc()));
     FramePtr conv;
     VideoFramePool conv_pool;
+    FramePtr download(checked(av_frame_alloc()));  // GPU frames, downloaded
+    VideoFramePool download_pool;
     std::unique_ptr<SwsContext, SwsDeleter> sws;
     int64_t next_index = 0;
     double video_seconds = 0;
@@ -352,8 +481,28 @@ bool run_pass(rk_transcode* t, int pass) {
                 err = "Video decoder failed: " + av_err(r);
                 return false;
             }
-            bool pushed = push_video(frame.get());
-            av_frame_unref(frame.get());
+            AVFrame* f = frame.get();
+            if (hw && f->format == hw->hw_fmt) {  // download it into a pooled frame
+                download->format = hw->sw_fmt;
+                download->width = f->width;
+                download->height = f->height;
+                if (!download_pool.get_buffer(download.get())) {
+                    av_frame_unref(f);
+                    err = "Cannot allocate a frame for the GPU's picture.";
+                    return false;
+                }
+                if (int dr = av_hwframe_transfer_data(download.get(), f, 0); dr < 0) {
+                    av_frame_unref(f);
+                    av_frame_unref(download.get());
+                    err = "Cannot copy a decoded frame from the GPU: " + av_err(dr);
+                    return false;
+                }
+                av_frame_copy_props(download.get(), f);
+                av_frame_unref(f);
+                f = download.get();
+            }
+            bool pushed = push_video(f);
+            av_frame_unref(f);
             if (!pushed) return false;
         }
     };
@@ -536,8 +685,12 @@ void run(rk_transcode* t) {
         InputPtr ic = open_input(t->input, err);
         two = ic && ic->duration > 0;
     }
+    // Probed once for both passes; the device lives as long as the job.
+    HwDecode hwdec;
+    const HwDecode* hw = hw_decode_wanted(t->flags) && probe_hw_decode(t->ctx, t->input, hwdec) ? &hwdec : nullptr;
+    t->gpu_decode = hw ? 1 : 0;
     if (!two) {
-        run_pass(t, 0);
+        run_pass(t, 0, hw);
         return;
     }
     std::error_code ec;
@@ -547,9 +700,9 @@ void run(rk_transcode* t) {
     t->pass_dir = narrow(dir.wstring());
     t->passes = 2;
     t->ctx->log.log(RK_LOG_INFO, "transcode: two passes for the size limit (statistics in {})", t->pass_dir);
-    if (run_pass(t, 1) && !t->cancel) {
+    if (run_pass(t, 1, hw) && !t->cancel) {
         t->pass = 2;
-        run_pass(t, 2);
+        run_pass(t, 2, hw);
     } else if (t->cancel && t->state == RK_TRANSCODE_RUNNING) {  // cancelled between the passes
         std::lock_guard lk(t->mu);
         t->result = RK_E_CANCELLED;

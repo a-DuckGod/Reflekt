@@ -21,7 +21,7 @@ QHash<int, QByteArray> JobModel::roleNames() const {
             {OriginRole, "origin"},  {InfoRole, "info"},         {DurationRole, "duration"}, {StateRole, "jobState"},
             {StateNameRole, "stateName"}, {OutputRole, "output"}, {ProgressRole, "progress"}, {FpsRole, "fps"},
             {FramesRole, "frames"},  {BytesRole, "bytes"},       {ErrorRole, "error"},       {EtaRole, "eta"},
-            {PassRole, "pass"},      {PassesRole, "passes"}};
+            {PassRole, "pass"},      {PassesRole, "passes"},     {GpuDecodeRole, "gpuDecode"}};
 }
 
 QVariant JobModel::data(const QModelIndex& index, int role) const {
@@ -45,6 +45,7 @@ QVariant JobModel::data(const QModelIndex& index, int role) const {
         case ErrorRole: return j.error;
         case PassRole: return j.pass;
         case PassesRole: return j.passes;
+        case GpuDecodeRole: return j.gpuDecode;
         case EtaRole: {
             // Seconds left, from progress so far (-1 while unknown).
             if (j.state != Job::Running || j.progress < 0.02 || !j.started.isValid()) return -1;

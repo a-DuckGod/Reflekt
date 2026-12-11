@@ -32,7 +32,7 @@ struct Result {
     rk_transcode_status status{sizeof(rk_transcode_status)};
 };
 
-Result transcode(const json& scene_json, const std::string& in, const std::string& out, bool cancel_early = false) {
+Result transcode(const json& scene_json, const std::string& in, const std::string& out, bool cancel_early = false, uint32_t flags = 0) {
     Result res;
     rk_scene* sc = nullptr;
     REQUIRE(rk_scene_load_json(ctx(), scene_json.dump().c_str(), &sc) == RK_OK);
@@ -40,6 +40,7 @@ Result transcode(const json& scene_json, const std::string& in, const std::strin
     d.scene = sc;
     d.input_path = in.c_str();
     d.output_path = out.c_str();
+    d.flags = flags;
     rk_transcode* t = nullptr;
     REQUIRE(rk_transcode_start(ctx(), &d, &t) == RK_OK);
     rk_scene_destroy(sc);  // the job keeps its own copy
@@ -212,6 +213,35 @@ TEST_CASE("transcode: cancelling the first of two passes leaves no file and no s
     CHECK(r.status.pass == 1);
     CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
     CHECK(two_pass_folders() == folders);
+}
+
+TEST_CASE("transcode: GPU decoding gives the same pictures as the processor") {
+    // Without a GPU decoder (CI) the job falls back to the processor and still passes.
+    struct Src {
+        const char* name;
+        const char* args;
+        const char* pix;
+    };
+    for (const Src& s : {Src{"tc-gpu-h264.mp4", "-c:v libx264 -preset ultrafast -pix_fmt yuv420p", "yuv420p"},
+                         Src{"tc-gpu-hevc10.mp4", "-c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error", "yuv420p10le"}}) {
+        const std::string name = s.name;
+        CAPTURE(name);
+        auto src = make_source(name, std::string("-f lavfi -i testsrc2=size=640x360:rate=30 -t 2 ") + s.args);
+        auto j = simple_scene("ffv1", {{"pixelFormat", s.pix}}, "matroska");
+        auto cpu = out_path(name + "-cpu.mkv"), gpu = out_path(name + "-gpu.mkv");
+        auto a = transcode(j, src, cpu);
+        REQUIRE_MESSAGE(a.r == RK_OK, a.error);
+        CHECK(a.status.gpu_decode == 0);
+        auto b = transcode(j, src, gpu, false, RK_TRANSCODE_HW_DECODE);
+        REQUIRE_MESSAGE(b.r == RK_OK, b.error);
+        const std::string how = name + (b.status.gpu_decode ? ": decoded on the GPU" : ": no GPU decoder here; decoded on the processor");
+        MESSAGE(how);
+        CHECK(b.status.frames_encoded == 60);
+        // Lossless out: the decoded pictures themselves, identical either way and to ffmpeg's.
+        const std::string want = content_md5(src, "0:v", std::string("-pix_fmt ") + s.pix);
+        CHECK(content_md5(cpu, "0:v") == want);
+        CHECK(content_md5(gpu, "0:v") == want);
+    }
 }
 
 TEST_CASE("transcode: a few damaged packets are skipped, the rest is encoded") {

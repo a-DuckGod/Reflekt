@@ -26,6 +26,7 @@ struct rk_transcode {
     std::atomic<double> fps{0};
     std::atomic<int64_t> bytes{0};
     std::atomic<int> pass{1}, passes{1};  // two-pass size limits: see rk_transcode_status
+    std::atomic<int> gpu_decode{0};       // 1 while the video decodes on the GPU
     std::string pass_dir;                 // UTF-8 folder for the encoders' statistics files
     std::mutex mu;
     std::string error, error_out;
