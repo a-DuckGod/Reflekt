@@ -740,6 +740,38 @@ private slots:
         QVERIFY(!prr.notes.isEmpty());
     }
 
+    // Loudness: a loudnorm filter between the audio input and its encoder; masters keep the mix.
+    void quickLoudness() {
+        QuickSettings s; s.loudness = "podcast";
+        const QJsonObject scene = generateQuick(s, allEncoders_).scene;
+        QJsonObject loud;
+        for (const auto& v : scene["nodes"].toArray())
+            if (v.toObject()["data"].toObject()["filter"] == "loudnorm") loud = v.toObject();
+        QVERIFY(!loud.isEmpty());
+        QCOMPARE(loud["data"].toObject()["options"].toObject()["I"].toString(), QString("-16"));
+        bool in = false, out = false;
+        for (const auto& v : scene["links"].toArray()) {
+            const QJsonObject l = v.toObject();
+            if (l["from"].toObject()["node"] == "ain" && l["to"].toObject()["node"] == loud["id"]) in = true;
+            if (l["from"].toObject()["node"] == loud["id"] && l["to"].toObject()["node"] == "aenc") out = true;
+        }
+        QVERIFY(in && out);
+        QVERIFY(structurallyValid(scene, "loudness"));
+        QCOMPARE(QuickSettings::fromJson(s.toJson(false)).loudness, QString("podcast"));
+        QCOMPARE(QuickSettings::fromJson(QJsonObject{{"loudness", "deafening"}}).loudness, QString("off"));
+        QuickSettings a; a.platform = "audio-master"; a.loudness = "broadcast";
+        bool audioOnlyLoud = false;
+        for (const auto& v : generateQuick(a, allEncoders_).scene["nodes"].toArray())
+            if (v.toObject()["data"].toObject()["options"].toObject()["I"] == "-23") audioOnlyLoud = true;
+        QVERIFY(audioOnlyLoud);
+        QuickSettings m; m.platform = "master-intermediate"; m.loudness = "youtube";
+        const QuickResult mr = generateQuick(m, allEncoders_);
+        for (const auto& v : mr.scene["nodes"].toArray()) QVERIFY(v.toObject()["data"].toObject()["filter"] != "loudnorm");
+        QVERIFY(!mr.notes.isEmpty());
+        QuickSettings off;
+        for (const auto& v : generateQuick(off, allEncoders_).scene["nodes"].toArray()) QVERIFY(v.toObject()["data"].toObject()["filter"] != "loudnorm");
+    }
+
     // ---------------- Scene assistant ----------------
     void aiExtractJson() {
         QCOMPARE(extractJsonObject("```json\n{\"a\":1}\n```")["a"].toInt(), 1);
@@ -800,6 +832,19 @@ private slots:
         QVERIFY(offlineRules("fit it in 8mb", nv).explanation.contains("8 MB"));
         QCOMPARE(replyToMap(offlineRules("under 50 megabytes", nv))["settings"].toMap()["targetSizeMB"].toInt(), 50);
         QVERIFY(buildSystemPrompt("x").contains("targetSizeMB"));
+    }
+    void aiLoudness() {
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"youtube","loudness":"EBU"}})").settings.loudness, QString("broadcast"));
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"youtube","loudness":"podcast"}})").settings.loudness, QString("podcast"));
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"youtube"}})").settings.loudness, QString("off"));
+        const QStringList nv{"nvenc"};
+        QCOMPARE(offlineRules("youtube video, normalize the audio", nv).settings.loudness, QString("youtube"));
+        QCOMPARE(offlineRules("podcast episode with consistent volume", nv).settings.loudness, QString("podcast"));
+        QCOMPARE(offlineRules("tv spot, EBU R128 loudness", nv).settings.loudness, QString("broadcast"));
+        QCOMPARE(offlineRules("youtube 4k60 at 20 mbps", nv).settings.loudness, QString("off"));
+        QVERIFY(offlineRules("normalize the audio for youtube", nv).explanation.contains("LUFS"));
+        QCOMPARE(replyToMap(offlineRules("normalize loudness", nv))["settings"].toMap()["loudness"].toString(), QString("youtube"));
+        QVERIFY(buildSystemPrompt("x").contains("loudness"));
     }
     void aiOfflineRules() {
         const QStringList nv{"nvenc"};

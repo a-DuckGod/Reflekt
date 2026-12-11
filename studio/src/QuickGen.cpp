@@ -23,6 +23,7 @@ QuickSettings QuickSettings::fromJson(const QJsonObject& q) {
     s.videoMbps = q.value("videoMbps").toInt(s.videoMbps);
     // null or missing: the platform's default (scenes saved before size targets have null)
     if (q.value("targetSizeMB").isDouble()) s.targetSizeMB = q.value("targetSizeMB").toInt();
+    s.loudness = q.value("loudness").toString(s.loudness);
     // Values can come from the scene assistant or a hand-edited file: keep them in range.
     if (s.audio != "standard" && s.audio != "high" && s.audio != "lossless") s.audio = "auto";
     if (!quickPlatforms().contains(s.platform)) s.platform = "youtube";
@@ -35,6 +36,7 @@ QuickSettings QuickSettings::fromJson(const QJsonObject& q) {
     if (!QStringList{"mp4", "mkv", "mov"}.contains(s.container)) s.container = "auto";
     s.videoMbps = s.videoMbps <= 0 ? 0 : std::clamp(s.videoMbps, 1, 200);
     if (s.targetSizeMB > 4000) s.targetSizeMB = 4000;  // FAT32's 4 GB file limit
+    if (!QStringList{"youtube", "podcast", "broadcast"}.contains(s.loudness)) s.loudness = "off";
     return s;
 }
 
@@ -42,7 +44,8 @@ QJsonObject QuickSettings::toJson(bool detached) const {
     return {{"platform", platform}, {"quality", quality}, {"speedVsSize", speedVsSize}, {"hdr", hdr},
             {"preferHardware", preferHardware}, {"audio", audio}, {"codec", codec}, {"resolution", resolution}, {"fps", fps},
             {"container", container}, {"videoMbps", videoMbps},
-            {"targetSizeMB", targetSizeMB >= 0 ? QJsonValue(targetSizeMB) : QJsonValue(QJsonValue::Null)}, {"detached", detached}};
+            {"targetSizeMB", targetSizeMB >= 0 ? QJsonValue(targetSizeMB) : QJsonValue(QJsonValue::Null)}, {"loudness", loudness},
+            {"detached", detached}};
 }
 
 QStringList quickPlatforms() {
@@ -304,12 +307,28 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
         }
     }
     nodes.append(node("ain", "input.audio", QCoreApplication::translate("Quick", "Audio"), 0, 180, QJsonObject{{"tracks", "mix"}}));
-    nodes.append(node("aenc", "encoder", aenc["encoder"].toString(), 240, 180, aenc));
-    links.append(link("ain", "aenc", "in"));
+    QString aprev = "ain";
+    double ax = 240;
+    if (s.loudness != "off" && s.platform != "master-intermediate") {
+        // One-pass loudnorm: it evens out the level as it goes (a 3 s look-ahead) and works at
+        // 192 kHz inside; the encoder's aformat brings the rate back down.
+        const QString lufs = s.loudness == "youtube" ? "-14" : s.loudness == "podcast" ? "-16" : "-23";
+        nodes.append(node("aloud", "filter", QCoreApplication::translate("Quick", "Loudness"), ax, 180,
+                          QJsonObject{{"filter", "loudnorm"}, {"media", "audio"},
+                                      {"options", QJsonObject{{"I", lufs}, {"TP", "-1"}, {"LRA", s.loudness == "broadcast" ? "15" : "11"}}}}));
+        links.append(link(aprev, "aloud", "in"));
+        aprev = "aloud";
+        ax += 240;
+        r.notes << QCoreApplication::translate("Quick", "The sound is evened out to %1 LUFS.").arg(QString(lufs).replace('-', QChar(0x2212)));
+    } else if (s.loudness != "off") {
+        r.notes << QCoreApplication::translate("Quick", "A master keeps the mix as it is, so the loudness setting is left out.");
+    }
+    nodes.append(node("aenc", "encoder", aenc["encoder"].toString(), ax, 180, aenc));
+    links.append(link(aprev, "aenc", "in"));
 
     QJsonObject mux{{"format", container}, {"chapters", "markers"}};
     if (container == "mp4" || container == "mov") mux["options"] = QJsonObject{{"movflags", "+faststart"}};
-    const double mx = std::max(x, 240.0) + 260;
+    const double mx = std::max({x, ax, 240.0}) + 260;
     nodes.append(node("mux", "muxer", container, mx, 90, mux));
     nodes.append(node("out", "output.file", QCoreApplication::translate("Quick", "File"), mx + 240, 90, QJsonObject{{"filename", "{host_path}"}}));
     int pin = 0;

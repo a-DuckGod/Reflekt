@@ -201,6 +201,10 @@ AiReply parseReply(const QString& modelText) {
     q.container = pick(s["container"], {"auto", "mp4", "mkv", "mov"}, "auto", {{"matroska", "mkv"}, {"quicktime", "mov"}});
     q.videoMbps = toInt(s["videoMbps"], 0, 0, 200);
     if (s.contains("targetSizeMB") && !s["targetSizeMB"].isNull()) q.targetSizeMB = toInt(s["targetSizeMB"], -1, 0, 4000);
+    q.loudness = pick(s["loudness"], {"off", "youtube", "podcast", "broadcast"}, "off",
+                      {{"none", "off"}, {"as-mixed", "off"}, {"-14", "youtube"}, {"streaming", "youtube"}, {"spotify", "youtube"},
+                       {"-16", "podcast"}, {"voice", "podcast"}, {"-23", "broadcast"}, {"ebu", "broadcast"}, {"r128", "broadcast"},
+                       {"ebu-r128", "broadcast"}, {"tv", "broadcast"}});
     r.settings = q;
     r.name = cleanText(o["name"].toString(), 40);
     if (r.name.isEmpty()) r.name = quickPlatformName(q.platform);
@@ -300,6 +304,14 @@ AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
         if (z.hasMatch()) q.targetSizeMB = std::clamp(z.captured(1).toInt(), 1, 4000);
         else if (has(t, {"nitro"})) q.targetSizeMB = 0;  // Discord Nitro uploads are large: no 10 MB cap
     }
+    // ---- loudness ----
+    if (has(t, {"normaliz*", "normalis*", "loudness", "lufs", "even out*", "evened out", "same volume", "consistent volume",
+                "consistent loudness", "level the audio", "level the sound", "ses seviye*", "ses dengele*", "sesi dengele*",
+                "sesi esitle*", "ses esitle*", "normalize*", "normallestir*"})) {
+        if (has(t, {"-23", "ebu", "r128", "broadcast", "television", "tv", "televizyon"})) q.loudness = "broadcast";
+        else if (has(t, {"-16", "podcast*", "voice", "speech", "spoken", "konusma*", "ses kaydi"})) q.loudness = "podcast";
+        else q.loudness = "youtube";
+    }
     if (has(t, {"mkv", "matroska"})) q.container = "mkv";
     else if (has(t, {".mov", "mov file", "quicktime"})) q.container = "mov";
     else if (has(t, {"mp4"})) q.container = "mp4";
@@ -349,6 +361,9 @@ AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
         if (q.container != "auto") custom << QCoreApplication::translate("AiSpec", "an %1 file").arg(q.container.toUpper());
         if (!custom.isEmpty()) says << QCoreApplication::translate("AiSpec", "As you asked: %1.").arg(custom.join(", "));
     }
+    if (q.loudness != "off" && q.platform != "master-intermediate")
+        says << QCoreApplication::translate("AiSpec", "The sound is evened out to %1 LUFS.")
+                    .arg(q.loudness == "youtube" ? QStringLiteral("−14") : q.loudness == "podcast" ? QStringLiteral("−16") : QStringLiteral("−23"));
     if (q.platform != "audio-master" && q.platform != "master-intermediate") {
         if (q.audio == "lossless") says << QCoreApplication::translate("AiSpec", "The sound is saved without loss, which makes the file bigger.");
         else if (q.audio == "high") says << QCoreApplication::translate("AiSpec", "The sound uses high-quality AAC (320 kb/s).");
@@ -395,7 +410,7 @@ R"P(You are the scene assistant inside Reflekt Studio, an app that exports video
 
 Reply with exactly ONE JSON object and nothing else (no markdown, no code fences). It is one of:
 {"action":"ask","question":"<one short plain-language question>","options":["<2-4 short answers>"]}
-{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless","codec":"auto|h264|hevc|av1|prores","resolution":0|2160|1440|1080|720|480,"fps":0|24|25|30|50|60,"container":"auto|mp4|mkv|mov","videoMbps":<0-200>,"targetSizeMB":<0-4000 or null>},"name":"<short preset name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
+{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless","codec":"auto|h264|hevc|av1|prores","resolution":0|2160|1440|1080|720|480,"fps":0|24|25|30|50|60,"container":"auto|mp4|mkv|mov","videoMbps":<0-200>,"targetSizeMB":<0-4000 or null>,"loudness":"off|youtube|podcast|broadcast"},"name":"<short preset name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
 
 You are designing a NEW custom export preset that is saved in the user's library: platform is only the starting point, and the other settings shape it to exactly what the user described.
 
@@ -419,6 +434,7 @@ Settings:
 - container: auto unless the user names a file type (mkv survives interrupted exports; mov for Apple/editing).
 - videoMbps: 0 = constant quality from "quality" (recommended); set a bitrate only when the user asks for one or a size limit per minute.
 - targetSizeMB: the most the whole file may weigh, in MB, whatever its length (the app lowers the bitrate for longer videos). null = the platform's default (discord: 10 MB, Discord's free upload limit; others: no limit); 0 = no limit. Set it when the user names a size ("under 25 MB", "fits an email") or a service with an upload limit; 0 for Discord Nitro.
+- loudness: off = keep the mix as it is (recommended unless asked); youtube = even out to -14 LUFS (YouTube, Spotify, most streaming); podcast = -16 LUFS (podcasts, voice); broadcast = -23 LUFS (EBU R128, TV). Set it only when the user asks for even, normalized or consistent volume, or names a loudness target. Ignored by master-intermediate.
 
 Hardware on this PC: )P") + hardwareText + QString::fromUtf8(R"P(
 
@@ -437,7 +453,8 @@ QVariantMap replyToMap(const AiReply& r) {
     return {{"settings", QVariantMap{{"platform", s.platform}, {"quality", s.quality}, {"speedVsSize", s.speedVsSize}, {"hdr", s.hdr},
                                      {"preferHardware", s.preferHardware}, {"audio", s.audio}, {"codec", s.codec},
                                      {"resolution", s.resolution}, {"fps", s.fps}, {"container", s.container}, {"videoMbps", s.videoMbps},
-                                     {"targetSizeMB", s.targetSizeMB >= 0 ? QVariant(s.targetSizeMB) : QVariant()}}},
+                                     {"targetSizeMB", s.targetSizeMB >= 0 ? QVariant(s.targetSizeMB) : QVariant()},
+                                     {"loudness", s.loudness}}},
             {"name", r.name}, {"description", r.description}, {"explanation", r.explanation}};
 }
 

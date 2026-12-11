@@ -20,6 +20,7 @@ ColumnLayout {
     readonly property int targetMB: s.targetSizeMB === undefined || s.targetSizeMB === null || s.targetSizeMB < 0
                                     ? (s.platform === "discord" ? 10 : 0) : s.targetSizeMB
     readonly property string audio: s.audio || "auto"
+    readonly property string loudness: s.loudness || "off"
     spacing: Theme.s3
 
     // One labelled row: the label, the control, and a short hint that wraps.
@@ -172,6 +173,22 @@ ColumnLayout {
             Accessible.name: qsTr("Audio quality")
         }
     }
+    OptionRow {
+        visible: opts.s.platform !== "master-intermediate"
+        label: qsTr("Loudness")
+        hint: opts.loudness === "youtube" ? qsTr("Evens out to −14 LUFS, the level YouTube and Spotify play at.")
+            : opts.loudness === "podcast" ? qsTr("Evens out to −16 LUFS, the usual level for podcasts and voice.")
+            : opts.loudness === "broadcast" ? qsTr("Evens out to −23 LUFS (EBU R128), for TV.")
+            : qsTr("Keeps the mix as it is.")
+        SegmentedControl {
+            compact: true
+            options: [{ value: "off", text: qsTr("As mixed") }, { value: "youtube", text: qsTr("YouTube") },
+                      { value: "podcast", text: qsTr("Podcast") }, { value: "broadcast", text: qsTr("TV") }]
+            current: opts.loudness
+            onPicked: value => opts.edit("loudness", value)
+            Accessible.name: qsTr("Loudness")
+        }
+    }
 
     // One line for a collapsed "More options": what's set in there, so nothing is hidden by surprise.
     function summary() {
@@ -188,6 +205,8 @@ ColumnLayout {
         }
         parts.push(!tuning ? qsTr("lossless audio") : audio === "auto" ? qsTr("usual audio") : audio === "standard" ? qsTr("standard audio")
                    : audio === "high" ? qsTr("high-quality audio") : qsTr("lossless audio"))
+        if (loudness !== "off" && s.platform !== "master-intermediate")
+            parts.push(qsTr("%1 LUFS").arg(loudness === "youtube" ? "−14" : loudness === "podcast" ? "−16" : "−23"))
         return parts.join(" · ")
     }
 }

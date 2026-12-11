@@ -90,6 +90,7 @@
         "fps": { "enum": [0, 24, 25, 30, 50, 60], "default": 0, "description": "Output frame rate; 0 = as the sequence." },
         "container": { "enum": ["auto", "mp4", "mkv", "mov"], "default": "auto", "description": "File type; auto = the platform's usual one. ProRes never goes in MP4 (MOV instead)." },
         "videoMbps": { "type": "integer", "minimum": 0, "maximum": 200, "default": 0, "description": "Average video bitrate in Mb/s; 0 = constant quality from 'quality'." },
+        "loudness": { "enum": ["off", "youtube", "podcast", "broadcast"], "default": "off", "description": "Evens out the sound with loudnorm: youtube -14 LUFS, podcast -16, broadcast -23 (EBU R128). Ignored by master-intermediate." },
         "targetSizeMB": { "type": ["number", "null"], "minimum": 0, "description": "The most the file may weigh, in MB; 0 = no limit, null = the platform's default (10 for discord)." },
         "detached": { "type": "boolean", "description": "true once the graph was edited in Advanced mode in a way Quick mode cannot express." }
       },

@@ -26,6 +26,9 @@ struct QuickSettings {
     // free upload limit; none elsewhere), 0 = no limit. The core sets the bitrate from the
     // export's length when the export starts. Takes precedence over videoMbps.
     int targetSizeMB = -1;
+    // Evens out the sound with FFmpeg's loudnorm: off | youtube (-14 LUFS, also Spotify and most
+    // streaming) | podcast (-16 LUFS) | broadcast (-23 LUFS, EBU R128). Not for master-intermediate.
+    QString loudness = "off";
     int effectiveTargetMB() const { return targetSizeMB >= 0 ? targetSizeMB : platform == "discord" ? 10 : 0; }
 
     static QuickSettings fromJson(const QJsonObject& q);

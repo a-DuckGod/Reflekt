@@ -25,6 +25,7 @@ Item {
     property string container: "auto"
     property int videoMbps: 0
     property int targetSizeMB: -1  // -1: the platform's default (10 MB for Discord)
+    property string loudness: "off"
     readonly property int targetMB: targetSizeMB >= 0 ? targetSizeMB : platform === "discord" ? 10 : 0
     // Format, size, HDR, GPU, audio... sit under "More options": open by default only with advanced details.
     property bool moreOpen: studio.advancedUi
@@ -45,12 +46,13 @@ Item {
         container = q.container || "auto"
         videoMbps = q.videoMbps || 0
         targetSizeMB = typeof q.targetSizeMB === "number" ? q.targetSizeMB : -1
+        loudness = q.loudness || "off"
     }
 
     function settings() {
         return { platform: platform, quality: quality, speedVsSize: speed, hdr: hdr, preferHardware: preferHardware, audio: audio,
                  codec: codec, resolution: resolution, fps: fps, container: container, videoMbps: videoMbps,
-                 targetSizeMB: targetSizeMB }
+                 targetSizeMB: targetSizeMB, loudness: loudness }
     }
     function setOption(key, value) {
         if (key === "speedVsSize") speed = value

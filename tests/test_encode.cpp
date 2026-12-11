@@ -109,6 +109,28 @@ TEST_CASE("a size target without the export's length falls back to the scene's b
     rk_scene_destroy(s);
 }
 
+TEST_CASE("loudnorm brings the sound to its target, back at the encoder's sample rate") {
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "flac");
+    node(j, "loud", "filter", {{"filter", "loudnorm"}, {"media", "audio"}, {"options", {{"I", "-16"}, {"TP", "-1"}, {"LRA", "11"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "ain") l["to"]["node"] = "loud";
+    link(j, "loud", "aenc");
+    EncodeOpts o;
+    o.frames = 300;  // 10 s: loudnorm measures in 3-second windows
+    auto out = out_path("loudnorm.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const std::string m = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + out +
+                              "\" -map 0:a -af ebur128=metadata=1,ametadata=mode=print:key=lavfi.r128.I:file=- -f null -");
+    const auto at = m.rfind("lavfi.r128.I=");
+    REQUIRE(at != std::string::npos);
+    const double lufs = std::stod(m.substr(at + 13));
+    MESSAGE("integrated loudness " << lufs << " LUFS for a -16 target");
+    CHECK(lufs > -17.5);
+    CHECK(lufs < -14.5);
+    CHECK(ffprobe(out)["streams"][1]["sample_rate"] == "48000");  // loudnorm works at 192 kHz inside
+}
+
 TEST_CASE("same scene + same frames => identical encoded packets (host parity basis)") {
     // Matroska stamps random UIDs into every file, so compare the packets, not the file.
     auto s = simple_scene("libx264", {{"options", {{"preset", "veryfast"}}}, {"global", {{"threads", 1}}}}, "matroska", "flac");
