@@ -633,7 +633,11 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
         return false;
     }
     const double secs = (double)v.total_frames * v.fps_den / v.fps_num;
-    const double bits = mb * 1e6 * 8 * 0.95 - 32768.0 * 8;
+    // Two passes (Transcode, x264/x265) land within a percent or so of the bitrate asked for,
+    // one pass within a few: a 2 % margin instead of 5 %.
+    const bool x264 = strcmp(e->codec->name, "libx264") == 0, x265 = strcmp(e->codec->name, "libx265") == 0;
+    const bool two_pass = ex->pass > 0 && !ex->pass_dir.empty() && (x264 || x265) && !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>());
+    const double bits = mb * 1e6 * 8 * (two_pass ? 0.98 : 0.95) - 32768.0 * 8;
     // Per file this video goes into: what is left after that file's audio, shared with any other
     // video stream in it. The tightest file sets the bitrate.
     int64_t video = INT64_MAX, audio = 0;
@@ -666,7 +670,15 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     if (const json& o = n.data.value("options", json::object()); svt && !(o.is_object() && o.contains("svtav1-params")))
         av_opt_set(e->priv_data, "svtav1-params", "undershoot-pct=0", 0);
     e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, video * 2);
-    ex->ctx->log.log(RK_LOG_INFO, "{}: fitting {} MB over {:.1f} s: video {} kb/s, audio {} kb/s", n.label, mb, secs, video / 1000, audio / 1000);
+    if (two_pass) {
+        // The encoder's own statistics file: written in pass 1 (x264 with its fast first-pass
+        // settings), read in pass 2. One per encoder node; the folder goes when the job ends.
+        const std::string stats = ex->pass_dir + "/" + n.id + ".stats";
+        e->flags |= ex->pass == 1 ? AV_CODEC_FLAG_PASS1 : AV_CODEC_FLAG_PASS2;
+        av_opt_set(e->priv_data, x264 ? "stats" : "x265-stats", stats.c_str(), 0);
+    }
+    ex->ctx->log.log(RK_LOG_INFO, "{}: fitting {} MB over {:.1f} s: video {} kb/s, audio {} kb/s{}", n.label, mb, secs, video / 1000, audio / 1000,
+                     two_pass ? std::format(" (two-pass, pass {})", ex->pass) : std::string());
     return true;
 }
 
@@ -1002,7 +1014,7 @@ void delete_partial_files(rk_export* ex) {
 // After a successful export: tokens describing the result, then each enabled
 // post-process node in scene order.
 void run_postprocessing(rk_export* ex, int64_t video_frames) {
-    if (ex->graph.postprocess.empty() || (ex->flags & RK_EXPORT_NULL_OUTPUT)) return;
+    if (ex->graph.postprocess.empty() || (ex->flags & RK_EXPORT_NULL_OUTPUT) || ex->pass == 1) return;
     TokenContext tc = ex->tokens;
     std::string first_file;
     for (auto& t : ex->targets)
@@ -1183,8 +1195,9 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
             auto t = std::make_unique<MuxTarget>();
             t->muxer = rm.muxer;
             t->output = o;
-            if (o->type == NodeType::OutputFile) {
-                if (ex->flags & RK_EXPORT_NULL_OUTPUT) {
+            const bool discard = ex->pass == 1;  // the analysis pass of a two-pass encode writes nothing
+            if (o->type == NodeType::OutputFile || discard) {
+                if ((ex->flags & RK_EXPORT_NULL_OUTPUT) || discard) {
                     t->url = "NUL";
                     t->is_file = false;
                 } else {
@@ -1203,7 +1216,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                 t->is_file = false;
                 t->fail_on_error = o->data.value("failExportOnError", false);
             }
-            const char* fmt = (ex->flags & RK_EXPORT_NULL_OUTPUT) && o->type == NodeType::OutputFile ? "null" : nullptr;
+            const char* fmt = ((ex->flags & RK_EXPORT_NULL_OUTPUT) && o->type == NodeType::OutputFile) || discard ? "null" : nullptr;
             std::string mf = rm.muxer->str("format");
             int r = avformat_alloc_output_context2(&t->oc, nullptr, fmt ? fmt : mf.c_str(), t->url.c_str());
             if (r < 0 || !t->oc) {
@@ -1343,7 +1356,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
         }
         t->header_written = true;
         ctx->log.log(RK_LOG_INFO, "output {} ({}, {} streams)", t->url, t->oc->oformat->name, t->oc->nb_streams);
-        if (t->output->type == NodeType::OutputNetwork) {
+        if (t->output->type == NodeType::OutputNetwork && ex->pass != 1) {
             // ~10 s of packets at 60 fps with audio; beyond that a non-fatal output is dropped.
             t->packets = std::make_unique<BoundedQueue<PacketPtr>>(1500);
             t->writer = std::thread(network_writer, ex.get(), t.get());
@@ -1371,12 +1384,15 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
 
 }  // namespace
 
-rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt) {
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt, int pass,
+                       const std::string& pass_dir) {
     PhaseScope ps(RK_PHASE_PRE_INIT);
     if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
     auto ex = std::make_unique<rk_export>();
     ex->ctx = ctx;
     ex->native_fmt = native_fmt;
+    ex->pass = pass;
+    ex->pass_dir = pass_dir;
     try {
         return begin_export(ctx, d, ex, out);
     } catch (const std::exception& e) {

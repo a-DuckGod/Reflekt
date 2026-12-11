@@ -20,7 +20,8 @@ QHash<int, QByteArray> JobModel::roleNames() const {
     return {{IdRole, "jobId"},       {SourceRole, "source"},     {FileNameRole, "fileName"}, {SceneIdRole, "sceneId"},
             {OriginRole, "origin"},  {InfoRole, "info"},         {DurationRole, "duration"}, {StateRole, "jobState"},
             {StateNameRole, "stateName"}, {OutputRole, "output"}, {ProgressRole, "progress"}, {FpsRole, "fps"},
-            {FramesRole, "frames"},  {BytesRole, "bytes"},       {ErrorRole, "error"},       {EtaRole, "eta"}};
+            {FramesRole, "frames"},  {BytesRole, "bytes"},       {ErrorRole, "error"},       {EtaRole, "eta"},
+            {PassRole, "pass"},      {PassesRole, "passes"}};
 }
 
 QVariant JobModel::data(const QModelIndex& index, int role) const {
@@ -42,6 +43,8 @@ QVariant JobModel::data(const QModelIndex& index, int role) const {
         case FramesRole: return j.frames;
         case BytesRole: return j.bytes;
         case ErrorRole: return j.error;
+        case PassRole: return j.pass;
+        case PassesRole: return j.passes;
         case EtaRole: {
             // Seconds left, from progress so far (-1 while unknown).
             if (j.state != Job::Running || j.progress < 0.02 || !j.started.isValid()) return -1;

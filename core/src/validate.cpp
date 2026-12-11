@@ -224,6 +224,7 @@ const FieldRule kFieldRules[] = {
     {NodeType::Encoder, "global.maxrate", Want::Text, true},
     {NodeType::Encoder, "global.bufsize", Want::Text, true},
     {NodeType::Encoder, "global.targetSizeMB", Want::Number, true},
+    {NodeType::Encoder, "global.twoPass", Want::Boolean, true},
     {NodeType::Encoder, "options", Want::TextGroup, false},
     {NodeType::Encoder, "sideData", Want::Group, true},
     {NodeType::Encoder, "sideData.masteringDisplay", Want::Group, false},

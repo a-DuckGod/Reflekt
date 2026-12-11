@@ -234,6 +234,7 @@
                 "bitrate": { "type": "string", "description": "e.g. '12M'; maps to AVCodecContext.bit_rate." },
                 "maxrate": { "type": "string" },
                 "bufsize": { "type": "string" },
+                "twoPass": { "type": "boolean", "default": true, "description": "With targetSizeMB, Reflekt Transcode encodes x264/x265 twice (an analysis pass, then the real one) to land within a percent or so of the size; false keeps one pass. Premiere exports are always one pass." },
                 "targetSizeMB": { "type": "number", "exclusiveMinimum": 0, "description": "Video encoders: keep the file at or under this many MB (1,000,000 bytes); the bitrate is set from the export's length when it starts." }
               },
               "additionalProperties": false

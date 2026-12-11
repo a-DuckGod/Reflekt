@@ -255,6 +255,10 @@ typedef struct rk_transcode_status {
     int64_t frames_encoded;
     double encode_fps;
     int64_t bytes_written;
+    /* Added in 0.2: a size limit with x264/x265 runs two passes (the first writes nothing);
+       pass is 1 or 2 of passes == 2, else 1 of 1. Filled only when struct_size covers them. */
+    int32_t pass;
+    int32_t passes;
 } rk_transcode_status;
 /* Runs on its own thread; the source is read, decoded and pushed through the same
    export path as a host plug-in, file-input chapters become chapters. */

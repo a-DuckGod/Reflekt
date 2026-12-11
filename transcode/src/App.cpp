@@ -373,6 +373,8 @@ void App::tick() {
         j->fps = s.encode_fps;
         j->frames = s.frames_encoded;
         j->bytes = s.bytes_written;
+        j->pass = s.passes > 1 ? s.pass : 1;
+        j->passes = s.passes > 1 ? s.passes : 1;
         if (s.state != RK_TRANSCODE_RUNNING) {
             rk_transcode* t = it.value();
             it = active_.erase(it);

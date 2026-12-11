@@ -211,97 +211,102 @@
 <context>
     <name>JobRow</name>
     <message>
-        <location filename="../qml/JobRow.qml" line="38"/>
+        <location filename="../qml/JobRow.qml" line="40"/>
         <source>%1 min %2 s</source>
         <translation>%1 dk %2 sn</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="38"/>
+        <location filename="../qml/JobRow.qml" line="40"/>
         <source>%1 s</source>
         <translation>%1 sn</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="58"/>
         <source>reading</source>
         <translation>okunuyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="58"/>
         <source>waiting</source>
         <translation>bekliyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="58"/>
         <source>encoding</source>
         <translation>kodlanıyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="58"/>
         <source>done</source>
         <translation>bitti</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="57"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>failed</source>
         <translation>başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="57"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>cancelled</source>
         <translation>iptal edildi</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="61"/>
+        <location filename="../qml/JobRow.qml" line="63"/>
         <source>watch folder</source>
         <translation>izlenen klasör</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="67"/>
+        <location filename="../qml/JobRow.qml" line="69"/>
         <source>(scene missing)</source>
         <translation>(sahne yok)</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="69"/>
+        <location filename="../qml/JobRow.qml" line="71"/>
         <source>Scene for %1</source>
         <translation>Sahne: %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="71"/>
+        <location filename="../qml/JobRow.qml" line="73"/>
         <source>Cancel</source>
         <translation>İptal</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="72"/>
+        <location filename="../qml/JobRow.qml" line="74"/>
         <source>Retry</source>
         <translation>Yeniden dene</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="73"/>
+        <location filename="../qml/JobRow.qml" line="75"/>
         <source>Show</source>
         <translation>Göster</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="74"/>
+        <location filename="../qml/JobRow.qml" line="76"/>
         <source>Remove %1</source>
         <translation>Kaldır: %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="90"/>
+        <location filename="../qml/JobRow.qml" line="92"/>
         <source>%1 percent</source>
         <translation>yüzde %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="96"/>
+        <location filename="../qml/JobRow.qml" line="98"/>
         <source>%1 fps</source>
         <translation>%1 fps</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="99"/>
+        <location filename="../qml/JobRow.qml" line="100"/>
+        <source>Pass %1 of %2</source>
+        <translation>Geçiş %1 / %2</translation>
+    </message>
+    <message>
+        <location filename="../qml/JobRow.qml" line="103"/>
         <source>%1 left</source>
         <translation>%1 kaldı</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="115"/>
+        <location filename="../qml/JobRow.qml" line="119"/>
         <source>Copy</source>
         <translation>Kopyala</translation>
     </message>
@@ -1342,7 +1347,7 @@
         <translation>Başlatılamadı (hata %1).</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="396"/>
+        <location filename="../src/App.cpp" line="398"/>
         <source>Queue finished: %1 done, %2 failed.</source>
         <translation>Kuyruk bitti: %1 bitti, %2 başarısız.</translation>
     </message>

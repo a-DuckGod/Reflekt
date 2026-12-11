@@ -3,8 +3,10 @@
 #include "export.h"
 #include "util.h"
 
-#include <cmath>
+#include <filesystem>
 #include <format>
+#include <random>
+#include <cmath>
 #include <nlohmann/json.hpp>
 
 extern "C" {
@@ -121,7 +123,9 @@ bool setup_swr(AudioRt& a, const AVChannelLayout& in_layout, AVSampleFormat in_f
     return true;
 }
 
-void run(rk_transcode* t) {
+// pass: 0 = the only pass, 1 = the analysis pass of two (writes nothing), 2 = the real encode of
+// two. Returns false when the job ended here (failed or cancelled; its state is set).
+bool run_pass(rk_transcode* t, int pass) {
     Logger::set_current_phase(RK_PHASE_PRE_INIT);
     auto finish_with = [t](rk_result r, rk_transcode_state st, const std::string& err) {
         {
@@ -131,7 +135,10 @@ void run(rk_transcode* t) {
         }
         if (!err.empty()) t->ctx->log.log(st == RK_TRANSCODE_CANCELLED ? RK_LOG_INFO : RK_LOG_ERROR, "transcode: {}", err);
         t->state = st;
+        return false;
     };
+    // Progress: the analysis pass (x264's fast first pass) is the lighter one.
+    const double base = pass == 2 ? 0.4 : 0, span = pass == 0 ? 1 : pass == 1 ? 0.4 : 0.6;
 
     std::string err;
     InputPtr ic = open_input(t->input, err);
@@ -265,7 +272,7 @@ void run(rk_transcode* t) {
     d.chapter_count = (uint32_t)chapters.size();
     d.flags = t->flags;
     rk_export* exr = nullptr;
-    rk_result br = export_begin(t->ctx, &d, &exr, native);
+    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
     if (br != RK_OK) {
         std::string msg = ex ? ex->error : "";
@@ -422,7 +429,7 @@ void run(rk_transcode* t) {
     auto report = [&] {
         double pos = video_seconds;
         for (auto& a : audio) pos = std::max(pos, a->seconds);
-        t->fraction = duration > 0 ? std::min(1.0, pos / duration) : 0;
+        t->fraction = base + span * (duration > 0 ? std::min(1.0, pos / duration) : 0);
         rk_progress p{sizeof p};
         export_progress(ex.get(), &p);
         t->frames = p.frames_encoded;
@@ -501,8 +508,55 @@ void run(rk_transcode* t) {
         std::string msg = !err.empty() ? err : (ex->error.empty() ? "The export failed." : ex->error);
         return finish_with(decode_failed ? RK_E_IO : fr, RK_TRANSCODE_FAILED, msg);
     }
-    t->fraction = 1;
+    t->fraction = base + span;
+    if (pass == 1) return true;  // statistics written; the real encode follows
     finish_with(RK_OK, RK_TRANSCODE_DONE, "");
+    return true;
+}
+
+// A size limit on x264 or x265 (unless the node says "twoPass": false) can use two passes:
+// Transcode can read its file twice, Premiere can't. Not for Scene Test, which writes nothing.
+bool wants_two_pass(const rk_transcode* t) {
+    if (t->flags & RK_EXPORT_NULL_OUTPUT) return false;
+    for (const auto& n : t->scene.scene.nodes) {
+        if (n.type != NodeType::Encoder || !n.enabled || !n.data.contains("global") || !n.data["global"].is_object()) continue;
+        const json& g = n.data["global"];
+        const std::string enc = n.str("encoder");
+        if ((enc == "libx264" || enc == "libx265") && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() &&
+            g["targetSizeMB"].get<double>() > 0 && !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>()))
+            return true;
+    }
+    return false;
+}
+
+void run(rk_transcode* t) {
+    bool two = wants_two_pass(t);
+    if (two) {  // the bitrate comes from the length: without one, the passes couldn't agree
+        std::string err;
+        InputPtr ic = open_input(t->input, err);
+        two = ic && ic->duration > 0;
+    }
+    if (!two) {
+        run_pass(t, 0);
+        return;
+    }
+    std::error_code ec;
+    std::random_device rd;
+    const auto dir = std::filesystem::temp_directory_path(ec) / std::format(L"reflekt-2pass-{:08x}{:08x}", rd(), rd());
+    std::filesystem::create_directories(dir, ec);
+    t->pass_dir = narrow(dir.wstring());
+    t->passes = 2;
+    t->ctx->log.log(RK_LOG_INFO, "transcode: two passes for the size limit (statistics in {})", t->pass_dir);
+    if (run_pass(t, 1) && !t->cancel) {
+        t->pass = 2;
+        run_pass(t, 2);
+    } else if (t->cancel && t->state == RK_TRANSCODE_RUNNING) {  // cancelled between the passes
+        std::lock_guard lk(t->mu);
+        t->result = RK_E_CANCELLED;
+        t->error = "cancelled";
+        t->state = RK_TRANSCODE_CANCELLED;
+    }
+    std::filesystem::remove_all(dir, ec);
 }
 
 }  // namespace

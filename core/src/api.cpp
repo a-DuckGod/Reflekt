@@ -337,6 +337,10 @@ RK_API void RK_CALL rk_transcode_get_status(rk_transcode* t, rk_transcode_status
     s->frames_encoded = t->frames;
     s->encode_fps = t->fps;
     s->bytes_written = t->bytes;
+    if (s->struct_size >= offsetof(rk_transcode_status, passes) + sizeof(s->passes)) {
+        s->pass = t->pass;
+        s->passes = t->passes;
+    }
 }
 
 RK_API void RK_CALL rk_transcode_cancel(rk_transcode* t) {
