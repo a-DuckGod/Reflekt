@@ -267,8 +267,17 @@ GlassPanel {
                     Layout.fillWidth: true
                     spacing: 2
                     Text {
-                        text: parent.e.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(parent.e.mbPerMinute.toFixed(0)) : qsTr("–")
+                        text: parent.e.targetSizeMB ? qsTr("At most %1 MB").arg(parent.e.targetSizeMB)
+                            : parent.e.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(parent.e.mbPerMinute.toFixed(0)) : qsTr("–")
                         color: Theme.text; font.weight: Font.DemiBold
+                    }
+                    Text {
+                        visible: !!parent.e.targetSizeMB
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.text2
+                        font.pixelSize: Theme.caption
+                        text: qsTr("Whatever the export's length: the bitrate is set when it starts. · %1").arg(parent.e.basis || "")
                     }
                     Text {
                         visible: !!parent.e.mbPerMinute
