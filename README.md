@@ -23,7 +23,7 @@ Since M5:
 - **Reflekt Studio:** Quick mode with a scene assistant that turns a plain-language description into a custom preset you can adjust before saving (offline rules, or free online models when allowed), a welcome screen, a Home page, a command palette and a frameless window.
 - **File size limit ("fit in N MB"):** any video preset can promise a largest file size; the bitrate is worked out from the export's length when it starts, after the audio and a 5 % margin. Discord presets now fit its free 10 MB upload limit however long the clip. Set it in Quick mode's **More options → File size**, in the encoder panel (**Fit in (MB)**), or ask the assistant ("under 25 MB").
 - **CI:** GitHub Actions builds everything on Windows and runs the core tests (sharded, plus an AddressSanitizer build), the Studio and Transcode tests, Studio's self-test and the soak test ([ci.yml](.github/workflows/ci.yml)).
-- **Benchmarks on GitHub:** engine overhead against the ffmpeg command line, Reflekt's per-frame work for each Premiere frame format, and the AAC encoder's speed and quality ([tests/bench](tests/bench/README.md)).
+- **Benchmarks on GitHub:** engine overhead against the ffmpeg command line, Reflekt's per-frame work for each Premiere frame format, the size limit's accuracy, and the AAC encoder's speed and quality ([tests/bench](tests/bench/README.md)). Results and recommendations: [benchmarks-2026-12](docs/benchmarks-2026-12.md).
 
 Earlier milestones:
 - [M4](docs/M4-report.md): network outputs, post-processing, Reflekt Transcode, installer, signed updates.

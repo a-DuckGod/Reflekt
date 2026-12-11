@@ -257,7 +257,10 @@ def engine(builds, ffmpeg, work, seconds, runs, template):
             if not t:
                 continue
             out = outs[label]
-            row["sides"][label] = {"seconds": t, "median_s": median(t), "fps": frames / median(t),
+            # Speed from the best run: on a shared runner other tenants only ever add time (one CI run
+            # had two of ffmpeg's three x265 encodes 20-40 % slow, which moved the median by 17 %).
+            row["sides"][label] = {"seconds": t, "median_s": median(t), "best_s": min(t), "fps": frames / min(t),
+                                   "fps_median": frames / median(t),
                                    "mb": out.stat().st_size / 1e6, "psnr_y": psnr_y(ffmpeg, out, src, c["pix"])}
         rows.append(row)
         if errors:
@@ -393,8 +396,8 @@ def markdown(res, builds):
     if "engine" in res:
         e = res["engine"]
         md += ["## Engine overhead: Reflekt vs the ffmpeg command line", "",
-               f"Source: {e['source']}. Same encoder settings on both sides, {e['runs']} runs each in turns; median wall time "
-               "(process start included on both sides).", ""]
+               f"Source: {e['source']}. Same encoder settings on both sides, {e['runs']} runs each in turns; speed from each "
+               "side's fastest run (process start included on both sides), since other jobs on a shared runner only add time.", ""]
         sides = [b.label for b in builds] + ["ffmpeg"]
         hdr = "| Encoder | " + " | ".join(f"{s} fps" for s in sides) + f" | {head} ÷ ffmpeg speed |"
         if len(builds) > 1:
