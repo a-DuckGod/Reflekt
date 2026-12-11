@@ -13,6 +13,7 @@
 #endif
 
 #include <atomic>
+#include <ctime>
 #include <fstream>
 #include <mutex>
 #include <thread>
@@ -39,7 +40,11 @@ TEST_CASE("filename tokens expand; unknown tokens stay visible") {
     tm.tm_hour = 13;
     tm.tm_min = 5;
     tm.tm_sec = 9;
+#ifdef _WIN32
     c.now = std::chrono::system_clock::from_time_t(_mkgmtime(&tm));
+#else
+    c.now = std::chrono::system_clock::from_time_t(timegm(&tm));
+#endif
     CHECK(rk::expand_tokens("{host_path}", c) == "D:/Exports/My Sequence.mp4");
     CHECK(rk::expand_tokens("{host_dir}/{host_name}-{scene}.{ext}", c) == "D:/Exports/My Sequence-YouTube.mkv");
     CHECK(rk::expand_tokens("{width}x{height}@{fps}", c) == "1920x1080@59.94");

@@ -567,7 +567,11 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     if (job.wait_for(std::chrono::seconds(90)) != std::future_status::ready) {
         fprintf(stderr, "FAILED: the export with a failed network output hung in export_finish\n");
         fflush(stderr);
+#ifdef _WIN32
         TerminateProcess(GetCurrentProcess(), 3);  // the hung worker can't be joined
+#else
+        _exit(3);
+#endif
     }
     auto r = job.get();
     auto secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

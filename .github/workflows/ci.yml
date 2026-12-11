@@ -146,6 +146,8 @@ jobs:
           TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1 suppressions=${{ github.workspace }}/tests/sanitizers/tsan.supp
           ASAN_OPTIONS: detect_leaks=1 halt_on_error=1
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/lsan.supp print_suppressions=0
+          # for the ffmpeg and ffprobe programs the tests run to check their files
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/ffmpeg/lib
         run: |
           # TSan can't map its shadow memory with the kernel's 32 random mmap bits.
           sudo sysctl -w vm.mmap_rnd_bits=28

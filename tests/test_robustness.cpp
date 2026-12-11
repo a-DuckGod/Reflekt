@@ -18,13 +18,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
-fs::path wide(const std::string& utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
+[[maybe_unused]] fs::path wide(const std::string& utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
 #ifdef _WIN32
 // Win32 stops at MAX_PATH without this prefix; the test checks files the same way Explorer would.
 fs::path extended(const fs::path& p) { return fs::path(L"\\\\?\\" + p.wstring()); }
 #endif
 
-json x264() { return simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "aac"); }
+[[maybe_unused]] json x264() { return simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "aac"); }
 
 std::string video_packets(const std::string& file) {
     return run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + file + "\" -map 0:v -c copy -f framemd5 -");
