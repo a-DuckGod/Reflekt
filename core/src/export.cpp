@@ -7,7 +7,12 @@
 #include "trust.h"
 #include "vuya420.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <ctime>
+#include <thread>
+#endif
 
 #include <climits>
 
@@ -335,6 +340,9 @@ std::string leftover(AVDictionary* d) {
 
 // Physical cores (not SMT threads); 0 (swscale picks) if Windows can't say.
 int physical_cores() {
+#ifndef _WIN32
+    return (int)std::thread::hardware_concurrency();  // logical; only the sanitizer builds run here
+#else
     static const int n = [] {
         DWORD len = 0;
         GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
@@ -347,6 +355,7 @@ int physical_cores() {
         return cores;
     }();
     return n;
+#endif
 }
 
 // Threads for vuya_to_yuv420p: half the physical cores, at most 4, so Premiere keeps the
@@ -360,10 +369,16 @@ double ms_since(Clock::time_point t) { return std::chrono::duration<double, std:
 
 // CPU time (user + kernel) the calling thread has used so far, in ms.
 double thread_cpu_ms() {
+#ifdef _WIN32
     FILETIME c, e, k, u;
     if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
     auto ms = [](FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e4; };
     return ms(k) + ms(u);
+#else
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+#endif
 }
 
 // How many host frames a video chain may hold waiting for its filter graph: enough to
@@ -1005,9 +1020,15 @@ void close_targets(rk_export* ex, bool write_trailer) {
 void delete_partial_files(rk_export* ex) {
     for (auto& t : ex->targets)
         if (t->is_file && t->created_file) {
+#ifdef _WIN32
             if (DeleteFileW(long_path(widen(t->url)).c_str())) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
             else if (GetLastError() != ERROR_FILE_NOT_FOUND)
                 ex->ctx->log.log(RK_LOG_WARN, "could not remove partial file {} (Windows error {})", t->url, GetLastError());
+#else
+            std::error_code ec;
+            if (std::filesystem::remove(std::filesystem::path(t->url), ec)) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
+            else if (ec) ex->ctx->log.log(RK_LOG_WARN, "could not remove partial file {} ({})", t->url, ec.message());
+#endif
         }
 }
 

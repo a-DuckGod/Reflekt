@@ -1,0 +1,2 @@
+# ThreadSanitizer suppressions for the Linux CI build (tests/sanitizers).
+# FFmpeg is not instrumented; list only reports whose racing accesses are all inside it.

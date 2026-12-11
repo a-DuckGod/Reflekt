@@ -4,8 +4,10 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#endif
 
 #include <chrono>
 #include <filesystem>
@@ -17,8 +19,10 @@ namespace fs = std::filesystem;
 namespace {
 
 fs::path wide(const std::string& utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
+#ifdef _WIN32
 // Win32 stops at MAX_PATH without this prefix; the test checks files the same way Explorer would.
 fs::path extended(const fs::path& p) { return fs::path(L"\\\\?\\" + p.wstring()); }
+#endif
 
 json x264() { return simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "aac"); }
 
@@ -28,6 +32,7 @@ std::string video_packets(const std::string& file) {
 
 }  // namespace
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("paths: an output name outside the ANSI code page is written and read back") {
     // "çıktı 日本語 ö.mkv": Turkish, Japanese, and a space.
     auto out = out_path("\xC3\xA7\xC4\xB1kt\xC4\xB1 \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E \xC3\xB6.mkv");
@@ -36,7 +41,9 @@ TEST_CASE("paths: an output name outside the ANSI code page is written and read 
     CHECK(fs::exists(wide(out)));
     CHECK(ffprobe(out)["streams"][0]["nb_read_frames"] == "30");
 }
+#endif  // _WIN32
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("paths: an output path longer than 260 characters is written, and removed again on cancel") {
     // In the temp folder, not the test output folder: that one is emptied with calls that
     // stop at MAX_PATH, so anything left here after a crash would break the next run's clean-up.
@@ -75,6 +82,7 @@ TEST_CASE("paths: an output path longer than 260 characters is written, and remo
     CHECK(r.finish == RK_E_CANCELLED);
     CHECK_FALSE(fs::exists(extended(file)));  // the partial file must not stay behind
 }
+#endif  // _WIN32
 
 TEST_CASE("encoder threads: ProRes, DNxHR and FFV1 write the same packets on every core as on one") {
     struct Case { const char *name, *encoder, *muxer, *file; json data; };
@@ -125,6 +133,7 @@ TEST_CASE("encoder threads: ProRes uses more than one core unless the scene says
     CHECK(t_default < t_one * 0.6);  // measured 5.5x on 6 cores; one thread by default would be ~1.0x
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("repeated exports in one process don't pile up handles, threads or memory") {
     auto usage = [] {
         struct { DWORD handles = 0; double private_mb = 0; } u;
@@ -148,7 +157,9 @@ TEST_CASE("repeated exports in one process don't pile up handles, threads or mem
     CHECK((int)after.handles - (int)before.handles < 10);  // a leaked thread, event or file per export would be 40+
     CHECK(after.private_mb - before.private_mb < 24.0);     // well under 1 MB per export
 }
+#endif  // _WIN32
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("repeated NVENC exports don't pile up handles or memory (skipped when no usable NVIDIA GPU)") {
     if (!usable_encoder("h264_nvenc")) {
         MESSAGE("h264_nvenc not usable here: skipped");
@@ -173,7 +184,9 @@ TEST_CASE("repeated NVENC exports don't pile up handles or memory (skipped when 
     MESSAGE("16 NVENC exports: handles " << before << " -> " << after);
     CHECK(after - before < 10);
 }
+#endif  // _WIN32
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("errors: the disk stops taking writes mid-export: a reason, no hang, no partial file") {
     // A full disk can't be staged without administrator rights, so the same thing is forced
     // on a real file: once the export has started, another handle locks the region just
@@ -221,3 +234,4 @@ TEST_CASE("errors: the disk stops taking writes mid-export: a reason, no hang, n
     CHECK_MESSAGE(error.find("write-fails.mkv") != std::string::npos, error);
     CHECK_FALSE(fs::exists(wide(out)));
 }
+#endif  // _WIN32

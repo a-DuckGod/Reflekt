@@ -6,7 +6,9 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
 
@@ -54,6 +56,7 @@ TEST_CASE("filename tokens expand; unknown tokens stay visible") {
     CHECK(rk::sanitize_component("v1.0...") == "v1.0...");
 }
 
+#ifdef _WIN32  // Windows command-line rules
 namespace {
 // How Windows (and so the started program) splits a command line into arguments.
 std::vector<std::wstring> argv_of(const std::string& cmdline) {
@@ -95,6 +98,7 @@ TEST_CASE("post-process commands: each filled-in value stays one argument and ca
     CHECK(argv_of(cmd("tool.exe {empty} {frames}")) == Args{L"tool.exe", L"", L"30"});
     CHECK(cmd("{nope} {frames}") == "{nope} 30");
 }
+#endif  // _WIN32
 
 TEST_CASE("log: FFmpeg's messages still reach an open context after another context closes") {
     ctx();  // FFmpeg loaded

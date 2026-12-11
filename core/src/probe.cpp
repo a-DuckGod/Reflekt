@@ -3,8 +3,14 @@
 #include "context.h"
 #include "util.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <dxgi.h>
+#else
+#include <sys/utsname.h>
+#include <unistd.h>
+#include <fstream>
+#endif
 
 #include <chrono>
 #include <cstring>
@@ -382,6 +388,19 @@ std::string capabilities_json(rk_context* ctx, bool force) {
 
 std::string system_info_json(rk_context* ctx) {
     json j;
+#ifndef _WIN32
+    // POSIX (the sanitizer builds): enough to label a log.
+    utsname u{};
+    j["os"] = uname(&u) == 0 ? std::format("{} {}", u.sysname, u.release) : "POSIX";
+    std::string cpu_name;
+    std::ifstream cpuinfo("/proc/cpuinfo");
+    for (std::string line; cpu_name.empty() && std::getline(cpuinfo, line);)
+        if (line.starts_with("model name") && line.find(':') != std::string::npos) cpu_name = line.substr(line.find(':') + 2);
+    j["cpu"] = cpu_name;
+    j["logicalCores"] = sysconf(_SC_NPROCESSORS_ONLN);
+    j["ramGB"] = (double)sysconf(_SC_PHYS_PAGES) * (double)sysconf(_SC_PAGE_SIZE) / (1024.0 * 1024 * 1024);
+    json gpus = json::array();
+#else
     // OS
     using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOEXW*);
     OSVERSIONINFOEXW vi{sizeof vi};
@@ -415,6 +434,7 @@ std::string system_info_json(rk_context* ctx) {
         }
         fac->Release();
     }
+#endif
     j["gpus"] = gpus;
     j["ffmpeg"] = {{"version", ctx->ffmpeg.version},
                    {"dir", ctx->ffmpeg.dir},

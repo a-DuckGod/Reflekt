@@ -5,8 +5,17 @@
 
 #include <reflekt/product_config.h>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -18,11 +27,17 @@
 namespace rk {
 
 std::filesystem::path default_store_dir() {
+#ifdef _WIN32
     PWSTR p = nullptr;
     std::filesystem::path out;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p))) out = std::filesystem::path(p) / REFLEKT_STORE_DIR_NAME;
     CoTaskMemFree(p);
     return out;
+#else
+    if (const char* x = getenv("XDG_DATA_HOME"); x && *x) return std::filesystem::path(x) / REFLEKT_STORE_DIR_NAME;
+    if (const char* h = getenv("HOME"); h && *h) return std::filesystem::path(h) / ".local" / "share" / REFLEKT_STORE_DIR_NAME;
+    return {};
+#endif
 }
 
 std::filesystem::path scene_path(const std::filesystem::path& store, const std::string& id) {
@@ -39,6 +54,7 @@ namespace {
 // Serialises save_scene's read-check-write and sync_library across threads and apps (the
 // editor, Transcode and Premiere share one store). The lock file is opened without sharing,
 // so a second opener waits until the first closes it; Windows closes it if the app dies.
+#ifdef _WIN32
 class StoreLock {
 public:
     explicit StoreLock(const std::filesystem::path& store) {
@@ -62,6 +78,38 @@ public:
 private:
     HANDLE h_ = INVALID_HANDLE_VALUE;
 };
+#else
+// POSIX: flock on a separate open of the file, which also excludes other threads of this
+// process (each holds its own open file description).
+class StoreLock {
+public:
+    explicit StoreLock(const std::filesystem::path& store) {
+        std::error_code ec;
+        std::filesystem::create_directories(store, ec);
+        const auto path = store / "store.lock";
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        fd_ = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (fd_ < 0) return;
+        while (flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+            if (std::chrono::steady_clock::now() > deadline) {
+                close(fd_);
+                fd_ = -1;
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    ~StoreLock() {
+        if (fd_ >= 0) close(fd_);  // releases the lock
+    }
+    StoreLock(const StoreLock&) = delete;
+    StoreLock& operator=(const StoreLock&) = delete;
+    bool held() const { return fd_ >= 0; }
+
+private:
+    int fd_ = -1;
+};
+#endif
 
 constexpr const char* kStoreBusy = "the scene store is busy (another Reflekt app is saving); try again";
 
@@ -82,6 +130,26 @@ bool write_file_atomic(const std::filesystem::path& p, const std::string& data, 
     // (or two scenes' shared files) collided and one save failed.
     static std::atomic<unsigned> counter{0};
     auto tmp = p;
+#ifndef _WIN32
+    tmp += ".tmp-" + std::to_string(getpid()) + "-" + std::to_string(++counter);
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) {
+        err = "cannot create " + tmp.string();
+        return false;
+    }
+    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size() && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    ok = fclose(f) == 0 && ok;
+    if (ok) {
+        std::filesystem::rename(tmp, p, ec);  // replaces p atomically
+        ok = !ec;
+    }
+    if (!ok) {
+        std::filesystem::remove(tmp, ec);
+        err = "cannot write " + p.string();
+        return false;
+    }
+    return true;
+#else
     tmp += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++counter);
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
@@ -102,6 +170,7 @@ bool write_file_atomic(const std::filesystem::path& p, const std::string& data, 
         return false;
     }
     return true;
+#endif
 }
 
 namespace {

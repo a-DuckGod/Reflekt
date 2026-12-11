@@ -6,7 +6,9 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cstdio>
 #include <fstream>
@@ -215,14 +217,22 @@ EncodeResult encode(const json& sj, const std::string& out, const EncodeOpts& o)
 // ---------------------------------------------------------------- inspection
 
 std::string run(const std::string& cmdline) {
+#ifdef _WIN32
     std::wstring w = rk::widen("\"" + cmdline + "\" 2>NUL");
     FILE* p = _wpopen(w.c_str(), L"rb");
+#else
+    FILE* p = popen((cmdline + " 2>/dev/null").c_str(), "r");
+#endif
     if (!p) return {};
     std::string out;
     char buf[4096];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, p)) > 0) out.append(buf, n);
+#ifdef _WIN32
     _pclose(p);
+#else
+    pclose(p);
+#endif
     return out;
 }
 

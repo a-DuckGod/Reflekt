@@ -2,8 +2,12 @@
 
 #include "util.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <delayimp.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include <array>
 #include <filesystem>
@@ -25,6 +29,7 @@ namespace {
 // The bundled build uses private names (scripts/rename-ffmpeg.ps1) so it cannot be
 // confused with any other FFmpeg in the process; a standard build the user points
 // us at (e.g. their own GPL build) is accepted too, without that protection.
+#ifdef _WIN32
 struct LibNames {
     const wchar_t* priv;
     const wchar_t* standard;
@@ -35,10 +40,12 @@ constexpr std::array<LibNames, 6> kLibs = {{{L"rkutil-", L"avutil-"},
                                            {L"rkcodec-", L"avcodec-"},
                                            {L"rkformat-", L"avformat-"},
                                            {L"rkfilter-", L"avfilter-"}}};
+#endif
 constexpr unsigned kAvcodecMajor = 62;
 
 std::mutex g_mu;
 FfmpegInfo g_info;
+#ifdef _WIN32
 HMODULE g_modules[kLibs.size()] = {};
 
 std::filesystem::path find_dll(const std::filesystem::path& dir, const wchar_t* prefix) {
@@ -66,9 +73,11 @@ FARPROC WINAPI delay_hook(unsigned notify, PDelayLoadInfo info) {
             return reinterpret_cast<FARPROC>(g_modules[i]);
     return nullptr;
 }
+#endif
 
 }  // namespace
 
+#ifdef _WIN32
 std::wstring module_dir() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -172,7 +181,45 @@ std::string load_ffmpeg(const std::string& explicit_dir, FfmpegInfo& out) {
     return "FFmpeg libraries not found. Reflekt needs an FFmpeg 8.x *shared* build "
            "(avcodec-62.dll, avformat-62.dll, ...). Looked in:" + tried;
 }
+#else
+// POSIX (the sanitizer builds): FFmpeg is linked the usual way, so there is nothing to load,
+// only the version to check.
+std::wstring module_dir() {
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void*>(&module_dir), &info) && info.dli_fname)
+        return std::filesystem::absolute(std::filesystem::path(info.dli_fname)).parent_path().wstring();
+    return {};
+}
+
+std::string load_ffmpeg(const std::string&, FfmpegInfo& out) {
+    std::lock_guard lk(g_mu);
+    if (!g_info.loaded) {
+        if (AV_VERSION_MAJOR(avcodec_version()) != kAvcodecMajor)
+            return "Wrong FFmpeg version: libavcodec " + std::to_string(AV_VERSION_MAJOR(avcodec_version())) + ", Reflekt needs " +
+                   std::to_string(kAvcodecMajor) + " (FFmpeg 8.x).";
+        FfmpegInfo info;
+        info.loaded = true;
+        info.dir = "(linked)";
+        info.version = av_version_info();
+        info.license = avcodec_license();
+        info.configuration = avcodec_configuration();
+        info.avcodec = avcodec_version();
+        info.avformat = avformat_version();
+        info.avfilter = avfilter_version();
+        info.avutil = avutil_version();
+        info.swscale = swscale_version();
+        info.swresample = swresample_version();
+        info.gpl = info.license.find("GPL") != std::string::npos && info.license.find("LGPL") == std::string::npos;
+        info.nonfree = info.license.find("nonfree") != std::string::npos;
+        g_info = info;
+    }
+    out = g_info;
+    return {};
+}
+#endif
 
 }  // namespace rk
 
+#ifdef _WIN32
 extern "C" const PfnDliHook __pfnDliNotifyHook2 = rk::delay_hook;
+#endif

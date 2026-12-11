@@ -4,7 +4,9 @@
 #include "store.h"
 #include "util.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <chrono>
 #include <format>
@@ -76,6 +78,12 @@ void run_postprocess(rk_context* ctx, const Node& node, const TokenContext& tc) 
     }
     std::string cmdline = expand_command_tokens(command, tc);
     std::string dir = expand_tokens(wd, tc);
+#ifndef _WIN32
+    // The token quoting follows Windows' command-line rules; a POSIX shell reads quotes, $ and
+    // backticks differently, so commands don't run off Windows (the POSIX build is for tests).
+    ctx->log.log(RK_LOG_WARN, "{}: post-processing commands run on Windows only; not run: {}", node.label, cmdline);
+    return;
+#else
     ctx->log.log(RK_LOG_INFO, "{}: running {}", node.label, cmdline);
 
     // Capture stdout + stderr through one pipe so the output reaches the log.
@@ -147,6 +155,7 @@ void run_postprocess(rk_context* ctx, const Node& node, const TokenContext& tc) 
         ctx->log.log(RK_LOG_WARN, "{}: still running after {} s; stopped", node.label, timeout_s);
     else
         ctx->log.log(code == 0 ? RK_LOG_INFO : RK_LOG_WARN, "{}: finished with exit code {}", node.label, (int)code);
+#endif
 }
 
 }  // namespace rk

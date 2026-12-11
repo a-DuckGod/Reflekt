@@ -3,9 +3,24 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <winsock2.h>  // before windows.h
 #include <windows.h>
 #include <objbase.h>
+using socklen_t = int;
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+inline int closesocket(SOCKET s) { return s >= 0 ? close(s) : 0; }
+struct WSADATA {};
+inline int WSAStartup(int, WSADATA*) { return 0; }
+inline int WSACleanup() { return 0; }
+#define MAKEWORD(a, b) 0
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -387,6 +402,7 @@ TEST_CASE("NVENC HEVC 10-bit (skipped when no usable NVIDIA GPU)") {
     CHECK(frames_of(v) == 60);
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("h264_mf leaves an STA host thread's COM apartment intact (skipped when h264_mf isn't usable)") {
     if (!usable_encoder("h264_mf")) {
         MESSAGE("h264_mf not usable here; skipped");
@@ -411,6 +427,7 @@ TEST_CASE("h264_mf leaves an STA host thread's COM apartment intact (skipped whe
     CHECK(after != S_OK);
     CHECK(after == S_FALSE);
 }
+#endif  // _WIN32
 
 TEST_CASE("network output: a local TCP receiver gets every frame, alongside the file") {
     const std::string port = "19431";
@@ -473,7 +490,7 @@ TEST_CASE("network output whose server stops reading doesn't hold up the export"
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
     REQUIRE(bind(ls, (sockaddr*)&addr, sizeof addr) == 0);
-    int len = sizeof addr;
+    socklen_t len = sizeof addr;
     getsockname(ls, (sockaddr*)&addr, &len);
     listen(ls, 1);
     int rcvbuf = 4096;
@@ -520,7 +537,7 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
     REQUIRE(bind(ls, (sockaddr*)&addr, sizeof addr) == 0);
-    int len = sizeof addr;
+    socklen_t len = sizeof addr;
     getsockname(ls, (sockaddr*)&addr, &len);
     listen(ls, 1);
     SOCKET conn = INVALID_SOCKET;
@@ -566,6 +583,7 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     CHECK(secs < 30);
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("post-process runs only when approved, with the result's tokens") {
     auto marker = out_path("pp-marker.txt");
     auto marker_path = fs::path(std::u8string(marker.begin(), marker.end()));
@@ -597,7 +615,9 @@ TEST_CASE("post-process runs only when approved, with the result's tokens") {
     CHECK(text.find("pp.mkv|30|" + std::to_string(size) + "|" + '\"' + j["name"].get<std::string>() + '\"') != std::string::npos);
     rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 0);
 }
+#endif  // _WIN32
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PATH") {
     std::string dir = json::parse(rk_context_system_info_json(ctx()))["ffmpeg"]["dir"];
     CHECK(dir.find("ffmpeg") != std::string::npos);
@@ -610,6 +630,7 @@ TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PA
         CHECK_MESSAGE(p.find(L"Program Files") == std::wstring::npos, "loaded a foreign FFmpeg");
     }
 }
+#endif  // _WIN32
 
 TEST_CASE("bad host settings give a readable reason (not an empty error)") {
     EncodeOpts o;

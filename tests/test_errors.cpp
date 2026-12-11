@@ -4,7 +4,9 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -17,6 +19,7 @@ bool exists(const std::string& p) { return fs::exists(fs::path(std::u8string(p.b
 json x264() { return simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "aac"); }
 }  // namespace
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("errors: output folder that can't exist (no such drive)") {
     // Find a drive letter that isn't mounted.
     std::string drive;
@@ -28,7 +31,9 @@ TEST_CASE("errors: output folder that can't exist (no such drive)") {
     CHECK(r.begin != RK_OK);
     CHECK(r.error.find(drive + ":") != std::string::npos);  // names the path
 }
+#endif  // _WIN32
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("errors: output file held open by another program") {
     auto out = out_path("locked.mkv");
     auto w = fs::path(std::u8string(out.begin(), out.end()));
@@ -40,6 +45,7 @@ TEST_CASE("errors: output file held open by another program") {
     CHECK(r.error.find("locked.mkv") != std::string::npos);
     CHECK(exists(out));  // the other program's file is left alone
 }
+#endif  // _WIN32
 
 TEST_CASE("errors: invalid characters in a token-built file name are replaced, not fatal") {
     auto j = x264();
@@ -185,6 +191,7 @@ TEST_CASE("errors: broken scene JSON and wrong ABI version are refused with a re
     rk_context_destroy(c);
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("errors: FFmpeg folder without FFmpeg gives RK_E_FFMPEG_MISSING and a reason") {
     rk_context_desc d{};
     d.struct_size = sizeof d;
@@ -205,6 +212,7 @@ TEST_CASE("errors: FFmpeg folder without FFmpeg gives RK_E_FFMPEG_MISSING and a 
     }
     rk_context_destroy(c);
 }
+#endif  // _WIN32
 
 TEST_CASE("errors: API misuse is refused, not crashed") {
     CHECK(rk_export_begin(ctx(), nullptr, nullptr) != RK_OK);
@@ -263,6 +271,7 @@ TEST_CASE("errors: pushing after cancel, finishing twice, destroying mid-export"
     rk_scene_destroy(s);
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("approval: a scene's network outputs, outside file names and attachments run only once approved here") {
     // File names that stay in the folder the host exports to need nothing.
     for (const char* ok : {"{host_path}", "", "{host_path}.srt", "{host_dir}/{scene}.mkv", "{host_dir}\\sub\\{host_name}.mp4"})
@@ -330,3 +339,4 @@ TEST_CASE("approval: a scene's network outputs, outside file names and attachmen
     CHECK(has_finding(findings(net), "E_OUTPUT_UNAPPROVED", "error"));
     CHECK(encode(net, out_path("gate-net.mkv"), scene_test).begin == RK_E_SCENE_INVALID);
 }
+#endif  // _WIN32

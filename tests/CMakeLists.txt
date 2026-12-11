@@ -12,17 +12,20 @@ add_executable(reflekt-tests
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
-target_link_libraries(reflekt-tests PRIVATE reflekt_core_static ws2_32)
+target_link_libraries(reflekt-tests PRIVATE reflekt_core_static $<$<PLATFORM_ID:Windows>:ws2_32>)
 reflekt_link_ffmpeg(reflekt-tests)
 target_include_directories(reflekt-tests PRIVATE ${CMAKE_SOURCE_DIR}/cli ${CMAKE_SOURCE_DIR}/third_party)
 target_compile_definitions(reflekt-tests PRIVATE
   REFLEKT_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-  REFLEKT_FFPROBE="${REFLEKT_FFMPEG_DIR}/bin/ffprobe.exe"
-  REFLEKT_FFMPEG_EXE="${REFLEKT_FFMPEG_DIR}/bin/ffmpeg.exe"
+  REFLEKT_FFPROBE="${REFLEKT_FFMPEG_DIR}/bin/ffprobe${CMAKE_EXECUTABLE_SUFFIX}"
+  REFLEKT_FFMPEG_EXE="${REFLEKT_FFMPEG_DIR}/bin/ffmpeg${CMAKE_EXECUTABLE_SUFFIX}"
   REFLEKT_TEST_OUT="${CMAKE_BINARY_DIR}/test-out")
+add_test(NAME reflekt-tests COMMAND reflekt-tests)
+if(NOT WIN32)
+  return()  # the POSIX build is the core and its tests, for the sanitizers
+endif()
 # The tests load FFmpeg from <bin>/ffmpeg, which reflekt_core's post-build step stages.
 add_dependencies(reflekt-tests reflekt_core)
-add_test(NAME reflekt-tests COMMAND reflekt-tests)
 
 # Loads a foreign FFmpeg 8 first, then reflekt_core (the M2 DLL-clash scenario).
 add_executable(reflekt-clash-test clash_test.cpp)

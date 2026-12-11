@@ -2,7 +2,9 @@
 
 #include "util.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -108,7 +110,11 @@ void Logger::open_file(const std::filesystem::path& dir, const std::string& pref
     }
     std::lock_guard lk(mu_);
     file_path_ = dir / (prefix + "-" + timestamp(true) + ".log");
+#ifdef _WIN32
     file_ = _wfopen(file_path_.c_str(), L"wb");
+#else
+    file_ = fopen(file_path_.c_str(), "wb");
+#endif
 }
 
 Logger::~Logger() {
@@ -153,6 +159,7 @@ FfmpegCapture::~FfmpegCapture() {
 std::string FfmpegCapture::text() const { return t_capture ? *t_capture : std::string(); }
 
 // ---- string helpers (declared in util.h) ----
+#ifdef _WIN32
 std::wstring widen(std::string_view s) {
     if (s.empty()) return {};
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -186,5 +193,41 @@ std::wstring long_path(const std::wstring& path) {
     if (full.starts_with(L"\\\\")) return L"\\\\?\\UNC\\" + full.substr(2);  // \\server\share\...
     return L"\\\\?\\" + full;
 }
+#else
+// POSIX (the sanitizer builds): wchar_t is UTF-32 there. Invalid bytes become U+FFFD.
+std::wstring widen(std::string_view s) {
+    std::wstring w;
+    w.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = (unsigned char)s[i];
+        const int len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        if (len == 0 || i + len > s.size()) {
+            w += L'\uFFFD';
+            ++i;
+            continue;
+        }
+        char32_t cp = len == 1 ? c : len == 2 ? (c & 0x1F) : len == 3 ? (c & 0x0F) : (c & 0x07);
+        for (int k = 1; k < len; ++k) cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
+        w += (wchar_t)cp;
+        i += len;
+    }
+    return w;
+}
+
+std::string narrow(std::wstring_view w) {
+    std::string s;
+    s.reserve(w.size());
+    for (wchar_t wc : w) {
+        const auto cp = (char32_t)wc;
+        if (cp < 0x80) s += (char)cp;
+        else if (cp < 0x800) { s += (char)(0xC0 | (cp >> 6)); s += (char)(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) { s += (char)(0xE0 | (cp >> 12)); s += (char)(0x80 | ((cp >> 6) & 0x3F)); s += (char)(0x80 | (cp & 0x3F)); }
+        else { s += (char)(0xF0 | (cp >> 18)); s += (char)(0x80 | ((cp >> 12) & 0x3F)); s += (char)(0x80 | ((cp >> 6) & 0x3F)); s += (char)(0x80 | (cp & 0x3F)); }
+    }
+    return s;
+}
+
+std::wstring long_path(const std::wstring& path) { return path; }  // no MAX_PATH here
+#endif
 
 }  // namespace rk
