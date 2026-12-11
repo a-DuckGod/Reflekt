@@ -1,2 +1,8 @@
 # LeakSanitizer suppressions for the Linux CI build (tests/sanitizers).
 # Only allocations FFmpeg or the system libraries keep for the life of the process.
+
+# x264, built into BtbN's libavcodec, copies its parameter strings when an encoder opens
+# (the default "x264_2pass.log" twice, plus a 136-byte list of them) and doesn't free them
+# when opening fails. The library is the narrowest match: its frames carry no symbols.
+# FFmpeg's own allocations start in libavutil (av_malloc) and are still reported.
+leak:libavcodec.so

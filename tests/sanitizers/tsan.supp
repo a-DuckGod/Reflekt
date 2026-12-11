@@ -1,2 +1,9 @@
 # ThreadSanitizer suppressions for the Linux CI build (tests/sanitizers).
 # FFmpeg is not instrumented; list only reports whose racing accesses are all inside it.
+
+# The encoders built into BtbN's libavcodec (x264, x265, SVT-AV1) hand buffers between
+# their own threads in ways ThreadSanitizer can't see, so the memcpy and memset calls
+# they make race with each other in its eyes (first seen: x264's thread memsets a frame
+# buffer that the export thread's call into libavcodec then copies). This ignores the
+# memory accesses of functions libavcodec calls; Reflekt's own accesses stay checked.
+called_from_lib:libavcodec.so
