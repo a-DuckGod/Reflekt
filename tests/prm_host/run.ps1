@@ -159,16 +159,18 @@ expect ($lastFormat -eq 'BGRA 16u') "REFLEKT_PR_RGB=1 renders 16-bit BGRA for 10
 $f = run "HDR10 / x265" "hdr.json" "hdr.mkv" @('--frames', '20')
 $p = probe $f 'stream=codec_name,pix_fmt,color_transfer,color_primaries,color_space'
 expect ($p -match 'codec_name=hevc.*pix_fmt=yuv420p10le.*color_space=bt2020nc.*color_transfer=smpte2084.*color_primaries=bt2020') "HEVC 10-bit tagged BT.2020 / PQ"
-expect ($lastFormat -eq 'BGRA 32f') "HDR renders 32-bit float frames (got $lastFormat)"
-# 3b) REFLEKT_PR_HDR16=1: the same export from 16-bit frames (half the data). Same tags, and
-# the picture matches the float one to well under one 10-bit code value on average; a host
-# that refuses 16-bit gets float frames instead.
-$ref = run "HDR10 lossless / float frames" "hdr-ffv1.json" "hdr-ffv1-float.mkv" @('--frames', '10')
-$env:REFLEKT_PR_HDR16 = '1'
+expect ($lastFormat -eq 'BGRA 16u') "HDR renders 16-bit frames (got $lastFormat)"
+expect ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=20') "20 frames"
+# 3b) REFLEKT_PR_HDR16=0 asks for float frames, the default before December 2026. Same tags,
+# and the picture matches the 16-bit one to well under one 10-bit code value on average; a
+# host that refuses 16-bit gets float frames instead.
 $hdr16 = run "HDR10 lossless / 16-bit frames" "hdr-ffv1.json" "hdr-ffv1-16.mkv" @('--frames', '10')
-$f = run "HDR10 / 16-bit frames (REFLEKT_PR_HDR16=1)" "hdr.json" "hdr16.mkv" @('--frames', '20')
-expect ($lastFormat -eq 'BGRA 16u') "HDR renders 16-bit frames when asked (got $lastFormat)"
-expect ((probe $f 'stream=pix_fmt,color_transfer,color_primaries,color_space,nb_read_frames') -match 'pix_fmt=yuv420p10le.*color_space=bt2020nc.*color_transfer=smpte2084.*color_primaries=bt2020.*nb_read_frames=20') "same 10-bit BT.2020 / PQ file, 20 frames"
+$env:REFLEKT_PR_HDR16 = '0'
+$ref = run "HDR10 lossless / float frames (REFLEKT_PR_HDR16=0)" "hdr-ffv1.json" "hdr-ffv1-float.mkv" @('--frames', '10')
+expect ($lastFormat -eq 'BGRA 32f') "REFLEKT_PR_HDR16=0 renders float frames (got $lastFormat)"
+$f = run "HDR10 / float frames (REFLEKT_PR_HDR16=0)" "hdr.json" "hdr-float.mkv" @('--frames', '20')
+Remove-Item Env:REFLEKT_PR_HDR16
+expect ((probe $f 'stream=pix_fmt,color_transfer,color_primaries,color_space,nb_read_frames') -match 'pix_fmt=yuv420p10le.*color_space=bt2020nc.*color_transfer=smpte2084.*color_primaries=bt2020.*nb_read_frames=20') "same 10-bit BT.2020 / PQ file from float frames, 20 frames"
 # Luma comes out identical. Chroma differs only at one-pixel edges of the test picture (its
 # moving stripe, the patch's border), where swscale's 4:2:0 filter rings a few code values
 # differently for 16-bit than for float input: under 1% of the chroma samples.
@@ -178,7 +180,6 @@ $pa = if ("$line" -match 'average:([\d.]+|inf)') { $Matches[1] } else { '0' }
 expect ($py -eq 'inf' -and ($pa -eq 'inf' -or [double]$pa -gt 50)) "16-bit and float frames, compared losslessly: identical luma (PSNR $py), chroma apart only at one-pixel edges (average $pa dB)"
 $f = run "HDR10 / host refuses 16-bit" "hdr.json" "hdr16-refused.mkv" @('--frames', '20', '--refuse-16u-pull')
 expect ($lastFormat -eq 'BGRA 32f' -and ((probe $f 'stream=nb_read_frames') -match 'nb_read_frames=20') -and ((newest_log) -match 'refused 16-bit HDR frames')) "fell back to float frames, 20 frames (got $lastFormat)"
-Remove-Item Env:REFLEKT_PR_HDR16
 
 # 4) 5.1 audio
 $f = run "5.1 audio" "x264.json" "surround.mkv" @('--frames', '30', '--audio', '5.1')
