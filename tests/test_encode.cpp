@@ -46,6 +46,69 @@ TEST_CASE("libx264 + AAC in MP4: frame count, format, colour tags, audio") {
     CHECK(a["channel_layout"] == "stereo");
 }
 
+TEST_CASE("a size target keeps the file at or just under it") {
+    // Grain makes the frames hard to compress, so the encoder spends the whole budget and the
+    // test shows the size lands under the target, not just that a simple picture came out small.
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.4}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4", "aac",
+                          {{"global", {{"bitrate", "96k"}}}});
+    json& vin = j["nodes"][0];
+    REQUIRE(vin["id"] == "vin");
+    node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "40"}, {"allf", "t+u"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "vin") l["to"]["node"] = "grain";
+    link(j, "grain", "venc");
+    EncodeOpts o;
+    o.frames = 300;  // 10 s at 30 fps: 0.4 MB leaves about 207 kb/s of video beside 96 kb/s of audio
+    auto out = out_path("target-size.mp4");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const auto size = (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    MESSAGE("size " << size << " bytes for a 400000-byte target");
+    CHECK(size <= 400000);
+    CHECK(size >= 300000);  // the budget was used, not thrown away
+}
+
+TEST_CASE("a size target without the export's length falls back to the scene's bitrate, or explains") {
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 1}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4");
+    // total_frames 0: the host doesn't know the length (encode() passes frames as total_frames)
+    rk_scene* s = nullptr;
+    REQUIRE(rk_scene_load_json(ctx(), j.dump().c_str(), &s) == RK_OK);
+    rk_stream_info vi{};
+    vi.struct_size = sizeof vi;
+    vi.width = 320;
+    vi.height = 180;
+    vi.par_num = vi.par_den = 1;
+    vi.fps_num = 30;
+    vi.fps_den = 1;
+    vi.timebase_num = 1;
+    vi.timebase_den = 30;
+    vi.pixel_format = RK_PIX_BGRA8;
+    vi.total_frames = 0;
+    auto out = out_path("target-size-no-length.mp4");
+    rk_export_desc d{};
+    d.struct_size = sizeof d;
+    d.scene = s;
+    d.host_output_path = out.c_str();
+    d.video = &vi;
+    rk_export* ex = nullptr;
+    const rk_result r = rk_export_begin(ctx(), &d, &ex);
+    CHECK(r != RK_OK);
+    if (ex) CHECK(std::string(rk_export_last_error(ex)).find("length of the export") != std::string::npos);
+    rk_export_destroy(ex);
+    rk_scene_destroy(s);
+
+    // With a bitrate of its own the scene still exports, at that bitrate.
+    j["nodes"][1]["data"]["global"]["bitrate"] = "500k";
+    REQUIRE(rk_scene_load_json(ctx(), j.dump().c_str(), &s) == RK_OK);
+    d.scene = s;
+    ex = nullptr;
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_OK);
+    if (ex) rk_export_cancel(ex);
+    rk_export_finish(ex);
+    rk_export_destroy(ex);
+    rk_scene_destroy(s);
+}
+
 TEST_CASE("same scene + same frames => identical encoded packets (host parity basis)") {
     // Matroska stamps random UIDs into every file, so compare the packets, not the file.
     auto s = simple_scene("libx264", {{"options", {{"preset", "veryfast"}}}, {"global", {{"threads", 1}}}}, "matroska", "flac");

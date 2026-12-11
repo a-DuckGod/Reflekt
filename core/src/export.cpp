@@ -9,6 +9,8 @@
 
 #include <windows.h>
 
+#include <climits>
+
 #include <algorithm>
 #include <cmath>
 #include <future>
@@ -391,6 +393,8 @@ bool chain_wants_alpha(const Chain& ch, const rk_stream_info& v) {
     return dst == AV_PIX_FMT_NONE || fmt_has_alpha(dst);
 }
 
+bool apply_target_size(rk_export* ex, ChainRt& c, const json& g);
+
 bool build_chain(rk_export* ex, ChainRt& c) {
     const Node& enc_node = *c.chain->encoder;
     const Node& in_node = *c.chain->input;
@@ -576,11 +580,81 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         if (av_opt_set(e, opt, g[k].get<std::string>().c_str(), 0) < 0)
             ex->ctx->log.log(RK_LOG_WARN, "{}: invalid {} '{}'", enc_node.label, k, g[k].get<std::string>());
     }
+    if (c.video && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() && !apply_target_size(ex, c, g)) return false;
     if (enc_node.data.value("allowExperimental", false)) e->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
     for (auto& [t, idx] : c.outs)
         if (t->oc->oformat->flags & AVFMT_GLOBALHEADER) e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     c.src_prim = e->color_primaries;
     c.src_trc = e->color_trc;
+    return true;
+}
+
+// Bits per second an audio chain adds to its file, for a size target: the scene's bitrate,
+// else 192 kb/s for a lossy encoder at its own default, else (PCM, lossless) the uncompressed
+// rate, which lossless codecs stay under.
+int64_t audio_budget_bps(const rk_export* ex, const ChainRt& a) {
+    const Node& n = *a.chain->encoder;
+    const json g = n.data.value("global", json::object());
+    if (g.is_object() && g.contains("bitrate") && g["bitrate"].is_string()) {
+        CodecCtxPtr tmp(avcodec_alloc_context3(nullptr));
+        if (tmp && av_opt_set(tmp.get(), "b", g["bitrate"].get<std::string>().c_str(), 0) >= 0 && tmp->bit_rate > 0) return tmp->bit_rate;
+    }
+    const AVCodec* codec = avcodec_find_encoder_by_name(n.str("encoder").c_str());
+    const AVCodecDescriptor* d = codec ? avcodec_descriptor_get(codec->id) : nullptr;
+    if (d && !(d->props & AV_CODEC_PROP_LOSSLESS)) return 192'000;
+    const AudioIn& in = ex->audio_in[a.host_audio];
+    int rate = in.info.sample_rate, channels = in.info.channels;
+    const json& sr = n.data.value("sampleRate", json());
+    if (sr.is_number_integer() && sr.get<int>() > 0) rate = sr.get<int>();
+    AVChannelLayout l{};
+    if (const std::string cl = n.str("channelLayout"); !cl.empty() && av_channel_layout_from_string(&l, cl.c_str()) >= 0) channels = l.nb_channels;
+    av_channel_layout_uninit(&l);
+    const int bits = codec ? av_get_bits_per_sample(codec->id) : 0;
+    return (int64_t)rate * channels * (bits > 0 ? bits : 24);
+}
+
+// "targetSizeMB": the file this video goes into stays at or under that size (MB = 1,000,000
+// bytes, so a "10 MB" upload limit holds in MiB too). The video gets what is left per second
+// of the export once the audio in the same file and a margin are taken off: 5 % for the
+// container and single-pass rate control, which lands within a few per cent of its average,
+// and 32 KB for headers. Peaks may go 25 % over the average, inside a 2-second buffer.
+bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
+    const Node& n = *c.chain->encoder;
+    AVCodecContext* e = c.enc.get();
+    const double mb = g["targetSizeMB"].get<double>();  // validated: a number above 0
+    const rk_stream_info& v = ex->video;
+    if (v.total_frames <= 0) {
+        if (e->bit_rate > 0) {
+            ex->ctx->log.log(RK_LOG_WARN, "{}: the host didn't say how long the export is, so the {} MB size target is ignored and the scene's bitrate used",
+                             n.label, mb);
+            return true;
+        }
+        ex->fail(n.label + ": a size target needs the length of the export, and this host doesn't give it. Set a bitrate instead.");
+        return false;
+    }
+    const double secs = (double)v.total_frames * v.fps_den / v.fps_num;
+    int64_t audio = 0;  // the most audio in any one file this video goes into
+    for (auto& [t, idx] : c.outs) {
+        int64_t sum = 0;
+        for (auto& a : ex->chains)
+            if (!a->video && a->host_audio >= 0)
+                for (auto& [t2, i2] : a->outs)
+                    if (t2 == t) sum += audio_budget_bps(ex, *a);
+        audio = std::max(audio, sum);
+    }
+    const double bits = mb * 1e6 * 8 * 0.95 - 32768.0 * 8;
+    int64_t video = (int64_t)(bits / secs) - audio;
+    constexpr int64_t kMinVideo = 64'000;
+    if (video < kMinVideo) {
+        ex->ctx->log.log(RK_LOG_WARN, "{}: {} MB is too small for {:.0f} s with {} kb/s of audio; the video gets {} kb/s, so the file will be larger",
+                         n.label, mb, secs, audio / 1000, kMinVideo / 1000);
+        video = kMinVideo;
+    }
+    e->bit_rate = video;
+    // SVT-AV1 takes a max rate only with crf ("capped CRF") and refuses to open otherwise.
+    e->rc_max_rate = strcmp(e->codec->name, "libsvtav1") == 0 ? 0 : video + video / 4;
+    e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, video * 2);
+    ex->ctx->log.log(RK_LOG_INFO, "{}: fitting {} MB over {:.1f} s: video {} kb/s, audio {} kb/s", n.label, mb, secs, video / 1000, audio / 1000);
     return true;
 }
 

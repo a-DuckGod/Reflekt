@@ -200,6 +200,7 @@ AiReply parseReply(const QString& modelText) {
     q.fps = pickFps(s["fps"]);
     q.container = pick(s["container"], {"auto", "mp4", "mkv", "mov"}, "auto", {{"matroska", "mkv"}, {"quicktime", "mov"}});
     q.videoMbps = toInt(s["videoMbps"], 0, 0, 200);
+    if (s.contains("targetSizeMB") && !s["targetSizeMB"].isNull()) q.targetSizeMB = toInt(s["targetSizeMB"], -1, 0, 4000);
     r.settings = q;
     r.name = cleanText(o["name"].toString(), 40);
     if (r.name.isEmpty()) r.name = quickPlatformName(q.platform);
@@ -293,6 +294,11 @@ AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
         static const QRegularExpression mbpsRx("\\b(\\d{1,3})\\s*(mbps|mb/s|mbit)");
         const auto b = mbpsRx.match(t);
         if (b.hasMatch()) q.videoMbps = std::clamp(b.captured(1).toInt(), 1, 200);
+        // "under 25 MB", "fit in 8mb", "max 50 megabytes", "10 mb'in altinda": a size limit (not "mb/s")
+        static const QRegularExpression sizeRx("\\b(\\d{1,4})\\s*(mb|megabytes?|megs?)\\b(?!\\s*/\\s*s)(?!ps)");
+        const auto z = sizeRx.match(t);
+        if (z.hasMatch()) q.targetSizeMB = std::clamp(z.captured(1).toInt(), 1, 4000);
+        else if (has(t, {"nitro"})) q.targetSizeMB = 0;  // Discord Nitro uploads are large: no 10 MB cap
     }
     if (has(t, {"mkv", "matroska"})) q.container = "mkv";
     else if (has(t, {".mov", "mov file", "quicktime"})) q.container = "mov";
@@ -338,7 +344,8 @@ AiReply offlineRules(const QString& allUserText, const QStringList& fams) {
         QStringList custom;
         if (q.resolution > 0) custom << QCoreApplication::translate("AiSpec", "%1p").arg(q.resolution);
         if (q.fps > 0) custom << QCoreApplication::translate("AiSpec", "%1 frames per second").arg(q.fps);
-        if (q.videoMbps > 0) custom << QCoreApplication::translate("AiSpec", "about %1 Mb/s").arg(q.videoMbps);
+        if (q.targetSizeMB > 0) custom << QCoreApplication::translate("AiSpec", "a file of at most %1 MB").arg(q.targetSizeMB);
+        else if (q.videoMbps > 0) custom << QCoreApplication::translate("AiSpec", "about %1 Mb/s").arg(q.videoMbps);
         if (q.container != "auto") custom << QCoreApplication::translate("AiSpec", "an %1 file").arg(q.container.toUpper());
         if (!custom.isEmpty()) says << QCoreApplication::translate("AiSpec", "As you asked: %1.").arg(custom.join(", "));
     }
@@ -388,7 +395,7 @@ R"P(You are the scene assistant inside Reflekt Studio, an app that exports video
 
 Reply with exactly ONE JSON object and nothing else (no markdown, no code fences). It is one of:
 {"action":"ask","question":"<one short plain-language question>","options":["<2-4 short answers>"]}
-{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless","codec":"auto|h264|hevc|av1|prores","resolution":0|2160|1440|1080|720|480,"fps":0|24|25|30|50|60,"container":"auto|mp4|mkv|mov","videoMbps":<0-200>},"name":"<short preset name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
+{"action":"apply","settings":{"platform":"<id>","quality":<0-100>,"speedVsSize":<0-100>,"hdr":"off|pq|hlg","preferHardware":true|false,"audio":"auto|standard|high|lossless","codec":"auto|h264|hevc|av1|prores","resolution":0|2160|1440|1080|720|480,"fps":0|24|25|30|50|60,"container":"auto|mp4|mkv|mov","videoMbps":<0-200>,"targetSizeMB":<0-4000 or null>},"name":"<short preset name, at most 40 characters>","description":"<one sentence>","explanation":"<2-3 friendly sentences>"}
 
 You are designing a NEW custom export preset that is saved in the user's library: platform is only the starting point, and the other settings shape it to exactly what the user described.
 
@@ -396,7 +403,7 @@ Settings:
 - platform, where the video goes:
   youtube = YouTube uploads: HEVC video, high-quality AAC audio, MP4.
   twitch-archive = saving streams and VODs: H.264 at a steady 6 Mb/s, MP4.
-  discord = small files to share in chats (Discord, WhatsApp, email): 720p H.264 at a low bitrate.
+  discord = small files to share in chats (Discord, WhatsApp, email): 720p H.264 that fits in 10 MB (Discord's free upload limit) unless targetSizeMB says otherwise.
   vertical-shorts = Shorts / TikTok / Reels: cropped to vertical 9:16, 1080x1920, H.264.
   gameplay-archive = keeping a high-quality copy of gameplay or recordings: HEVC at extra quality, MKV.
   master-intermediate = a master file for further editing or color grading: Apple ProRes with uncompressed audio, MOV, very large.
@@ -411,6 +418,7 @@ Settings:
 - fps: 0 = as the sequence; set 24/25/30/50/60 only when asked.
 - container: auto unless the user names a file type (mkv survives interrupted exports; mov for Apple/editing).
 - videoMbps: 0 = constant quality from "quality" (recommended); set a bitrate only when the user asks for one or a size limit per minute.
+- targetSizeMB: the most the whole file may weigh, in MB, whatever its length (the app lowers the bitrate for longer videos). null = the platform's default (discord: 10 MB, Discord's free upload limit; others: no limit); 0 = no limit. Set it when the user names a size ("under 25 MB", "fits an email") or a service with an upload limit; 0 for Discord Nitro.
 
 Hardware on this PC: )P") + hardwareText + QString::fromUtf8(R"P(
 
@@ -428,7 +436,8 @@ QVariantMap replyToMap(const AiReply& r) {
     const QuickSettings& s = r.settings;
     return {{"settings", QVariantMap{{"platform", s.platform}, {"quality", s.quality}, {"speedVsSize", s.speedVsSize}, {"hdr", s.hdr},
                                      {"preferHardware", s.preferHardware}, {"audio", s.audio}, {"codec", s.codec},
-                                     {"resolution", s.resolution}, {"fps", s.fps}, {"container", s.container}, {"videoMbps", s.videoMbps}}},
+                                     {"resolution", s.resolution}, {"fps", s.fps}, {"container", s.container}, {"videoMbps", s.videoMbps},
+                                     {"targetSizeMB", s.targetSizeMB >= 0 ? QVariant(s.targetSizeMB) : QVariant()}}},
             {"name", r.name}, {"description", r.description}, {"explanation", r.explanation}};
 }
 

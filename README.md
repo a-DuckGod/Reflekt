@@ -1,19 +1,29 @@
 # Reflekt
 
+[![Reflekt CI](https://github.com/a-DuckGod/Reflekt/actions/workflows/ci.yml/badge.svg)](https://github.com/a-DuckGod/Reflekt/actions/workflows/ci.yml)
+
 FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt Studio scene editor and the Reflekt Transcode batch tool. Licence: GPL-3 (see [docs/M0-plan.md §9](docs/M0-plan.md)).
 
-**Status: M5 done.** In Media Encoder on the same Premiere sequence:
-- **Quality:** Reflekt matches Premiere's built-in H.264/HEVC export (VMAF 86.0 for all).
-- **Software H.264:** Reflekt is 24 % faster.
-- **HEVC NVENC:** within 10 %.
-- **H.264 NVENC:** still slower.
+**Status: M5 done.** In Media Encoder, on the same 1-minute 1080p60 Premiere sequence:
+- **Quality:** the same as Premiere's built-in H.264/HEVC export. Every output scores VMAF 97.7–97.9 against Premiere's own frames kept losslessly.
+- **Software H.264:** Reflekt is 24 % faster (53 s against 70 s).
+- **HEVC NVENC:** within 10 % (21 s against 19 s).
+- **H.264 NVENC:** 12–13 s against 10–11 s. With audio off Reflekt takes 10.4 s; the rest is FFmpeg's AAC encoder.
+- **Engine overhead:** within 3 % of the ffmpeg command line with the same encoder settings.
 
 Also done:
 - leak checks: a 900-iteration soak and AddressSanitizer;
 - an error-handling pass;
-- a fix for colours that were clipped on the way through RGB.
+- a fix for colours that were clipped on the way through RGB;
+- 10-bit SDR exports take P010 frames straight from Premiere.
 
 See [docs/M5-report.md](docs/M5-report.md).
+
+Since M5:
+- **Reflekt Studio:** Quick mode with a scene assistant that turns a plain-language description into a custom preset you can adjust before saving (offline rules, or free online models when allowed), a welcome screen, a Home page, a command palette and a frameless window.
+- **File size limit ("fit in N MB"):** any video preset can promise a largest file size; the bitrate is worked out from the export's length when it starts, after the audio and a 5 % margin. Discord presets now fit its free 10 MB upload limit however long the clip. Set it in Quick mode's **More options → File size**, in the encoder panel (**Fit in (MB)**), or ask the assistant ("under 25 MB").
+- **CI:** GitHub Actions builds everything on Windows and runs the core tests (sharded, plus an AddressSanitizer build), the Studio and Transcode tests, Studio's self-test and the soak test ([ci.yml](.github/workflows/ci.yml)).
+- **Benchmarks on GitHub:** engine overhead against the ffmpeg command line, Reflekt's per-frame work for each Premiere frame format, and the AAC encoder's speed and quality ([tests/bench](tests/bench/README.md)).
 
 Earlier milestones:
 - [M4](docs/M4-report.md): network outputs, post-processing, Reflekt Transcode, installer, signed updates.
@@ -99,7 +109,7 @@ build\bin\ReflektStudio.exe --scene 6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11 --page 
 build\bin\ReflektStudio.exe --self-test build\shots
 ```
 
-The last one renders 16 screens to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
+The last one renders every page (42 screens, light and dark) to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
 
 ## Reflekt Transcode
 ```bash
@@ -133,10 +143,10 @@ For the AddressSanitizer build of the core and tests, configure a separate build
 cmake -S . -B build-asan -G Ninja -DREFLEKT_ASAN=ON -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF
 ```
 
-To compare Reflekt with the ffmpeg command line on the same source:
+To compare Reflekt with the ffmpeg command line on the same source, with NVENC (needs an NVIDIA GPU):
 
 ```bash
 tests\bench\engine-bench.ps1
 ```
 
-Results go to `build\bench\engine.md`.
+Results go to `build\bench\engine.md`. The benchmarks that need no GPU run on GitHub Actions; see [tests/bench/README.md](tests/bench/README.md).

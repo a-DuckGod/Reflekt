@@ -192,8 +192,8 @@ QVariantList SceneDoc::links() const {
 QVariantMap SceneDoc::estimate() const {
     SizeEstimate e = estimateSize(doc_);
     if (!e.valid) return {};
-    return {{"mbPerMinute", e.mbPerMinute}, {"low", e.lowMbPerMinute}, {"high", e.highMbPerMinute},
-            {"videoMbps", e.videoMbps}, {"audioKbps", e.audioKbps}, {"basis", e.basis}};
+    return {{"mbPerMinute", e.targetSizeMB > 0 ? 0.0 : e.mbPerMinute}, {"low", e.lowMbPerMinute}, {"high", e.highMbPerMinute},
+            {"videoMbps", e.videoMbps}, {"audioKbps", e.audioKbps}, {"targetSizeMB", e.targetSizeMB}, {"basis", e.basis}};
 }
 
 QString SceneDoc::jsonText() const { return QString::fromUtf8(QJsonDocument(doc_).toJson(QJsonDocument::Indented)); }

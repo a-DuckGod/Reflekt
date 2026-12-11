@@ -37,6 +37,27 @@ TEST_CASE("HDR at 8 bits warns") {
     CHECK(has_finding(findings(j), "W_HDR_8BIT", "warning"));
 }
 
+TEST_CASE("size targets: must be above 0, video only, and constant-quality options override them") {
+    CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 0}}}}, "mp4")), "E_TARGET_SIZE", "error"));
+    CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", "10"}}}}, "mp4")), "E_FIELD_TYPE", "error"));
+    CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"crf", "20"}}}}, "mp4")),
+                      "W_TARGET_SIZE_OVERRIDDEN", "warning"));
+    CHECK(has_finding(findings(simple_scene("libx264", json::object(), "mp4", "aac", {{"global", {{"targetSizeMB", 10}}}})),
+                      "W_TARGET_SIZE_AUDIO", "warning"));
+    auto ok = findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 9.5}}}}, "mp4", "aac"));
+    CHECK_FALSE(has_finding(ok, "", "error"));
+    CHECK_FALSE(has_finding(ok, "W_TARGET_SIZE_OVERRIDDEN"));
+}
+
+TEST_CASE("SVT-AV1: a bitrate with a max rate can't start; capped CRF can") {
+    if (!usable_encoder("libsvtav1")) return;
+    auto vbr = simple_scene("libsvtav1", {{"global", {{"bitrate", "2M"}, {"maxrate", "3M"}}}}, "mp4");
+    CHECK(has_finding(findings(vbr), "E_SVTAV1_MAXRATE", "error"));
+    auto capped = simple_scene("libsvtav1", {{"global", {{"maxrate", "60M"}, {"bitrate", "0"}}}, {"options", {{"crf", "35"}}}}, "mp4");
+    CHECK_FALSE(has_finding(findings(capped), "E_SVTAV1_MAXRATE"));
+    CHECK_FALSE(has_finding(findings(simple_scene("libsvtav1", {{"global", {{"bitrate", "2M"}}}}, "mp4")), "E_SVTAV1_MAXRATE"));
+}
+
 TEST_CASE("missing encoders explain GPL / nonfree / unknown") {
     CHECK(has_finding(findings(simple_scene("libx264", json::object(), "mp4", "libfdk_aac")), "E_ENCODER_NEEDS_NONFREE"));
     CHECK(has_finding(findings(simple_scene("does_not_exist", json::object(), "mp4")), "E_ENCODER_NOT_FOUND"));

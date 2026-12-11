@@ -16,6 +16,9 @@ ColumnLayout {
     readonly property bool tuning: video && s.platform !== "master-intermediate"
     readonly property string codec: s.codec || "auto"
     readonly property int videoMbps: s.videoMbps || 0
+    // The size limit in effect: unset (-1, null) means the platform's default, 10 MB for Discord.
+    readonly property int targetMB: s.targetSizeMB === undefined || s.targetSizeMB === null || s.targetSizeMB < 0
+                                    ? (s.platform === "discord" ? 10 : 0) : s.targetSizeMB
     readonly property string audio: s.audio || "auto"
     spacing: Theme.s3
 
@@ -78,6 +81,20 @@ ColumnLayout {
     }
     OptionRow {
         visible: opts.tuning && opts.codec !== "prores"
+        label: qsTr("File size")
+        hint: opts.targetMB > 0 ? qsTr("Always fits: the longer the video, the lower its bitrate.")
+            : s.platform === "discord" ? qsTr("Discord's free upload limit is 10 MB.") : qsTr("No limit; size follows the settings above.")
+        SegmentedControl {
+            compact: true
+            options: [{ value: "0", text: qsTr("No limit") }, { value: "10", text: qsTr("%1 MB").arg(10) }, { value: "25", text: qsTr("%1 MB").arg(25) },
+                      { value: "50", text: qsTr("%1 MB").arg(50) }, { value: "100", text: qsTr("%1 MB").arg(100) }, { value: "500", text: qsTr("%1 MB").arg(500) }]
+            current: String(opts.targetMB)
+            onPicked: value => opts.edit("targetSizeMB", parseInt(value))
+            Accessible.name: qsTr("Largest file size")
+        }
+    }
+    OptionRow {
+        visible: opts.tuning && opts.codec !== "prores" && opts.targetMB === 0
         label: qsTr("Bitrate")
         hint: opts.videoMbps > 0 ? qsTr("Predictable size: about %1 MB per minute of video.").arg(Math.round(opts.videoMbps * 7.5))
                                  : qsTr("Size follows the Quality slider.")
@@ -163,7 +180,8 @@ ColumnLayout {
             if (codec !== "auto") parts.push(codec === "h264" ? "H.264" : codec === "hevc" ? "HEVC" : codec === "av1" ? "AV1" : "ProRes")
             if (s.resolution) parts.push(s.resolution === 2160 ? "4K" : s.resolution + "p")
             if (s.fps) parts.push(qsTr("%1 fps").arg(s.fps))
-            if (videoMbps > 0 && codec !== "prores") parts.push(qsTr("%1 Mb/s").arg(videoMbps))
+            if (targetMB > 0 && codec !== "prores") parts.push(qsTr("at most %1 MB").arg(targetMB))
+            else if (videoMbps > 0 && codec !== "prores") parts.push(qsTr("%1 Mb/s").arg(videoMbps))
             if ((s.container || "auto") !== "auto") parts.push(s.container.toUpperCase())
             parts.push((s.hdr || "off") === "off" ? qsTr("SDR") : s.hdr === "pq" ? qsTr("HDR10") : qsTr("HLG"))
             if (codec !== "prores") parts.push(s.preferHardware !== false ? qsTr("graphics card") : qsTr("processor"))

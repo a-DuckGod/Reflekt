@@ -44,8 +44,12 @@ GlassPanel {
                     : parent.warnings ? Theme.countText("warning", parent.warnings) : qsTr("No Problems")
             }
         }
-        Sep { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute }
-        Cell { visible: !!bar.doc && !!bar.doc.estimate.mbPerMinute; text: bar.doc && bar.doc.estimate.mbPerMinute ? qsTr("≈ %1 MB/min").arg(bar.doc.estimate.mbPerMinute.toFixed(0)) : "" }
+        Sep { visible: !!bar.doc && (!!bar.doc.estimate.mbPerMinute || !!bar.doc.estimate.targetSizeMB) }
+        Cell {
+            visible: !!bar.doc && (!!bar.doc.estimate.mbPerMinute || !!bar.doc.estimate.targetSizeMB)
+            text: !bar.doc ? "" : bar.doc.estimate.targetSizeMB ? qsTr("≤ %1 MB").arg(bar.doc.estimate.targetSizeMB)
+                : bar.doc.estimate.mbPerMinute ? qsTr("≈ %1 MB/min").arg(bar.doc.estimate.mbPerMinute.toFixed(0)) : ""
+        }
         Sep { visible: !!bar.doc && (bar.expert || bar.doc.dirty) }
         Cell {
             visible: !!bar.doc && (bar.expert || bar.doc.dirty)

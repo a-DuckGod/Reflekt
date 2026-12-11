@@ -89,6 +89,12 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
         double bitrate = parseRate(g["bitrate"].toString());
         double maxrate = parseRate(g["maxrate"].toString());
         double best = 0, lo = 0, hi = 0;
+        if (const double target = g["targetSizeMB"].toDouble(); target > 0) {
+            // The bitrate follows the export's length, so only the limit is certain.
+            e.targetSizeMB = e.targetSizeMB > 0 ? std::min(e.targetSizeMB, target) : target;
+            basis = QString("%1×%2 at %3 fps, at most %4 MB").arg(w).arg(h).arg(f).arg(target);
+            continue;
+        }
         if (enc == "prores_ks" || enc == "prores" || enc == "prores_aw") {
             static const double mbps1080p60[] = {90, 204, 294, 440, 660, 1000};  // proxy, LT, 422, HQ, 4444, 4444XQ
             int p = std::clamp(o["profile"].toString("2").toInt(), 0, 5);
@@ -126,7 +132,7 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
         highV += hi;
         basis = QString("%1×%2 at %3 fps, %4").arg(w).arg(h).arg(f).arg(basis);
     }
-    if (bestV <= 0 && audioBps <= 0) return e;
+    if (bestV <= 0 && audioBps <= 0 && e.targetSizeMB <= 0) return e;
     auto mbPerMin = [](double bps) { return bps * 60 / 8 / 1e6; };
     e.valid = true;
     e.videoMbps = bestV / 1e6;

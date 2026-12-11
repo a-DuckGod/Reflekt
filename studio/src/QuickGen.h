@@ -22,6 +22,11 @@ struct QuickSettings {
     int fps = 0;                   // 0 (as the sequence) | 24 | 25 | 30 | 50 | 60
     QString container = "auto";    // auto | mp4 | mkv | mov
     int videoMbps = 0;             // 0 = constant quality (the quality slider); else a target average bitrate
+    // The most the file may weigh, in MB: -1 = the platform's default (10 MB for Discord, the
+    // free upload limit; none elsewhere), 0 = no limit. The core sets the bitrate from the
+    // export's length when the export starts. Takes precedence over videoMbps.
+    int targetSizeMB = -1;
+    int effectiveTargetMB() const { return targetSizeMB >= 0 ? targetSizeMB : platform == "discord" ? 10 : 0; }
 
     static QuickSettings fromJson(const QJsonObject& q);
     QJsonObject toJson(bool detached) const;

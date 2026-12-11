@@ -683,6 +683,14 @@ GlassPanel {
                 onCommit: v => insp.set("channelLayout", v === "auto" ? null : v)
             }
             LText { label: qsTr("Bitrate (b)"); value: insp.g("bitrate"); placeholder: qsTr("e.g. %1").arg(enc.video ? "12M" : "320k"); check: insp.rateCheck; onCommit: v => insp.sub("global", "bitrate", v) }
+            LText {
+                visible: enc.video
+                label: qsTr("Fit in (MB)")
+                value: insp.g("targetSizeMB")
+                placeholder: qsTr("no limit")
+                check: v => v === "" || (/^\d+(\.\d+)?$/.test(v.trim()) && parseFloat(v) > 0) ? "" : qsTr("A size in MB, for example 10")
+                onCommit: v => insp.sub("global", "targetSizeMB", v === "" ? null : parseFloat(v))
+            }
             Repeater {
                 model: enc.basic
                 delegate: OptionField {
