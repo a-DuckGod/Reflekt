@@ -13,7 +13,7 @@
 GitHub's runners have no GPU, so NVENC isn't measured there; Reflekt's own overhead (decode, filter graph, queues, threads, muxing, frame conversion) is.
 
 - **Start a run:** Actions → *Reflekt benchmarks* → *Run workflow*. Or from a terminal: `gh workflow run bench.yml -f compare_ref=main`.
-- **Compare a change:** push it to a branch named `bench/<anything>`. It is compared with `main` on the same runner, in turns.
+- **Compare a change:** push it to a branch named `bench/<anything>`. It is compared with `main` on the same runner, in turns. `[bench: size]` (or any list of sections) in the pushed commit's message runs only those.
 - **Results:** the run's summary page shows the tables. The `bench-engine` and `bench-aac` artifacts hold `results.json` with every run.
 
 Shared runners are noisy (4 vCPUs, other jobs on the host): trust the ratios between sides measured in turns, not absolute fps.

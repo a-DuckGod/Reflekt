@@ -2,8 +2,9 @@ name: Reflekt benchmarks
 
 # Benchmarks on GitHub's runners (no GPU), started by hand from the Actions tab or with
 #   gh workflow run bench.yml -f compare_ref=main
-# or by pushing a branch named bench/<anything>, which is compared with main. Results: the
-# run's summary page, and the "bench-*" artifacts (results.json + summary.md).
+# or by pushing a branch named bench/<anything>, which is compared with main; "[bench: size,audio]"
+# in the pushed commit's message runs only those sections. Results: the run's summary page, and
+# the "bench-*" artifacts (results.json + summary.md).
 # See tests/bench/README.md.
 
 on:
@@ -37,9 +38,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Pick the sections
+    runs-on: ubuntu-latest
+    outputs:
+      sections: ${{ steps.pick.outputs.sections }}
+    steps:
+      - id: pick
+        env:
+          FROM_INPUT: ${{ inputs.sections }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          s=$(printf '%s' "$FROM_INPUT" | tr -d ' ')
+          if [ -z "$s" ]; then
+            s=$(printf '%s' "$MESSAGE" | sed -n 's/.*\[bench: *\([a-z, ]*\)\].*/\1/p' | head -n 1 | tr -d ' ')
+          fi
+          echo "sections=${s:-engine,formats,size,audio,aac}" >> "$GITHUB_OUTPUT"
+          echo "Sections: ${s:-engine,formats,size,audio,aac}"
+
   engine:
     name: Engine, frame formats, size limit, audio (Windows)
-    if: contains(inputs.sections || 'engine', 'engine') || contains(inputs.sections || '', 'formats') || contains(inputs.sections || '', 'size') || contains(inputs.sections || '', 'audio')
+    needs: plan
+    if: contains(needs.plan.outputs.sections, 'engine') || contains(needs.plan.outputs.sections, 'formats') || contains(needs.plan.outputs.sections, 'size') || contains(needs.plan.outputs.sections, 'audio')
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -53,6 +73,7 @@ jobs:
         shell: pwsh
         env:
           COMPARE_REF: ${{ inputs.compare_ref || (github.event_name == 'push' && 'main' || '') }}
+          SECTIONS_IN: ${{ needs.plan.outputs.sections }}
         run: |
           $ErrorActionPreference = 'Stop'
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -64,7 +85,7 @@ jobs:
                     '-DREFLEKT_BUILD_STUDIO=OFF', '-DREFLEKT_BUILD_PREMIERE=OFF', '-DREFLEKT_BUILD_TESTS=OFF')
           cmake -S . -B build @opts
           cmake --build build --target reflekt-cli
-          if ($env:COMPARE_REF) {
+          if ($env:COMPARE_REF -and $env:SECTIONS_IN -match 'engine|formats|audio') {  # the size section measures this build only
             git fetch --no-tags origin $env:COMPARE_REF
             git worktree add --detach ../reflekt-base FETCH_HEAD
             cmake -S ../reflekt-base -B build-base @opts
@@ -77,12 +98,12 @@ jobs:
           COMPARE_REF: ${{ inputs.compare_ref || (github.event_name == 'push' && 'main' || '') }}
           SECONDS_IN: ${{ inputs.seconds || '10' }}
           RUNS_IN: ${{ inputs.runs || '3' }}
-          SECTIONS_IN: ${{ inputs.sections || 'engine,formats,size,audio,aac' }}
+          SECTIONS_IN: ${{ needs.plan.outputs.sections }}
         run: |
           $sections = ($env:SECTIONS_IN -split ',' | Where-Object { $_.Trim() -in @('engine', 'formats', 'size', 'audio') }) -join ','
           $cliArgs = @('tests/bench/ci_bench.py', '--build', 'build', '--build-label', ($env:GITHUB_REF_NAME -replace '[^\w.-]', '_'),
                        '--out', 'build/ci-bench', '--seconds', $env:SECONDS_IN, '--runs', $env:RUNS_IN, '--sections', $sections)
-          if ($env:COMPARE_REF) { $cliArgs += @('--base', 'build-base', '--base-label', ($env:COMPARE_REF -replace '[^\w.-]', '_')) }
+          if ($env:COMPARE_REF -and (Test-Path build-base)) { $cliArgs += @('--base', 'build-base', '--base-label', ($env:COMPARE_REF -replace '[^\w.-]', '_')) }
           python @cliArgs
           $rc = $LASTEXITCODE
           if (Test-Path build/ci-bench/summary.md) { Get-Content build/ci-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY }
@@ -101,7 +122,8 @@ jobs:
 
   aac:
     name: AAC coder speed and quality (Linux)
-    if: contains(inputs.sections || 'engine,formats,size,audio,aac', 'aac')
+    needs: plan
+    if: contains(needs.plan.outputs.sections, 'aac')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
