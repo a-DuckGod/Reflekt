@@ -5,9 +5,9 @@
 #
 # Before: raise REFLEKT_VERSION in cmake\Product.cmake, commit, and push (merged into main).
 # The script then
-#   1. checks that the version is newer than the latest release, the working tree is clean,
-#      HEAD is on GitHub (on main, unless -AnyBranch) and the signing key matches
-#      scripts\release\update-public-key.txt;
+#   1. checks that the version is newer than the latest release, nothing is uncommitted or
+#      untracked (outside docs\ and top-level notes), HEAD is on GitHub (on main, unless
+#      -AnyBranch) and the signing key matches scripts\release\update-public-key.txt;
 #   2. builds (build.cmd), runs the test suites (unless -SkipTests) and builds the installer;
 #   3. signs latest.json for the installer's download address (publish-update.ps1);
 #   4. creates the GitHub release v<version> as a draft with the installer, latest.json and
@@ -49,6 +49,11 @@ Check (-not ($latest -and [version]($latest.TrimStart('v')) -ge [version]$versio
 Push-Location $root
 try {
     Check (-not (git status --porcelain --untracked-files=no)) "There are uncommitted changes. Commit them first: a release must match a commit on GitHub."
+    # Untracked files can feed the build as well (a source file, a scene in library\, the update
+    # key) and a checkout of the release's commit wouldn't have them. Top-level notes and docs\ can't.
+    $untracked = @(git ls-files --others --exclude-standard | Where-Object { $_ -notmatch '^[^/]+\.md$' -and $_ -notmatch '^docs/' })
+    Check ($untracked.Count -eq 0) ("Untracked files would go into the build but not into the release's commit. Commit, delete or ignore them:`n   " +
+        (($untracked | Select-Object -First 10) -join "`n   ") + $(if ($untracked.Count -gt 10) { "`n   and $($untracked.Count - 10) more" }))
     git fetch --quiet origin
     $head = (git rev-parse HEAD).Trim()
     Check ([bool](git branch -r --contains $head)) "HEAD ($head) isn't on GitHub yet: push it first."

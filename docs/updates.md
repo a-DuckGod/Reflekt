@@ -63,8 +63,8 @@ Reflekt install. So:
    scripts\release\release.ps1 -Notes "What changed"
    ```
    The script:
-   - checks that the version is newer than the latest release, nothing is uncommitted, HEAD is on `origin/main`,
-     and the key matches;
+   - checks that the version is newer than the latest release, nothing is uncommitted or untracked (apart from
+     `docs\` and top-level notes such as `*.md`), HEAD is on `origin/main`, and the key matches;
    - builds Reflekt, runs the test suites, and builds the installer;
    - signs `latest.json`;
    - creates the GitHub release `v<version>` as a draft with the installer, `latest.json`, and `latest.json.sig`,
