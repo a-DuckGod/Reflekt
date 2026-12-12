@@ -16,6 +16,9 @@ Rectangle {
     required property string output
     required property double progress
     required property double fps
+    required property int pass
+    required property int passes
+    required property bool gpuDecode
     required property double bytes
     required property string error
     required property int eta
@@ -94,8 +97,11 @@ Rectangle {
                 font.pixelSize: Theme.caption
                 // fps only means something for video (audio-only files report 0)
                 readonly property string speed: row.fps > 0 ? qsTr("%1 fps").arg(row.fps.toFixed(0)) : ""
+                // A size limit with x264/x265 encodes twice: the first pass only measures.
+                readonly property string passText: row.passes > 1 && row.stateName === "running" ? qsTr("Pass %1 of %2").arg(row.pass).arg(row.passes) : ""
+                readonly property string gpuText: row.gpuDecode && row.stateName === "running" ? qsTr("GPU decoding") : ""
                 text: row.stateName === "done" ? [row.fmtBytes(row.bytes), speed].filter(s => s !== "").join(" · ")
-                                               : [Math.round(row.progress * 100) + "%", speed,
+                                               : [passText, Math.round(row.progress * 100) + "%", speed, gpuText,
                                                   qsTr("%1 left").arg(row.eta >= 0 ? row.fmtTime(row.eta) : "…")].filter(s => s !== "").join(" · ")
             }
         }

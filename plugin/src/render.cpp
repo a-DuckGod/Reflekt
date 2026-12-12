@@ -534,15 +534,17 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         const bool force_vuya = GetEnvironmentVariableW(L"REFLEKT_PR_VUYA", rgb_env, 4) > 0 && rgb_env[0] == L'1';
         const bool planar420 = hdr == "none" && !force_rgb && !force_vuya &&
                                si.hints["video"].value(deep ? "chroma420deep" : "chroma420", false) && vi.field_order == RK_FIELD_PROGRESSIVE;
-        // HDR frames are 32-bit float BGRA. REFLEKT_PR_HDR16=1 asks for 16-bit BGRA instead:
-        // half the data to read (reading the frame is what limits a 4K HDR export), and its
-        // 15 bits per channel are more than the 10 or 12 the file keeps; PQ and HLG signals
-        // stay within 0..1, so nothing lies above the 16-bit range. Off by default until it
-        // has been compared in Premiere itself: the test host can't show whether Premiere's
-        // colour-managed renderer delivers the same picture at 16-bit. If Premiere refuses
+        // HDR frames are 16-bit BGRA: half the data of float (reading the frame is what limits
+        // a 4K HDR export), and 15 bits per channel are more than the 10 or 12 the file keeps;
+        // PQ and HLG signals stay within 0..1, so nothing lies above the 16-bit range. Compared
+        // in Media Encoder 2027's colour-managed renderer (December 2026, 1080p PQ clip to
+        // 12-bit 4:4:4 FFV1): every sample within one code value of the float export (2 % of
+        // luma samples off by one), the PQ peak unclipped, and the export at 65.5 fps instead
+        // of 44.3. REFLEKT_PR_HDR16=0 asks for float frames as before; if the host refuses
         // 16-bit, the export starts over with float frames.
         wchar_t hdr16_env[4];
-        const bool hdr16 = hdr != "none" && GetEnvironmentVariableW(L"REFLEKT_PR_HDR16", hdr16_env, 4) > 0 && hdr16_env[0] == L'1';
+        const bool hdr_float = GetEnvironmentVariableW(L"REFLEKT_PR_HDR16", hdr16_env, 4) > 0 && hdr16_env[0] == L'0';
+        const bool hdr16 = hdr != "none" && !hdr_float;
         job.set_depth(!deep ? 8 : hdr == "none" || hdr16 ? 16 : 32, hdr == "none" && !force_rgb, planar420);
         // Colour of the RGB frames we asked Premiere for (see query_color_space).
         vi.color_space = hdr == "none" ? 1 : 9;       // bt709 / bt2020nc: matrix the core converts with

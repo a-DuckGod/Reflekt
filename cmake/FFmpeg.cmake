@@ -18,6 +18,28 @@ if(NOT REFLEKT_AVCODEC_MAJOR EQUAL 62)
   message(FATAL_ERROR "Reflekt targets FFmpeg 8.x (libavcodec 62); found ${REFLEKT_AVCODEC_MAJOR}")
 endif()
 
+if(NOT WIN32)
+  # POSIX (the sanitizer builds): the shared libraries linked the usual way, found through
+  # the build's rpath; no renaming and no delay-loading.
+  foreach(lib IN LISTS _ff_libs)
+    find_library(_so_${lib} NAMES ${lib} PATHS "${REFLEKT_FFMPEG_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
+    add_library(FFmpeg::${lib} SHARED IMPORTED)
+    set_target_properties(FFmpeg::${lib} PROPERTIES
+      IMPORTED_LOCATION "${_so_${lib}}"
+      INTERFACE_INCLUDE_DIRECTORIES "${REFLEKT_FFMPEG_DIR}/include")
+  endforeach()
+  set(CMAKE_BUILD_RPATH "${REFLEKT_FFMPEG_DIR}/lib")
+  message(STATUS "FFmpeg: ${REFLEKT_FFMPEG_DIR} (libavcodec ${REFLEKT_AVCODEC_MAJOR}), linked directly")
+  function(reflekt_link_ffmpeg target)
+    foreach(lib IN LISTS _ff_libs)
+      target_link_libraries(${target} PRIVATE FFmpeg::${lib})
+    endforeach()
+  endfunction()
+  function(reflekt_stage_ffmpeg target)
+  endfunction()
+  return()
+endif()
+
 # ---- private copy with renamed, import-patched DLLs ----
 set(REFLEKT_FFMPEG_PRIVATE_DIR "${CMAKE_BINARY_DIR}/ffmpeg-private")
 file(GLOB _src_dlls "${REFLEKT_FFMPEG_DIR}/bin/*.dll")

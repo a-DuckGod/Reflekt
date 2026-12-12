@@ -62,138 +62,148 @@
         <translation>işlemciniz (%1)</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="308"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="326"/>
         <source>best quality, small file</source>
         <translation>en iyi kalite, küçük dosya</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="309"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="327"/>
         <source>best quality</source>
         <translation>en iyi kalite</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="310"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="328"/>
         <source>small file</source>
         <translation>küçük dosya</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="311"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="329"/>
         <source>fast export</source>
         <translation>hızlı dışa aktarma</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="314"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="332"/>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="316"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="334"/>
         <location filename="../../studio/src/AiAssistant.cpp" line="211"/>
         <source>Made by the scene assistant from: %1</source>
         <translation>Sahne asistanı tarafından şundan oluşturuldu: %1</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="319"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="337"/>
         <source>This scene is made for YouTube uploads.</source>
         <translation>Bu sahne YouTube yüklemeleri için hazırlandı.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="320"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="338"/>
         <source>This scene is made for saving streams.</source>
         <translation>Bu sahne yayınları kaydetmek için hazırlandı.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="321"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="339"/>
         <source>This scene keeps files small enough to share in chats like Discord.</source>
         <translation>Bu sahne dosyaları Discord gibi sohbetlerde paylaşılacak kadar küçük tutar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="322"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="340"/>
         <source>This scene makes vertical videos for Shorts, TikTok and Reels.</source>
         <translation>Bu sahne Shorts, TikTok ve Reels için dikey videolar oluşturur.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="323"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="341"/>
         <source>This scene keeps a high-quality copy of your recordings.</source>
         <translation>Bu sahne kayıtlarınızın yüksek kaliteli bir kopyasını saklar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="324"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="342"/>
         <source>This scene makes a large, high-quality master file for further editing.</source>
         <translation>Bu sahne sonraki düzenlemeler için büyük, yüksek kaliteli bir ana dosya oluşturur.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="325"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="343"/>
         <source>This scene saves only the sound, without any loss.</source>
         <translation>Bu sahne yalnızca sesi, hiç kayıp olmadan kaydeder.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="328"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="346"/>
         <source>It keeps the picture looking like the original while making the file as small as it can, so exporting takes a bit longer.</source>
         <translation>Görüntüyü orijinal gibi tutarken dosyayı olabildiğince küçültür, bu yüzden dışa aktarma biraz daha uzun sürer.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="329"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="347"/>
         <source>It keeps the picture looking like the original.</source>
         <translation>Görüntüyü orijinal gibi tutar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="330"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="348"/>
         <source>It makes the file as small as it can, so exporting takes a bit longer.</source>
         <translation>Dosyayı olabildiğince küçültür, bu yüzden dışa aktarma biraz daha uzun sürer.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="331"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="349"/>
         <source>It favours a quick export over the smallest file.</source>
         <translation>En küçük dosya yerine hızlı dışa aktarmayı önceler.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="332"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="350"/>
         <source>It balances picture quality and file size.</source>
         <translation>Görüntü kalitesi ile dosya boyutu arasında denge kurar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="333"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="351"/>
         <source>It encodes with %1.</source>
         <translation>Kodlamayı %1 ile yapar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="334"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="352"/>
         <source>HDR is kept.</source>
         <translation>HDR korunur.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="339"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="357"/>
         <source>%1p</source>
         <translation>%1p</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="340"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="358"/>
         <source>%1 frames per second</source>
         <translation>saniyede %1 kare</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="341"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="359"/>
+        <source>a file of at most %1 MB</source>
+        <translation>en fazla %1 MB&apos;lık bir dosya</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/AiSpec.cpp" line="360"/>
         <source>about %1 Mb/s</source>
         <translation>yaklaşık %1 Mb/s</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="342"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="361"/>
         <source>an %1 file</source>
         <translation>%1 dosyası</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="343"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="362"/>
         <source>As you asked: %1.</source>
         <translation>İstediğiniz gibi: %1.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="346"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="365"/>
+        <source>The sound is evened out to %1 LUFS.</source>
+        <translation>Ses %1 LUFS seviyesine dengelenir.</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/AiSpec.cpp" line="368"/>
         <source>The sound is saved without loss, which makes the file bigger.</source>
         <translation>Ses kayıpsız kaydedilir, bu da dosyayı büyütür.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/AiSpec.cpp" line="347"/>
+        <location filename="../../studio/src/AiSpec.cpp" line="369"/>
         <source>The sound uses high-quality AAC (320 kb/s).</source>
         <translation>Ses yüksek kaliteli AAC (320 kb/s) kullanır.</translation>
     </message>
@@ -201,97 +211,107 @@
 <context>
     <name>JobRow</name>
     <message>
-        <location filename="../qml/JobRow.qml" line="38"/>
+        <location filename="../qml/JobRow.qml" line="41"/>
         <source>%1 min %2 s</source>
         <translation>%1 dk %2 sn</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="38"/>
+        <location filename="../qml/JobRow.qml" line="41"/>
         <source>%1 s</source>
         <translation>%1 sn</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>reading</source>
         <translation>okunuyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>waiting</source>
         <translation>bekliyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>encoding</source>
         <translation>kodlanıyor</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="56"/>
+        <location filename="../qml/JobRow.qml" line="59"/>
         <source>done</source>
         <translation>bitti</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="57"/>
+        <location filename="../qml/JobRow.qml" line="60"/>
         <source>failed</source>
         <translation>başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="57"/>
+        <location filename="../qml/JobRow.qml" line="60"/>
         <source>cancelled</source>
         <translation>iptal edildi</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="61"/>
+        <location filename="../qml/JobRow.qml" line="64"/>
         <source>watch folder</source>
         <translation>izlenen klasör</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="67"/>
+        <location filename="../qml/JobRow.qml" line="70"/>
         <source>(scene missing)</source>
         <translation>(sahne yok)</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="69"/>
+        <location filename="../qml/JobRow.qml" line="72"/>
         <source>Scene for %1</source>
         <translation>Sahne: %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="71"/>
+        <location filename="../qml/JobRow.qml" line="74"/>
         <source>Cancel</source>
         <translation>İptal</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="72"/>
+        <location filename="../qml/JobRow.qml" line="75"/>
         <source>Retry</source>
         <translation>Yeniden dene</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="73"/>
+        <location filename="../qml/JobRow.qml" line="76"/>
         <source>Show</source>
         <translation>Göster</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="74"/>
+        <location filename="../qml/JobRow.qml" line="77"/>
         <source>Remove %1</source>
         <translation>Kaldır: %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="90"/>
+        <location filename="../qml/JobRow.qml" line="93"/>
         <source>%1 percent</source>
         <translation>yüzde %1</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="96"/>
+        <location filename="../qml/JobRow.qml" line="99"/>
         <source>%1 fps</source>
         <translation>%1 fps</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="99"/>
+        <location filename="../qml/JobRow.qml" line="101"/>
+        <source>Pass %1 of %2</source>
+        <translation>Geçiş %1 / %2</translation>
+    </message>
+    <message>
+        <location filename="../qml/JobRow.qml" line="102"/>
+        <source>GPU decoding</source>
+        <translation>GPU ile çözme</translation>
+    </message>
+    <message>
+        <location filename="../qml/JobRow.qml" line="105"/>
         <source>%1 left</source>
         <translation>%1 kaldı</translation>
     </message>
     <message>
-        <location filename="../qml/JobRow.qml" line="115"/>
+        <location filename="../qml/JobRow.qml" line="121"/>
         <source>Copy</source>
         <translation>Kopyala</translation>
     </message>
@@ -364,7 +384,7 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/App.cpp" line="161"/>
+        <location filename="../src/App.cpp" line="166"/>
         <source>The Reflekt core isn&apos;t running.</source>
         <translation>Reflekt çekirdeği çalışmıyor.</translation>
     </message>
@@ -578,92 +598,117 @@
 <context>
     <name>Quick</name>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="49"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="56"/>
         <source>YouTube</source>
         <translation>YouTube</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="50"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="57"/>
         <source>Twitch / stream archive</source>
         <translation>Twitch / yayın arşivi</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="51"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="58"/>
         <source>Discord (small file)</source>
         <translation>Discord (küçük dosya)</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="52"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="59"/>
         <source>Shorts / TikTok / Reels</source>
         <translation>Shorts / TikTok / Reels</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="53"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="60"/>
         <source>Gameplay archive</source>
         <translation>Oyun arşivi</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="54"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="61"/>
         <source>Master / intermediate</source>
         <translation>Master / ara format</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="55"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="62"/>
         <source>Audio only</source>
         <translation>Yalnızca ses</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="84"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="91"/>
         <source>Using your NVIDIA graphics card (NVENC %1).</source>
         <translation>NVIDIA ekran kartınız kullanılıyor (NVENC %1).</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="85"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="92"/>
         <source>Using your AMD graphics card (AMF %1).</source>
         <translation>AMD ekran kartınız kullanılıyor (AMF %1).</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="86"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="93"/>
         <source>Using your Intel graphics (Quick Sync %1).</source>
         <translation>Intel grafikleriniz kullanılıyor (Quick Sync %1).</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="114"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="121"/>
         <source>No AV1 encoder works on this PC, so HEVC is used instead.</source>
         <translation>Bu bilgisayarda çalışan bir AV1 kodlayıcı yok, bu yüzden HEVC kullanılıyor.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="118"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="125"/>
         <source>HDR needs 10-bit HEVC, so HEVC is used instead of H.264.</source>
         <translation>HDR 10 bit HEVC gerektirir, bu yüzden H.264 yerine HEVC kullanılıyor.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="144"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="134"/>
+        <source>ProRes can&apos;t aim at a file size, so the size limit is left out.</source>
+        <translation>ProRes belirli bir dosya boyutunu hedefleyemez; boyut sınırı uygulanmadı.</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/QuickGen.cpp" line="152"/>
         <source>No usable graphics card encoder found; using the processor (%1).</source>
         <translation>Kullanılabilir ekran kartı kodlayıcısı bulunamadı; işlemci kullanılıyor (%1).</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="150"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="158"/>
         <source>Neither a graphics card encoder nor %1 is available; using %2.</source>
         <translation>Ne ekran kartı kodlayıcısı ne de %1 kullanılabilir; %2 kullanılıyor.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="236"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="235"/>
+        <source>Fits in %1 MB: the longer the video, the lower its bitrate.</source>
+        <translation>En fazla %1 MB: video uzadıkça bit hızı düşer.</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/QuickGen.cpp" line="257"/>
         <source>Video</source>
         <translation>Video</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="281"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="302"/>
         <source>Lossless audio makes this file much larger.</source>
         <translation>Kayıpsız ses bu dosyayı çok daha büyük yapar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="288"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="309"/>
         <source>Audio</source>
         <translation>Ses</translation>
     </message>
     <message>
-        <location filename="../../studio/src/QuickGen.cpp" line="296"/>
+        <location filename="../../studio/src/QuickGen.cpp" line="316"/>
+        <source>Loudness</source>
+        <translation>Ses yüksekliği</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/QuickGen.cpp" line="322"/>
+        <source>The sound is evened out to %1 LUFS.</source>
+        <translation>Ses %1 LUFS seviyesine dengelenir.</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/QuickGen.cpp" line="324"/>
+        <source>A master keeps the mix as it is, so the loudness setting is left out.</source>
+        <translation>Ana kopya miksi olduğu gibi korur; ses yüksekliği ayarı uygulanmadı.</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/QuickGen.cpp" line="333"/>
         <source>File</source>
         <translation>Dosya</translation>
     </message>
@@ -692,44 +737,70 @@
         <translation>Genelde tek tek en hızlısıdır: her kodlama zaten tüm CPU çekirdeklerini kullanır. GPU kodlayıcısı (NVENC) kod çözmeyi beklerken iki tane yardımcı olabilir.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="26"/>
+        <location filename="../qml/SettingsPage.qml" line="27"/>
+        <location filename="../qml/SettingsPage.qml" line="34"/>
+        <source>Decode video on the GPU</source>
+        <translation>Videoyu GPU ile çöz</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <source>Never</source>
+        <translation>Hiçbir zaman</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <source>HEVC only</source>
+        <translation>Yalnızca HEVC</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <source>Always</source>
+        <translation>Her zaman</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="42"/>
+        <source>The graphics card (NVIDIA, AMD or Intel) decodes HEVC as fast as a fast processor or faster, with a fraction of its work. H.264 decodes faster on a fast processor, so HEVC only is the default; Always also takes H.264, AV1 and VP9 off the processor, which helps on a laptop or with several files at the same time.</source>
+        <translation>Ekran kartı (NVIDIA, AMD veya Intel) HEVC&apos;yi hızlı bir işlemci kadar ya da daha hızlı, onun işinin küçük bir kısmıyla çözer. H.264 hızlı bir işlemcide daha hızlı çözülür, bu yüzden varsayılan Yalnızca HEVC&apos;dir; Her zaman, H.264, AV1 ve VP9&apos;u da işlemciden alır; bu, dizüstü bilgisayarda ya da aynı anda birkaç dosyada işe yarar.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SettingsPage.qml" line="44"/>
         <source>Appearance</source>
         <translation>Görünüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="28"/>
-        <location filename="../qml/SettingsPage.qml" line="35"/>
+        <location filename="../qml/SettingsPage.qml" line="46"/>
+        <location filename="../qml/SettingsPage.qml" line="53"/>
         <source>Theme</source>
         <translation>Tema</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="32"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
         <source>Follow Windows</source>
         <translation>Windows&apos;u izle</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="32"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
         <source>Light</source>
         <translation>Açık</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="32"/>
+        <location filename="../qml/SettingsPage.qml" line="50"/>
         <source>Dark</source>
         <translation>Koyu</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="39"/>
-        <location filename="../qml/SettingsPage.qml" line="46"/>
+        <location filename="../qml/SettingsPage.qml" line="57"/>
+        <location filename="../qml/SettingsPage.qml" line="64"/>
         <source>Language</source>
         <translation>Dil</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="50"/>
+        <location filename="../qml/SettingsPage.qml" line="68"/>
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="55"/>
+        <location filename="../qml/SettingsPage.qml" line="73"/>
         <source>Reflekt Transcode re-encodes existing files with the same scenes as the Premiere Pro exporter, through the same engine. Free software under the GNU GPL v3. FFmpeg %1.</source>
         <translation>Reflekt Transcode, mevcut dosyaları Premiere Pro dışa aktarıcısıyla aynı sahnelerle ve aynı motorla yeniden kodlar. GNU GPL v3 altında özgür yazılım. FFmpeg %1.</translation>
     </message>
@@ -1275,39 +1346,39 @@
 <context>
     <name>transcode::App</name>
     <message numerus="yes">
-        <location filename="../src/App.cpp" line="150"/>
+        <location filename="../src/App.cpp" line="155"/>
         <source>Added %n file(s).</source>
         <translation>
             <numerusform>%n dosya eklendi.</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="152"/>
+        <location filename="../src/App.cpp" line="157"/>
         <source>No media files found there.</source>
         <translation>Orada medya dosyası bulunamadı.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="255"/>
+        <location filename="../src/App.cpp" line="260"/>
         <source>Reflekt Studio isn&apos;t installed next to Reflekt Transcode.</source>
         <translation>Reflekt Studio, Reflekt Transcode&apos;un yanında kurulu değil.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="263"/>
+        <location filename="../src/App.cpp" line="268"/>
         <source>Copied to the clipboard.</source>
         <translation>Panoya kopyalandı.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="279"/>
+        <location filename="../src/App.cpp" line="284"/>
         <source>The scene for this file no longer exists. Pick another one and retry.</source>
         <translation>Bu dosyanın sahnesi artık yok. Başka birini seçip yeniden deneyin.</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="312"/>
+        <location filename="../src/App.cpp" line="319"/>
         <source>Could not start (error %1).</source>
         <translation>Başlatılamadı (hata %1).</translation>
     </message>
     <message>
-        <location filename="../src/App.cpp" line="396"/>
+        <location filename="../src/App.cpp" line="406"/>
         <source>Queue finished: %1 done, %2 failed.</source>
         <translation>Kuyruk bitti: %1 bitti, %2 başarısız.</translation>
     </message>

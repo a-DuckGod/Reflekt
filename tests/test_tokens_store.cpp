@@ -6,11 +6,14 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
+#endif
 
 #include <atomic>
+#include <ctime>
 #include <fstream>
 #include <mutex>
 #include <thread>
@@ -37,7 +40,11 @@ TEST_CASE("filename tokens expand; unknown tokens stay visible") {
     tm.tm_hour = 13;
     tm.tm_min = 5;
     tm.tm_sec = 9;
+#ifdef _WIN32
     c.now = std::chrono::system_clock::from_time_t(_mkgmtime(&tm));
+#else
+    c.now = std::chrono::system_clock::from_time_t(timegm(&tm));
+#endif
     CHECK(rk::expand_tokens("{host_path}", c) == "D:/Exports/My Sequence.mp4");
     CHECK(rk::expand_tokens("{host_dir}/{host_name}-{scene}.{ext}", c) == "D:/Exports/My Sequence-YouTube.mkv");
     CHECK(rk::expand_tokens("{width}x{height}@{fps}", c) == "1920x1080@59.94");
@@ -54,6 +61,7 @@ TEST_CASE("filename tokens expand; unknown tokens stay visible") {
     CHECK(rk::sanitize_component("v1.0...") == "v1.0...");
 }
 
+#ifdef _WIN32  // Windows command-line rules
 namespace {
 // How Windows (and so the started program) splits a command line into arguments.
 std::vector<std::wstring> argv_of(const std::string& cmdline) {
@@ -95,6 +103,7 @@ TEST_CASE("post-process commands: each filled-in value stays one argument and ca
     CHECK(argv_of(cmd("tool.exe {empty} {frames}")) == Args{L"tool.exe", L"", L"30"});
     CHECK(cmd("{nope} {frames}") == "{nope} 30");
 }
+#endif  // _WIN32
 
 TEST_CASE("log: FFmpeg's messages still reach an open context after another context closes") {
     ctx();  // FFmpeg loaded

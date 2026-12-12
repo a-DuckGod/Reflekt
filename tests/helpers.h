@@ -9,6 +9,17 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <cstdio>
+#include <string>
+// The tests open files with Windows' wide-character call; on POSIX a path is already bytes.
+inline FILE* _wfopen(const char* path, const wchar_t* mode) {
+    std::string m;
+    for (const wchar_t* c = mode; *c; ++c) m += (char)*c;
+    return fopen(path, m.c_str());
+}
+#endif
+
 namespace th {
 
 using json = nlohmann::ordered_json;

@@ -100,6 +100,60 @@ jobs:
           cmake --build build-asan --target reflekt-tests
           .\build-asan\bin\reflekt-tests.exe
 
+  # The core and its tests built on Linux with Clang, for the sanitizers Windows lacks:
+  # ThreadSanitizer (data races) and LeakSanitizer (part of ASan there). Windows-only test
+  # cases (paths, processes, DLL loading) are compiled out of this build.
+  linux-sanitizers:
+    name: Core Tests on Linux (${{ matrix.sanitizer }} sanitizer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [thread, address]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache FFmpeg 8.1 (Linux shared GPL)
+        id: cache-ffmpeg
+        uses: actions/cache@v6
+        with:
+          path: third_party/ffmpeg
+          key: ffmpeg-n8.1-linux64-gpl-shared-v1
+
+      - name: Download FFmpeg 8.1
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -sSL -o "$RUNNER_TEMP/ff.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz
+          mkdir -p third_party "$RUNNER_TEMP/ff"
+          tar -xJf "$RUNNER_TEMP/ff.tar.xz" -C "$RUNNER_TEMP/ff"
+          mv "$RUNNER_TEMP"/ff/ffmpeg-* third_party/ffmpeg
+
+      - name: Install Clang and Ninja
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang ninja-build
+
+      - name: Build the core tests
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DREFLEKT_SANITIZE=${{ matrix.sanitizer }} \
+            -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF -DREFLEKT_BUILD_CLI=OFF
+          cmake --build build --target reflekt-tests -- -k 0
+
+      - name: Run the core tests
+        env:
+          # ThreadSanitizer reports every race it finds, then fails the run (exit code 66).
+          TSAN_OPTIONS: second_deadlock_stack=1 suppressions=${{ github.workspace }}/tests/sanitizers/tsan.supp
+          ASAN_OPTIONS: detect_leaks=1 halt_on_error=1
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/lsan.supp print_suppressions=0
+          # for the ffmpeg and ffprobe programs the tests run to check their files
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/ffmpeg/lib
+        run: |
+          # TSan can't map its shadow memory with the kernel's 32 random mmap bits.
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          ./build/bin/reflekt-tests --duration=true
+
   # ---------------------------------------------------------------------------
   # Stage 2 (parallel across 5 VMs): Sharded core tests, Studio/Transcode, Soak
   # ---------------------------------------------------------------------------
@@ -171,7 +225,7 @@ jobs:
           if (Test-Path $log) { Get-Content $log }
           exit $rc
 
-      - name: Run ReflektStudio --self-test (16 screens, 0 QML/Qt warnings)
+      - name: Run ReflektStudio --self-test (42 screens, 0 QML/Qt warnings)
         shell: pwsh
         env:
           REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-selftest

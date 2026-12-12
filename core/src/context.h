@@ -11,6 +11,8 @@
 #include <mutex>
 #include <string>
 
+struct AVCodec;
+
 struct rk_context {
     std::string host_name;
     std::filesystem::path store_dir;
@@ -37,6 +39,8 @@ namespace rk {
 // Live-opens a hardware encoder once and caches the answer (thread-safe).
 rk_context::HwProbe probe_hw_encoder(rk_context* ctx, const std::string& name);
 bool is_hw_encoder_name(const std::string& name);
+// Whether a video encoder can be held to an average bitrate, which a size limit needs.
+bool can_aim_at_bitrate(const AVCodec* codec);
 
 // Full semantic validation (needs FFmpeg): structural + codec/muxer/pixfmt rules.
 std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_stream_info* video,

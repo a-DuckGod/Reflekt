@@ -32,7 +32,7 @@ struct Result {
     rk_transcode_status status{sizeof(rk_transcode_status)};
 };
 
-Result transcode(const json& scene_json, const std::string& in, const std::string& out, bool cancel_early = false) {
+Result transcode(const json& scene_json, const std::string& in, const std::string& out, bool cancel_early = false, uint32_t flags = 0) {
     Result res;
     rk_scene* sc = nullptr;
     REQUIRE(rk_scene_load_json(ctx(), scene_json.dump().c_str(), &sc) == RK_OK);
@@ -40,6 +40,7 @@ Result transcode(const json& scene_json, const std::string& in, const std::strin
     d.scene = sc;
     d.input_path = in.c_str();
     d.output_path = out.c_str();
+    d.flags = flags;
     rk_transcode* t = nullptr;
     REQUIRE(rk_transcode_start(ctx(), &d, &t) == RK_OK);
     rk_scene_destroy(sc);  // the job keeps its own copy
@@ -154,6 +155,98 @@ TEST_CASE("transcode: cancel stops it and removes the partial file") {
     CHECK(r.r == RK_E_CANCELLED);
     CHECK(r.status.state == RK_TRANSCODE_CANCELLED);
     CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
+}
+
+namespace {
+// Statistics folders two-pass jobs leave in %TEMP% (they should leave none).
+size_t two_pass_folders() {
+    size_t n = 0;
+    std::error_code ec;
+    for (auto& e : fs::directory_iterator(fs::temp_directory_path(), ec))
+        if (e.path().filename().wstring().starts_with(L"reflekt-2pass-")) ++n;
+    return n;
+}
+long long file_size_of(const std::string& p) { return (long long)fs::file_size(fs::path(std::u8string(p.begin(), p.end()))); }
+}  // namespace
+
+TEST_CASE("transcode: a size limit on x264/x265 runs two passes and lands just under it") {
+    // Grain makes every frame hard to compress, so the encoder has to spend, and keep to, the budget.
+    auto src = make_source("tc-2pass-src.mkv", "-f lavfi -i testsrc2=size=640x360:rate=30 -t 10 -vf noise=alls=40:allf=t+u -c:v ffv1");
+    const size_t folders = two_pass_folders();
+    for (std::string enc : {"libx264", "libx265"}) {
+        CAPTURE(enc);
+        auto j = simple_scene(enc, {{"global", {{"targetSizeMB", 2}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4");
+        auto out = out_path("tc-2pass-" + enc + ".mp4");
+        auto r = transcode(j, src, out);
+        REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+        CHECK(r.status.passes == 2);
+        CHECK(r.status.pass == 2);
+        CHECK(r.status.fraction == doctest::Approx(1.0));
+        const long long size = file_size_of(out);
+        MESSAGE(enc << ": " << size << " bytes for a 2000000-byte target (two passes)");
+        CHECK(size <= 2000000);
+        // A 2 % margin and 32 KB for headers leave 96.4 % (measured: x264 96.6, x265 95.3);
+        // one pass, with 5 %, came to 93.0.
+        CHECK(size >= 1880000);
+        CHECK(std::stoll(ffprobe(out)["streams"][0]["nb_read_frames"].get<std::string>()) == 300);
+    }
+    CHECK(two_pass_folders() == folders);  // the statistics went with the job
+
+    // "twoPass": false keeps one pass, with the wider margin.
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 2}, {"twoPass", false}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4");
+    auto out = out_path("tc-1pass-libx264.mp4");
+    auto r = transcode(j, src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(r.status.passes == 1);
+    MESSAGE("libx264: " << file_size_of(out) << " bytes for a 2000000-byte target (one pass)");
+    CHECK(file_size_of(out) <= 2000000);
+}
+
+TEST_CASE("transcode: cancelling the first of two passes leaves no file and no statistics") {
+    auto src = make_source("tc-long.mkv", "-f lavfi -i testsrc2=size=1280x720:rate=30 -t 20 -c:v ffv1");
+    const size_t folders = two_pass_folders();
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 5}}}, {"options", {{"preset", "veryslow"}}}}, "matroska");
+    auto out = out_path("tc-2pass-cancelled.mkv");
+    auto r = transcode(j, src, out, true);
+    CHECK(r.r == RK_E_CANCELLED);
+    CHECK(r.status.state == RK_TRANSCODE_CANCELLED);
+    CHECK(r.status.pass == 1);
+    CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
+    CHECK(two_pass_folders() == folders);
+}
+
+TEST_CASE("transcode: GPU decoding gives the same pictures as the processor") {
+    // Without a GPU decoder (CI) the job falls back to the processor and still passes.
+    struct Src {
+        const char* name;
+        const char* args;
+        const char* pix;
+    };
+    for (const Src& s : {Src{"tc-gpu-h264.mp4", "-c:v libx264 -preset ultrafast -pix_fmt yuv420p", "yuv420p"},
+                         Src{"tc-gpu-hevc10.mp4", "-c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error", "yuv420p10le"}}) {
+        const std::string name = s.name;
+        CAPTURE(name);
+        auto src = make_source(name, std::string("-f lavfi -i testsrc2=size=640x360:rate=30 -t 2 ") + s.args);
+        auto j = simple_scene("ffv1", {{"pixelFormat", s.pix}}, "matroska");
+        auto cpu = out_path(name + "-cpu.mkv"), gpu = out_path(name + "-gpu.mkv");
+        auto a = transcode(j, src, cpu);
+        REQUIRE_MESSAGE(a.r == RK_OK, a.error);
+        CHECK(a.status.gpu_decode == 0);
+        auto b = transcode(j, src, gpu, false, RK_TRANSCODE_HW_DECODE);
+        REQUIRE_MESSAGE(b.r == RK_OK, b.error);
+        const std::string how = name + (b.status.gpu_decode ? ": decoded on the GPU" : ": no GPU decoder here; decoded on the processor");
+        MESSAGE(how);
+        CHECK(b.status.frames_encoded == 60);
+        // "HEVC only": H.264 stays on the processor whatever the GPU.
+        auto c = transcode(j, src, out_path(name + "-hevc-only.mkv"), false, RK_TRANSCODE_HW_DECODE_HEVC);
+        REQUIRE_MESSAGE(c.r == RK_OK, c.error);
+        if (name.find("h264") != std::string::npos) CHECK(c.status.gpu_decode == 0);
+        else CHECK(c.status.gpu_decode == b.status.gpu_decode);
+        // Lossless out: the decoded pictures themselves, identical either way and to ffmpeg's.
+        const std::string want = content_md5(src, "0:v", std::string("-pix_fmt ") + s.pix);
+        CHECK(content_md5(cpu, "0:v") == want);
+        CHECK(content_md5(gpu, "0:v") == want);
+    }
 }
 
 TEST_CASE("transcode: a few damaged packets are skipped, the rest is encoded") {

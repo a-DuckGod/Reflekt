@@ -20,6 +20,8 @@ struct Job {
     double progress = 0;   // 0..1
     double fps = 0;
     qint64 frames = 0, bytes = 0;
+    int pass = 1, passes = 1;  // a size limit with x264/x265 encodes twice
+    bool gpuDecode = false;    // the video decodes on the GPU
     QString error;
     QDateTime started, finished;
 };
@@ -35,7 +37,7 @@ class JobModel : public QAbstractListModel {
 public:
     enum Role {
         IdRole = Qt::UserRole + 1, SourceRole, FileNameRole, SceneIdRole, OriginRole, InfoRole, DurationRole, StateRole,
-        StateNameRole, OutputRole, ProgressRole, FpsRole, FramesRole, BytesRole, ErrorRole, EtaRole
+        StateNameRole, OutputRole, ProgressRole, FpsRole, FramesRole, BytesRole, ErrorRole, EtaRole, PassRole, PassesRole, GpuDecodeRole
     };
     using QAbstractListModel::QAbstractListModel;
 

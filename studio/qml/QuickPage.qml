@@ -24,6 +24,9 @@ Item {
     property int fps: 0
     property string container: "auto"
     property int videoMbps: 0
+    property int targetSizeMB: -1  // -1: the platform's default (10 MB for Discord)
+    property string loudness: "off"
+    readonly property int targetMB: targetSizeMB >= 0 ? targetSizeMB : platform === "discord" ? 10 : 0
     // Format, size, HDR, GPU, audio... sit under "More options": open by default only with advanced details.
     property bool moreOpen: studio.advancedUi
     Settings { category: "quickPage"; property alias moreOpen: page.moreOpen }
@@ -42,11 +45,14 @@ Item {
         fps = q.fps || 0
         container = q.container || "auto"
         videoMbps = q.videoMbps || 0
+        targetSizeMB = typeof q.targetSizeMB === "number" ? q.targetSizeMB : -1
+        loudness = q.loudness || "off"
     }
 
     function settings() {
         return { platform: platform, quality: quality, speedVsSize: speed, hdr: hdr, preferHardware: preferHardware, audio: audio,
-                 codec: codec, resolution: resolution, fps: fps, container: container, videoMbps: videoMbps }
+                 codec: codec, resolution: resolution, fps: fps, container: container, videoMbps: videoMbps,
+                 targetSizeMB: targetSizeMB, loudness: loudness }
     }
     function setOption(key, value) {
         if (key === "speedVsSize") speed = value
@@ -60,7 +66,7 @@ Item {
     readonly property var platformInfo: ({
         "youtube": qsTr("High-bitrate HEVC 10-bit so YouTube's own re-encode starts from a clean source."),
         "twitch-archive": qsTr("H.264 CBR like a live stream: re-uploadable to Twitch, plays everywhere."),
-        "discord": qsTr("720p H.264 with a low bitrate cap so short clips stay under 10 MB."),
+        "discord": qsTr("720p H.264 that fits Discord's free 10 MB upload limit, however long the clip."),
         "vertical-shorts": qsTr("Crops 16:9 to 9:16 and scales to 1080×1920 for Shorts, TikTok and Reels."),
         "gameplay-archive": qsTr("Near-transparent HEVC for fast motion, in MKV so an interrupted export still plays."),
         "master-intermediate": qsTr("ProRes with uncompressed audio for finishing, colour and hand-off."),
@@ -166,7 +172,7 @@ Item {
                         leftText: qsTr("Smaller file")
                         rightText: qsTr("Visually lossless")
                         onMoved: { page.quality = Math.round(value); page.changed() }
-                        enabled: page.videoMbps === 0 || page.codec === "prores"
+                        enabled: (page.videoMbps === 0 && page.targetMB === 0) || page.codec === "prores"
                     }
                     LabeledSlider {
                         Layout.fillWidth: true
@@ -233,7 +239,8 @@ Item {
                         Text { text: qsTr("Estimated size"); color: Theme.text2; font.pixelSize: Theme.caption }
                         Text {
                             readonly property var e: page.doc ? page.doc.estimate : ({})
-                            text: e.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(e.mbPerMinute.toFixed(e.mbPerMinute < 10 ? 1 : 0)) : qsTr("–")
+                            text: e.targetSizeMB ? qsTr("At most %1 MB").arg(e.targetSizeMB)
+                                : e.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(e.mbPerMinute.toFixed(e.mbPerMinute < 10 ? 1 : 0)) : qsTr("–")
                             color: Theme.text; font.pixelSize: Theme.display; font.family: Theme.fontDisplay; font.weight: Font.DemiBold
                         }
                         Text {

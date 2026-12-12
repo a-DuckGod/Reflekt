@@ -21,6 +21,9 @@ QuickSettings QuickSettings::fromJson(const QJsonObject& q) {
     s.fps = q.value("fps").toInt(s.fps);
     s.container = q.value("container").toString(s.container);
     s.videoMbps = q.value("videoMbps").toInt(s.videoMbps);
+    // null or missing: the platform's default (scenes saved before size targets have null)
+    if (q.value("targetSizeMB").isDouble()) s.targetSizeMB = q.value("targetSizeMB").toInt();
+    s.loudness = q.value("loudness").toString(s.loudness);
     // Values can come from the scene assistant or a hand-edited file: keep them in range.
     if (s.audio != "standard" && s.audio != "high" && s.audio != "lossless") s.audio = "auto";
     if (!quickPlatforms().contains(s.platform)) s.platform = "youtube";
@@ -32,13 +35,17 @@ QuickSettings QuickSettings::fromJson(const QJsonObject& q) {
     if (!QList<int>{24, 25, 30, 50, 60}.contains(s.fps)) s.fps = 0;
     if (!QStringList{"mp4", "mkv", "mov"}.contains(s.container)) s.container = "auto";
     s.videoMbps = s.videoMbps <= 0 ? 0 : std::clamp(s.videoMbps, 1, 200);
+    if (s.targetSizeMB > 4000) s.targetSizeMB = 4000;  // FAT32's 4 GB file limit
+    if (!QStringList{"youtube", "podcast", "broadcast"}.contains(s.loudness)) s.loudness = "off";
     return s;
 }
 
 QJsonObject QuickSettings::toJson(bool detached) const {
     return {{"platform", platform}, {"quality", quality}, {"speedVsSize", speedVsSize}, {"hdr", hdr},
             {"preferHardware", preferHardware}, {"audio", audio}, {"codec", codec}, {"resolution", resolution}, {"fps", fps},
-            {"container", container}, {"videoMbps", videoMbps}, {"targetSizeMB", QJsonValue::Null}, {"detached", detached}};
+            {"container", container}, {"videoMbps", videoMbps},
+            {"targetSizeMB", targetSizeMB >= 0 ? QJsonValue(targetSizeMB) : QJsonValue(QJsonValue::Null)}, {"loudness", loudness},
+            {"detached", detached}};
 }
 
 QStringList quickPlatforms() {
@@ -124,6 +131,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
         const int cq = cqFor(s.quality) - (s.platform == "gameplay-archive" ? 3 : 0);
         if (fam == Fam::ProRes) {
             int profile = s.quality >= 90 ? 3 : s.quality >= 60 ? 2 : s.quality >= 30 ? 1 : 0;
+            if (s.targetSizeMB > 0) r.notes << QCoreApplication::translate("Quick", "ProRes can't aim at a file size, so the size limit is left out.");
             vencName = "prores_ks";
             venc = {{"encoder", vencName}, {"media", "video"}, {"pixelFormat", "yuv422p10le"},
                     {"options", QJsonObject{{"profile", QString::number(profile)}, {"vendor", "apl0"}}}};
@@ -149,7 +157,8 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                 vencName = hevc || av1 ? "libsvtav1" : "libopenh264";
                 r.notes << QCoreApplication::translate("Quick", "Neither a graphics card encoder nor %1 is available; using %2.").arg(swName, vencName);
             }
-            QJsonObject g{{"g", s.platform == "twitch-archive" ? 120 : 120}, {"bf", 3}};
+            QJsonObject g{{"g", 120}};
+            if (vencName != "libsvtav1") g["bf"] = 3;  // SVT-AV1 builds its own hierarchy; it has no B-frame count
             QJsonObject o;
             const bool nv = vencName.endsWith("_nvenc"), amf = vencName.endsWith("_amf"), qsv = vencName.endsWith("_qsv");
             if (nv) {
@@ -212,6 +221,18 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                 g["bitrate"] = QString::number(s.videoMbps) + "M";
                 g["maxrate"] = QString::number(s.videoMbps * 3 / 2) + "M";
                 g["bufsize"] = QString::number(s.videoMbps * 2) + "M";
+            }
+            // SVT-AV1 refuses a max rate outside CRF mode ("capped CRF" is fine).
+            if (vencName == "libsvtav1" && g.contains("bitrate")) g.remove("maxrate");
+            if (const int target = s.effectiveTargetMB(); target > 0) {
+                // A size limit: the core works the bitrate out from the export's length.
+                o.remove("cq"); o.remove("crf"); o.remove("global_quality");
+                o.remove("qp_i"); o.remove("qp_p"); o.remove("qp_b");
+                g.remove("bitrate"); g.remove("maxrate"); g.remove("bufsize");
+                if (nv) o["rc"] = "vbr";
+                if (amf) o["rc"] = "vbr_peak";
+                g["targetSizeMB"] = target;
+                r.notes << QCoreApplication::translate("Quick", "Fits in %1 MB: the longer the video, the lower its bitrate.").arg(target);
             }
             const bool tenBit = (hevc || av1) && vencName != "libopenh264";
             // The GPU encoders take 10-bit as P010; QSV takes no planar YUV at all.
@@ -286,12 +307,28 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
         }
     }
     nodes.append(node("ain", "input.audio", QCoreApplication::translate("Quick", "Audio"), 0, 180, QJsonObject{{"tracks", "mix"}}));
-    nodes.append(node("aenc", "encoder", aenc["encoder"].toString(), 240, 180, aenc));
-    links.append(link("ain", "aenc", "in"));
+    QString aprev = "ain";
+    double ax = 240;
+    if (s.loudness != "off" && s.platform != "master-intermediate") {
+        // One-pass loudnorm: it evens out the level as it goes (a 3 s look-ahead) and works at
+        // 192 kHz inside; the encoder's aformat brings the rate back down.
+        const QString lufs = s.loudness == "youtube" ? "-14" : s.loudness == "podcast" ? "-16" : "-23";
+        nodes.append(node("aloud", "filter", QCoreApplication::translate("Quick", "Loudness"), ax, 180,
+                          QJsonObject{{"filter", "loudnorm"}, {"media", "audio"},
+                                      {"options", QJsonObject{{"I", lufs}, {"TP", "-1"}, {"LRA", s.loudness == "broadcast" ? "15" : "11"}}}}));
+        links.append(link(aprev, "aloud", "in"));
+        aprev = "aloud";
+        ax += 240;
+        r.notes << QCoreApplication::translate("Quick", "The sound is evened out to %1 LUFS.").arg(QString(lufs).replace('-', QChar(0x2212)));
+    } else if (s.loudness != "off") {
+        r.notes << QCoreApplication::translate("Quick", "A master keeps the mix as it is, so the loudness setting is left out.");
+    }
+    nodes.append(node("aenc", "encoder", aenc["encoder"].toString(), ax, 180, aenc));
+    links.append(link(aprev, "aenc", "in"));
 
     QJsonObject mux{{"format", container}, {"chapters", "markers"}};
     if (container == "mp4" || container == "mov") mux["options"] = QJsonObject{{"movflags", "+faststart"}};
-    const double mx = std::max(x, 240.0) + 260;
+    const double mx = std::max({x, ax, 240.0}) + 260;
     nodes.append(node("mux", "muxer", container, mx, 90, mux));
     nodes.append(node("out", "output.file", QCoreApplication::translate("Quick", "File"), mx + 240, 90, QJsonObject{{"filename", "{host_path}"}}));
     int pin = 0;

@@ -3,9 +3,24 @@
 
 #include <doctest/doctest.h>
 
+#ifdef _WIN32
 #include <winsock2.h>  // before windows.h
 #include <windows.h>
 #include <objbase.h>
+using socklen_t = int;
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+inline int closesocket(SOCKET s) { return s >= 0 ? close(s) : 0; }
+struct WSADATA {};
+inline int WSAStartup(int, WSADATA*) { return 0; }
+inline int WSACleanup() { return 0; }
+#define MAKEWORD(a, b) 0
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -44,6 +59,111 @@ TEST_CASE("libx264 + AAC in MP4: frame count, format, colour tags, audio") {
     CHECK(a["codec_name"] == "aac");
     CHECK(a["sample_rate"] == "48000");
     CHECK(a["channel_layout"] == "stereo");
+}
+
+TEST_CASE("a size target keeps the file at or just under it") {
+    // Grain makes the frames hard to compress, so the encoder spends the whole budget and the
+    // test shows the size lands under the target, not just that a simple picture came out small.
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.4}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4", "aac",
+                          {{"global", {{"bitrate", "96k"}}}});
+    json& vin = j["nodes"][0];
+    REQUIRE(vin["id"] == "vin");
+    node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "40"}, {"allf", "t+u"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "vin") l["to"]["node"] = "grain";
+    link(j, "grain", "venc");
+    EncodeOpts o;
+    o.frames = 300;  // 10 s at 30 fps: 0.4 MB leaves about 207 kb/s of video beside 96 kb/s of audio
+    auto out = out_path("target-size.mp4");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const auto size = (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    MESSAGE("size " << size << " bytes for a 400000-byte target");
+    CHECK(size <= 400000);
+    CHECK(size >= 300000);  // the budget was used, not thrown away
+}
+
+TEST_CASE("two video streams with size limits in one file: the smaller limit holds for the file") {
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.5}}}, {"options", {{"preset", "ultrafast"}}}}, "matroska");
+    node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "40"}, {"allf", "t+u"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "vin") l["to"]["node"] = "grain";
+    link(j, "grain", "venc");
+    node(j, "venc2", "encoder", {{"encoder", "libx264"}, {"media", "video"}, {"global", {{"targetSizeMB", 5}}}, {"options", {{"preset", "ultrafast"}}}});
+    link(j, "grain", "venc2");
+    link(j, "venc2", "mux", "in1");
+    EncodeOpts o;
+    o.frames = 300;  // 10 s: each stream gets half of what 0.5 MB leaves, not half of 5 MB
+    auto out = out_path("target-size-two-videos.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const auto size = (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    MESSAGE("size " << size << " bytes for the smaller limit, 500000 bytes");
+    CHECK(size <= 500000);
+    CHECK(size >= 375000);
+}
+
+TEST_CASE("a size target without the export's length falls back to the scene's bitrate, or explains") {
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 1}}}, {"options", {{"preset", "ultrafast"}}}}, "mp4");
+    // total_frames 0: the host doesn't know the length (encode() passes frames as total_frames)
+    rk_scene* s = nullptr;
+    REQUIRE(rk_scene_load_json(ctx(), j.dump().c_str(), &s) == RK_OK);
+    rk_stream_info vi{};
+    vi.struct_size = sizeof vi;
+    vi.width = 320;
+    vi.height = 180;
+    vi.par_num = vi.par_den = 1;
+    vi.fps_num = 30;
+    vi.fps_den = 1;
+    vi.timebase_num = 1;
+    vi.timebase_den = 30;
+    vi.pixel_format = RK_PIX_BGRA8;
+    vi.total_frames = 0;
+    auto out = out_path("target-size-no-length.mp4");
+    rk_export_desc d{};
+    d.struct_size = sizeof d;
+    d.scene = s;
+    d.host_output_path = out.c_str();
+    d.video = &vi;
+    rk_export* ex = nullptr;
+    const rk_result r = rk_export_begin(ctx(), &d, &ex);
+    CHECK(r != RK_OK);
+    if (ex) CHECK(std::string(rk_export_last_error(ex)).find("length of the export") != std::string::npos);
+    rk_export_destroy(ex);
+    rk_scene_destroy(s);
+
+    // With a bitrate of its own the scene still exports, at that bitrate.
+    j["nodes"][1]["data"]["global"]["bitrate"] = "500k";
+    REQUIRE(rk_scene_load_json(ctx(), j.dump().c_str(), &s) == RK_OK);
+    d.scene = s;
+    ex = nullptr;
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_OK);
+    if (ex) rk_export_cancel(ex);
+    rk_export_finish(ex);
+    rk_export_destroy(ex);
+    rk_scene_destroy(s);
+}
+
+TEST_CASE("loudnorm brings the sound to its target, back at the encoder's sample rate") {
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska", "flac");
+    node(j, "loud", "filter", {{"filter", "loudnorm"}, {"media", "audio"}, {"options", {{"I", "-16"}, {"TP", "-1"}, {"LRA", "11"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "ain") l["to"]["node"] = "loud";
+    link(j, "loud", "aenc");
+    EncodeOpts o;
+    o.frames = 300;  // 10 s: loudnorm measures in 3-second windows
+    auto out = out_path("loudnorm.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const std::string m = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + out +
+                              "\" -map 0:a -af ebur128=metadata=1,ametadata=mode=print:key=lavfi.r128.I:file=- -f null -");
+    const auto at = m.rfind("lavfi.r128.I=");
+    REQUIRE(at != std::string::npos);
+    const double lufs = std::stod(m.substr(at + 13));
+    MESSAGE("integrated loudness " << lufs << " LUFS for a -16 target");
+    CHECK(lufs > -17.5);
+    CHECK(lufs < -14.5);
+    CHECK(ffprobe(out)["streams"][1]["sample_rate"] == "48000");  // loudnorm works at 192 kHz inside
 }
 
 TEST_CASE("same scene + same frames => identical encoded packets (host parity basis)") {
@@ -302,6 +422,7 @@ TEST_CASE("NVENC HEVC 10-bit (skipped when no usable NVIDIA GPU)") {
     CHECK(frames_of(v) == 60);
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("h264_mf leaves an STA host thread's COM apartment intact (skipped when h264_mf isn't usable)") {
     if (!usable_encoder("h264_mf")) {
         MESSAGE("h264_mf not usable here; skipped");
@@ -326,6 +447,7 @@ TEST_CASE("h264_mf leaves an STA host thread's COM apartment intact (skipped whe
     CHECK(after != S_OK);
     CHECK(after == S_FALSE);
 }
+#endif  // _WIN32
 
 TEST_CASE("network output: a local TCP receiver gets every frame, alongside the file") {
     const std::string port = "19431";
@@ -388,7 +510,7 @@ TEST_CASE("network output whose server stops reading doesn't hold up the export"
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
     REQUIRE(bind(ls, (sockaddr*)&addr, sizeof addr) == 0);
-    int len = sizeof addr;
+    socklen_t len = sizeof addr;
     getsockname(ls, (sockaddr*)&addr, &len);
     listen(ls, 1);
     int rcvbuf = 4096;
@@ -435,7 +557,7 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
     REQUIRE(bind(ls, (sockaddr*)&addr, sizeof addr) == 0);
-    int len = sizeof addr;
+    socklen_t len = sizeof addr;
     getsockname(ls, (sockaddr*)&addr, &len);
     listen(ls, 1);
     SOCKET conn = INVALID_SOCKET;
@@ -465,7 +587,11 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     if (job.wait_for(std::chrono::seconds(90)) != std::future_status::ready) {
         fprintf(stderr, "FAILED: the export with a failed network output hung in export_finish\n");
         fflush(stderr);
+#ifdef _WIN32
         TerminateProcess(GetCurrentProcess(), 3);  // the hung worker can't be joined
+#else
+        _exit(3);
+#endif
     }
     auto r = job.get();
     auto secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -481,6 +607,7 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     CHECK(secs < 30);
 }
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("post-process runs only when approved, with the result's tokens") {
     auto marker = out_path("pp-marker.txt");
     auto marker_path = fs::path(std::u8string(marker.begin(), marker.end()));
@@ -512,7 +639,9 @@ TEST_CASE("post-process runs only when approved, with the result's tokens") {
     CHECK(text.find("pp.mkv|30|" + std::to_string(size) + "|" + '\"' + j["name"].get<std::string>() + '\"') != std::string::npos);
     rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 0);
 }
+#endif  // _WIN32
 
+#ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)
 TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PATH") {
     std::string dir = json::parse(rk_context_system_info_json(ctx()))["ffmpeg"]["dir"];
     CHECK(dir.find("ffmpeg") != std::string::npos);
@@ -525,6 +654,7 @@ TEST_CASE("FFmpeg is loaded from Reflekt's folder, not from another FFmpeg on PA
         CHECK_MESSAGE(p.find(L"Program Files") == std::wstring::npos, "loaded a foreign FFmpeg");
     }
 }
+#endif  // _WIN32
 
 TEST_CASE("bad host settings give a readable reason (not an empty error)") {
     EncodeOpts o;

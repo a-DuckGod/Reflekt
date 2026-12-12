@@ -29,6 +29,15 @@ set(REFLEKT_FFMPEG_DIR "${CMAKE_SOURCE_DIR}/third_party/ffmpeg" CACHE PATH
 if(MSVC)
   add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /EHsc)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+else()
+  # The POSIX build (Linux, core and its tests only) exists for ThreadSanitizer and
+  # LeakSanitizer runs in CI. The frame converters use SSE4.1, which MSVC allows without a flag.
+  add_compile_options(-Wall -msse4.1)
+  set(REFLEKT_SANITIZE "" CACHE STRING "Clang/GCC sanitizer for the POSIX build: thread, address (includes leak) or empty")
+  if(REFLEKT_SANITIZE)
+    add_compile_options(-fsanitize=${REFLEKT_SANITIZE} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${REFLEKT_SANITIZE})
+  endif()
 endif()
 
 configure_file(cmake/product_config.h.in ${CMAKE_BINARY_DIR}/generated/reflekt/product_config.h @ONLY)
@@ -42,6 +51,9 @@ if(REFLEKT_BUILD_STUDIO)
   list(APPEND CMAKE_PREFIX_PATH "${REFLEKT_QT_DIR}")
   find_package(Qt6 6.8 QUIET COMPONENTS Quick QuickControls2 Gui Concurrent Network Test LinguistTools)
   if(Qt6_FOUND)
+    # Studio's and Transcode's windeployqt steps write the same files into bin/: one at a time
+    # (in parallel they collide: "Cannot create ...\qml\QtQuick\Controls\...").
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS qt_deploy=1)
     add_subdirectory(ui)
     add_subdirectory(studio)
     add_subdirectory(transcode)

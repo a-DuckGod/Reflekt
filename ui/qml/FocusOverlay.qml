@@ -24,7 +24,7 @@ Item {
     property rect box: Qt.rect(0, 0, 0, 0)
 
     function update() {
-        if (!show) return
+        if (!show || !target) return  // show can lag a frame behind target: it may just have become null
         // The whole rectangle, not just its corner: an item inside a zoomed view (a graph
         // node at 68%) is smaller on screen than its own width and height say.
         const r = target.mapToItem(overlay, 0, 0, target.width, target.height)

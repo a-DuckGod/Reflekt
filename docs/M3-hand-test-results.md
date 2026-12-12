@@ -5,7 +5,7 @@ Run 2026-10-17 23:34 – 2026-10-18 00:08 with the installed build of commit 759
 menu). **Studio was only ever started by Premiere's "Open in Reflekt Studio…" button**, never from a shell, so all
 scene writes went to the real `%LOCALAPPDATA%\Reflekt`. I confirmed no Packages\…\LocalCache copy of the scene files
 was created. Logs: `Adobe_Premiere_Pro-20261017-233826.log`, `Reflekt_Studio-20261017-233835.log`.
-Screenshots and outputs: `C:\Users\kutay\Videos\reflekt-m3-test\` (`shots\`, `C_hdr10_pq.mp4`, `D_mono_x264.mp4`).
+Screenshots and outputs: `%USERPROFILE%\Videos\reflekt-m3-test\` (`shots\`, `C_hdr10_pq.mp4`, `D_mono_x264.mp4`).
 
 ## Summary
 

@@ -280,8 +280,8 @@ QVariantMap Studio::previewQuick(const QVariantMap& settings) const {
         if (n["type"] == "encoder" && d["media"] == "video") video = d["encoder"].toString();
         if (n["type"] == "muxer") container = d["format"].toString();
     }
-    return {{"mbPerMinute", e.mbPerMinute}, {"low", e.lowMbPerMinute}, {"high", e.highMbPerMinute},
-            {"notes", r.notes}, {"video", video}, {"container", container}};
+    return {{"mbPerMinute", e.targetSizeMB > 0 ? 0.0 : e.mbPerMinute}, {"low", e.lowMbPerMinute}, {"high", e.highMbPerMinute},
+            {"targetSizeMB", e.targetSizeMB}, {"notes", r.notes}, {"video", video}, {"container", container}};
 }
 
 QString Studio::newQuickScene(const QVariantMap& settings, const QString& name, const QString& description) {

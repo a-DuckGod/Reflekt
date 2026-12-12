@@ -704,6 +704,74 @@ private slots:
         QVERIFY(!noAv1.notes.isEmpty());
     }
 
+    // A size limit: the core sets the bitrate from the export's length when it starts. Discord
+    // fits its free 10 MB upload limit unless told otherwise.
+    void quickTargetSize() {
+        QuickSettings d; d.platform = "discord";
+        QCOMPARE(d.effectiveTargetMB(), 10);
+        for (const QSet<QString>& have : {allEncoders_, cpuOnly_}) {
+            QuickSettings s; s.platform = "youtube"; s.targetSizeMB = 25; s.videoMbps = 12;
+            const QJsonObject venc = firstOfType(generateQuick(s, have).scene, "encoder", "video")["data"].toObject();
+            QCOMPARE(venc["global"].toObject()["targetSizeMB"].toInt(), 25);
+            QVERIFY(!venc["global"].toObject().contains("bitrate"));
+            QVERIFY(!venc["global"].toObject().contains("maxrate"));
+            for (const char* k : {"cq", "crf", "global_quality", "qp_p"}) QVERIFY2(!venc["options"].toObject().contains(k), k);
+        }
+        const QJsonObject discord = generateQuick(d, allEncoders_).scene;
+        QCOMPARE(firstOfType(discord, "encoder", "video")["data"].toObject()["global"].toObject()["targetSizeMB"].toInt(), 10);
+        QCOMPARE(estimateSize(discord).targetSizeMB, 10.0);
+        QuickSettings off; off.platform = "discord"; off.targetSizeMB = 0;
+        QVERIFY(!firstOfType(generateQuick(off, allEncoders_).scene, "encoder", "video")["data"].toObject()["global"].toObject().contains("targetSizeMB"));
+        // -1 (the platform's default) is saved as null, 0 and sizes as numbers
+        QVERIFY(d.toJson(false)["targetSizeMB"].isNull());
+        QCOMPARE(QuickSettings::fromJson(off.toJson(false)).targetSizeMB, 0);
+        QCOMPARE(QuickSettings::fromJson(QJsonObject{{"targetSizeMB", 99999}}).targetSizeMB, 4000);
+        QCOMPARE(QuickSettings::fromJson(QJsonObject{{"targetSizeMB", QJsonValue::Null}}).targetSizeMB, -1);
+        // SVT-AV1 won't take a max rate beside a bitrate: none in bitrate modes (fixed, Discord's, size target)
+        for (const QString p : {"youtube", "discord"}) {
+            QuickSettings av; av.platform = p; av.codec = "av1"; av.preferHardware = false; av.videoMbps = 8; av.targetSizeMB = 0;
+            const QJsonObject g = firstOfType(generateQuick(av, cpuOnly_ + QSet<QString>{"libsvtav1"}).scene, "encoder", "video")["data"].toObject()["global"].toObject();
+            QVERIFY2(g.contains("bitrate") && !g.contains("maxrate"), qPrintable(p));
+        }
+        // ProRes can't aim at a size: left out, with a note
+        QuickSettings pr; pr.codec = "prores"; pr.targetSizeMB = 50;
+        const QuickResult prr = generateQuick(pr, allEncoders_);
+        QVERIFY(!firstOfType(prr.scene, "encoder", "video")["data"].toObject()["global"].toObject().contains("targetSizeMB"));
+        QVERIFY(!prr.notes.isEmpty());
+    }
+
+    // Loudness: a loudnorm filter between the audio input and its encoder; masters keep the mix.
+    void quickLoudness() {
+        QuickSettings s; s.loudness = "podcast";
+        const QJsonObject scene = generateQuick(s, allEncoders_).scene;
+        QJsonObject loud;
+        for (const auto& v : scene["nodes"].toArray())
+            if (v.toObject()["data"].toObject()["filter"] == "loudnorm") loud = v.toObject();
+        QVERIFY(!loud.isEmpty());
+        QCOMPARE(loud["data"].toObject()["options"].toObject()["I"].toString(), QString("-16"));
+        bool in = false, out = false;
+        for (const auto& v : scene["links"].toArray()) {
+            const QJsonObject l = v.toObject();
+            if (l["from"].toObject()["node"] == "ain" && l["to"].toObject()["node"] == loud["id"]) in = true;
+            if (l["from"].toObject()["node"] == loud["id"] && l["to"].toObject()["node"] == "aenc") out = true;
+        }
+        QVERIFY(in && out);
+        QVERIFY(structurallyValid(scene, "loudness"));
+        QCOMPARE(QuickSettings::fromJson(s.toJson(false)).loudness, QString("podcast"));
+        QCOMPARE(QuickSettings::fromJson(QJsonObject{{"loudness", "deafening"}}).loudness, QString("off"));
+        QuickSettings a; a.platform = "audio-master"; a.loudness = "broadcast";
+        bool audioOnlyLoud = false;
+        for (const auto& v : generateQuick(a, allEncoders_).scene["nodes"].toArray())
+            if (v.toObject()["data"].toObject()["options"].toObject()["I"] == "-23") audioOnlyLoud = true;
+        QVERIFY(audioOnlyLoud);
+        QuickSettings m; m.platform = "master-intermediate"; m.loudness = "youtube";
+        const QuickResult mr = generateQuick(m, allEncoders_);
+        for (const auto& v : mr.scene["nodes"].toArray()) QVERIFY(v.toObject()["data"].toObject()["filter"] != "loudnorm");
+        QVERIFY(!mr.notes.isEmpty());
+        QuickSettings off;
+        for (const auto& v : generateQuick(off, allEncoders_).scene["nodes"].toArray()) QVERIFY(v.toObject()["data"].toObject()["filter"] != "loudnorm");
+    }
+
     // ---------------- Scene assistant ----------------
     void aiExtractJson() {
         QCOMPARE(extractJsonObject("```json\n{\"a\":1}\n```")["a"].toInt(), 1);
@@ -751,6 +819,32 @@ private slots:
         QVERIFY(o.explanation.contains("1440p"));
         QCOMPARE(replyToMap(o)["settings"].toMap()["resolution"].toInt(), 1440);
         QVERIFY(buildSystemPrompt("x").contains("\"codec\""));
+    }
+    void aiTargetSize() {
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"discord","targetSizeMB":25}})").settings.targetSizeMB, 25);
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"discord","targetSizeMB":null}})").settings.targetSizeMB, -1);
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"discord"}})").settings.targetSizeMB, -1);
+        const QStringList nv{"nvenc"};
+        QCOMPARE(offlineRules("clip for discord, it has to be under 25 MB", nv).settings.targetSizeMB, 25);
+        QCOMPARE(offlineRules("discord clip, I have nitro", nv).settings.targetSizeMB, 0);
+        QCOMPARE(offlineRules("youtube at 20 mbps", nv).settings.targetSizeMB, -1);
+        QCOMPARE(offlineRules("youtube at 20 mb/s", nv).settings.targetSizeMB, -1);
+        QVERIFY(offlineRules("fit it in 8mb", nv).explanation.contains("8 MB"));
+        QCOMPARE(replyToMap(offlineRules("under 50 megabytes", nv))["settings"].toMap()["targetSizeMB"].toInt(), 50);
+        QVERIFY(buildSystemPrompt("x").contains("targetSizeMB"));
+    }
+    void aiLoudness() {
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"youtube","loudness":"EBU"}})").settings.loudness, QString("broadcast"));
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"youtube","loudness":"podcast"}})").settings.loudness, QString("podcast"));
+        QCOMPARE(parseReply(R"({"action":"apply","settings":{"platform":"youtube"}})").settings.loudness, QString("off"));
+        const QStringList nv{"nvenc"};
+        QCOMPARE(offlineRules("youtube video, normalize the audio", nv).settings.loudness, QString("youtube"));
+        QCOMPARE(offlineRules("podcast episode with consistent volume", nv).settings.loudness, QString("podcast"));
+        QCOMPARE(offlineRules("tv spot, EBU R128 loudness", nv).settings.loudness, QString("broadcast"));
+        QCOMPARE(offlineRules("youtube 4k60 at 20 mbps", nv).settings.loudness, QString("off"));
+        QVERIFY(offlineRules("normalize the audio for youtube", nv).explanation.contains("LUFS"));
+        QCOMPARE(replyToMap(offlineRules("normalize loudness", nv))["settings"].toMap()["loudness"].toString(), QString("youtube"));
+        QVERIFY(buildSystemPrompt("x").contains("loudness"));
     }
     void aiOfflineRules() {
         const QStringList nv{"nvenc"};

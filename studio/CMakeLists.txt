@@ -82,6 +82,7 @@ add_custom_command(TARGET ReflektStudio POST_BUILD
           --no-system-d3d-compiler --no-opengl-sw --skip-plugin-types qmltooling,generic,networkinformation,tls,iconengines
           "$<TARGET_FILE:ReflektStudio>" > "${CMAKE_BINARY_DIR}/windeployqt.log"
   COMMENT "Deploying the Qt runtime next to ReflektStudio.exe")
+set_property(TARGET ReflektStudio PROPERTY JOB_POOL_LINK qt_deploy)  # the deploy runs in the link step
 
 if(REFLEKT_BUILD_TESTS)
   add_executable(studio-tests tests/studio_tests.cpp)

@@ -13,6 +13,7 @@ struct SizeEstimate {
     double mbPerMinute = 0;   // best guess
     double lowMbPerMinute = 0, highMbPerMinute = 0;
     double videoMbps = 0, audioKbps = 0;
+    double targetSizeMB = 0;  // a video encoder's size limit: the file stays under it whatever its length
     QString basis;            // e.g. "1920×1080 at 60 fps, CQ 19"
 };
 

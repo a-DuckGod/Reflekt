@@ -3,8 +3,14 @@
 #include "context.h"
 #include "util.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <dxgi.h>
+#else
+#include <sys/utsname.h>
+#include <unistd.h>
+#include <fstream>
+#endif
 
 #include <chrono>
 #include <cstring>
@@ -142,6 +148,23 @@ bool is_hw_encoder_name(const std::string& n) {
     for (const char* suf : {"_nvenc", "_amf", "_qsv", "_mf", "_vaapi", "_vulkan", "_d3d12va", "_videotoolbox"})
         if (n.size() > strlen(suf) && n.compare(n.size() - strlen(suf), strlen(suf), suf) == 0) return true;
     return false;
+}
+
+// A size limit ("fit in N MB") works by setting the bitrate, so it needs an encoder that keeps
+// to one. Lossless codecs don't, nor do the intermediate codecs whose rate comes from their
+// profile (ProRes, DNxHD/HR, CineForm, HAP), DV with its fixed rate, or the image codecs set by
+// quality (JPEG 2000, JPEG-LS, WebP, OpenEXR).
+bool can_aim_at_bitrate(const AVCodec* c) {
+    if (!c || c->type != AVMEDIA_TYPE_VIDEO) return false;
+    switch (c->id) {
+    case AV_CODEC_ID_PRORES: case AV_CODEC_ID_DNXHD: case AV_CODEC_ID_CFHD: case AV_CODEC_ID_HAP: case AV_CODEC_ID_DVVIDEO:
+    case AV_CODEC_ID_JPEG2000: case AV_CODEC_ID_JPEGLS: case AV_CODEC_ID_WEBP: case AV_CODEC_ID_EXR:
+        return false;
+    default:
+        break;
+    }
+    const AVCodecDescriptor* d = avcodec_descriptor_get(c->id);
+    return !(d && (d->props & AV_CODEC_PROP_LOSSLESS) && !(d->props & AV_CODEC_PROP_LOSSY));
 }
 
 namespace {
@@ -316,6 +339,7 @@ std::string capabilities_json(rk_context* ctx, bool force) {
             for (auto f : supported<AVPixelFormat>(c, AV_CODEC_CONFIG_PIX_FORMAT))
                 if (auto n = av_get_pix_fmt_name(f)) pf.push_back(n);
             e["pixelFormats"] = pf;
+            e["sizeTarget"] = can_aim_at_bitrate(c);  // can take a size limit ("Fit in (MB)")
         } else {
             json sf = json::array(), sr = json::array(), cl = json::array();
             for (auto f : supported<AVSampleFormat>(c, AV_CODEC_CONFIG_SAMPLE_FORMAT))
@@ -382,6 +406,19 @@ std::string capabilities_json(rk_context* ctx, bool force) {
 
 std::string system_info_json(rk_context* ctx) {
     json j;
+#ifndef _WIN32
+    // POSIX (the sanitizer builds): enough to label a log.
+    utsname u{};
+    j["os"] = uname(&u) == 0 ? std::format("{} {}", u.sysname, u.release) : "POSIX";
+    std::string cpu_name;
+    std::ifstream cpuinfo("/proc/cpuinfo");
+    for (std::string line; cpu_name.empty() && std::getline(cpuinfo, line);)
+        if (line.starts_with("model name") && line.find(':') != std::string::npos) cpu_name = line.substr(line.find(':') + 2);
+    j["cpu"] = cpu_name;
+    j["logicalCores"] = sysconf(_SC_NPROCESSORS_ONLN);
+    j["ramGB"] = (double)sysconf(_SC_PHYS_PAGES) * (double)sysconf(_SC_PAGE_SIZE) / (1024.0 * 1024 * 1024);
+    json gpus = json::array();
+#else
     // OS
     using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOEXW*);
     OSVERSIONINFOEXW vi{sizeof vi};
@@ -415,6 +452,7 @@ std::string system_info_json(rk_context* ctx) {
         }
         fac->Release();
     }
+#endif
     j["gpus"] = gpus;
     j["ffmpeg"] = {{"version", ctx->ffmpeg.version},
                    {"dir", ctx->ffmpeg.dir},

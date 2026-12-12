@@ -312,7 +312,7 @@ Rectangle {
                 valueText: value >= 90 ? qsTr("Looks like the original") : value >= 70 ? qsTr("High") : value >= 40 ? qsTr("Balanced") : qsTr("Small")
                 leftText: qsTr("Smaller file")
                 rightText: qsTr("Visually lossless")
-                enabled: !(box.draft.videoMbps > 0) || box.draft.codec === "prores"
+                enabled: (!(box.draft.videoMbps > 0) && draftOptions.targetMB === 0) || box.draft.codec === "prores"
                 onMoved: box.setDraft("quality", Math.round(value))
             }
             LabeledSlider {
@@ -369,7 +369,8 @@ Rectangle {
                     spacing: Theme.s3
                     Icon { name: "info"; size: 14; color: Theme.accentText }
                     Text {
-                        text: box.preview.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(box.preview.mbPerMinute.toFixed(box.preview.mbPerMinute < 10 ? 1 : 0)) : ""
+                        text: box.preview.targetSizeMB ? qsTr("At most %1 MB").arg(box.preview.targetSizeMB)
+                            : box.preview.mbPerMinute ? qsTr("≈ %1 MB per minute").arg(box.preview.mbPerMinute.toFixed(box.preview.mbPerMinute < 10 ? 1 : 0)) : ""
                         color: Theme.text
                         font.weight: Font.DemiBold
                     }

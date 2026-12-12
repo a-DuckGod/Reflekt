@@ -7,7 +7,14 @@
 #include "trust.h"
 #include "vuya420.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <ctime>
+#include <thread>
+#endif
+
+#include <climits>
 
 #include <algorithm>
 #include <cmath>
@@ -333,6 +340,9 @@ std::string leftover(AVDictionary* d) {
 
 // Physical cores (not SMT threads); 0 (swscale picks) if Windows can't say.
 int physical_cores() {
+#ifndef _WIN32
+    return (int)std::thread::hardware_concurrency();  // logical; only the sanitizer builds run here
+#else
     static const int n = [] {
         DWORD len = 0;
         GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
@@ -345,6 +355,7 @@ int physical_cores() {
         return cores;
     }();
     return n;
+#endif
 }
 
 // Threads for vuya_to_yuv420p: half the physical cores, at most 4, so Premiere keeps the
@@ -358,10 +369,16 @@ double ms_since(Clock::time_point t) { return std::chrono::duration<double, std:
 
 // CPU time (user + kernel) the calling thread has used so far, in ms.
 double thread_cpu_ms() {
+#ifdef _WIN32
     FILETIME c, e, k, u;
     if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
     auto ms = [](FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e4; };
     return ms(k) + ms(u);
+#else
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+#endif
 }
 
 // How many host frames a video chain may hold waiting for its filter graph: enough to
@@ -390,6 +407,8 @@ bool chain_wants_alpha(const Chain& ch, const rk_stream_info& v) {
                                              host_av_format(v.pixel_format, true), host_format_depth(v.pixel_format), true);
     return dst == AV_PIX_FMT_NONE || fmt_has_alpha(dst);
 }
+
+bool apply_target_size(rk_export* ex, ChainRt& c, const json& g);
 
 bool build_chain(rk_export* ex, ChainRt& c) {
     const Node& enc_node = *c.chain->encoder;
@@ -576,11 +595,113 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         if (av_opt_set(e, opt, g[k].get<std::string>().c_str(), 0) < 0)
             ex->ctx->log.log(RK_LOG_WARN, "{}: invalid {} '{}'", enc_node.label, k, g[k].get<std::string>());
     }
+    if (c.video && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() && !apply_target_size(ex, c, g)) return false;
     if (enc_node.data.value("allowExperimental", false)) e->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
     for (auto& [t, idx] : c.outs)
         if (t->oc->oformat->flags & AVFMT_GLOBALHEADER) e->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     c.src_prim = e->color_primaries;
     c.src_trc = e->color_trc;
+    return true;
+}
+
+// Bits per second an audio chain adds to its file, for a size target: the scene's bitrate,
+// else 192 kb/s for a lossy encoder at its own default, else (PCM, lossless) the uncompressed
+// rate, which lossless codecs stay under.
+int64_t audio_budget_bps(const rk_export* ex, const ChainRt& a) {
+    const Node& n = *a.chain->encoder;
+    const json g = n.data.value("global", json::object());
+    if (g.is_object() && g.contains("bitrate") && g["bitrate"].is_string()) {
+        CodecCtxPtr tmp(avcodec_alloc_context3(nullptr));
+        if (tmp && av_opt_set(tmp.get(), "b", g["bitrate"].get<std::string>().c_str(), 0) >= 0 && tmp->bit_rate > 0) return tmp->bit_rate;
+    }
+    const AVCodec* codec = avcodec_find_encoder_by_name(n.str("encoder").c_str());
+    const AVCodecDescriptor* d = codec ? avcodec_descriptor_get(codec->id) : nullptr;
+    if (d && !(d->props & AV_CODEC_PROP_LOSSLESS)) return 192'000;
+    const AudioIn& in = ex->audio_in[a.host_audio];
+    int rate = in.info.sample_rate, channels = in.info.channels;
+    const json& sr = n.data.value("sampleRate", json());
+    if (sr.is_number_integer() && sr.get<int>() > 0) rate = sr.get<int>();
+    AVChannelLayout l{};
+    if (const std::string cl = n.str("channelLayout"); !cl.empty() && av_channel_layout_from_string(&l, cl.c_str()) >= 0) channels = l.nb_channels;
+    av_channel_layout_uninit(&l);
+    const int bits = codec ? av_get_bits_per_sample(codec->id) : 0;
+    return (int64_t)rate * channels * (bits > 0 ? bits : 24);
+}
+
+// "targetSizeMB": the file this video goes into stays at or under that size (MB = 1,000,000
+// bytes, so a "10 MB" upload limit holds in MiB too). The video gets what is left per second
+// of the export once the audio in the same file and a margin are taken off: 5 % for the
+// container and single-pass rate control, which lands within a few per cent of its average,
+// and 32 KB for headers. Peaks may go 25 % over the average, inside a 2-second buffer.
+// Video streams in the same file share the smallest limit among them; validation refuses a
+// file where one of them has none.
+bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
+    const Node& n = *c.chain->encoder;
+    AVCodecContext* e = c.enc.get();
+    double mb = g["targetSizeMB"].get<double>();  // validated: a number above 0
+    const rk_stream_info& v = ex->video;
+    if (v.total_frames <= 0) {
+        if (e->bit_rate > 0) {
+            ex->ctx->log.log(RK_LOG_WARN, "{}: the host didn't say how long the export is, so the {} MB size target is ignored and the scene's bitrate used",
+                             n.label, mb);
+            return true;
+        }
+        ex->fail(n.label + ": a size target needs the length of the export, and this host doesn't give it. Set a bitrate instead.");
+        return false;
+    }
+    const double secs = (double)v.total_frames * v.fps_den / v.fps_num;
+    // Two passes (Transcode, x264/x265) land within a percent or so of the bitrate asked for,
+    // one pass within a few: a 2 % margin instead of 5 %.
+    const bool x264 = strcmp(e->codec->name, "libx264") == 0, x265 = strcmp(e->codec->name, "libx265") == 0;
+    const bool two_pass = ex->pass > 0 && !ex->pass_dir.empty() && (x264 || x265) && !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>());
+    const auto bits_for = [&](double limit_mb) { return limit_mb * 1e6 * 8 * (two_pass ? 0.98 : 0.95) - 32768.0 * 8; };
+    // Per file this video goes into: the smallest limit among its video streams, less that file's
+    // audio, shared by its video streams. The tightest file sets the bitrate.
+    int64_t video = INT64_MAX, audio = 0;
+    const double own_mb = mb;
+    for (auto& [t, idx] : c.outs) {
+        int64_t sum = 0;
+        int videos = 0;
+        double file_mb = own_mb;
+        for (auto& o : ex->chains)
+            for (auto& [t2, i2] : o->outs)
+                if (t2 == t) {
+                    if (o->video) {
+                        ++videos;
+                        if (const double m = size_target_mb(*o->chain->encoder); m > 0) file_mb = std::min(file_mb, m);
+                    } else if (o->host_audio >= 0) {
+                        sum += audio_budget_bps(ex, *o);
+                    }
+                }
+        const int64_t share = ((int64_t)(bits_for(file_mb) / secs) - sum) / std::max(1, videos);
+        if (share < video) { video = share; audio = sum; mb = file_mb; }
+    }
+    if (video == INT64_MAX) video = (int64_t)(bits_for(own_mb) / secs);
+    constexpr int64_t kMinVideo = 64'000;
+    if (video < kMinVideo) {
+        ex->ctx->log.log(RK_LOG_WARN, "{}: {} MB is too small for {:.0f} s with {} kb/s of audio; the video gets {} kb/s, so the file will be larger",
+                         n.label, mb, secs, audio / 1000, kMinVideo / 1000);
+        video = kMinVideo;
+    }
+    e->bit_rate = video;
+    const bool svt = strcmp(e->codec->name, "libsvtav1") == 0;
+    // SVT-AV1 takes a max rate only with crf ("capped CRF") and refuses to open otherwise.
+    e->rc_max_rate = svt ? 0 : video + video / 4;
+    // Its one-pass VBR also lets the rate sag far below the target (CI: 70 % of a 10 s budget
+    // used); undershoot-pct=0 makes it correct that (83 % on the same clip, never over). Only
+    // when the scene doesn't pass SVT-AV1 parameters of its own.
+    if (const json& o = n.data.value("options", json::object()); svt && !(o.is_object() && o.contains("svtav1-params")))
+        av_opt_set(e->priv_data, "svtav1-params", "undershoot-pct=0", 0);
+    e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, video * 2);
+    if (two_pass) {
+        // The encoder's own statistics file: written in pass 1 (x264 with its fast first-pass
+        // settings), read in pass 2. One per encoder node; the folder goes when the job ends.
+        const std::string stats = ex->pass_dir + "/" + n.id + ".stats";
+        e->flags |= ex->pass == 1 ? AV_CODEC_FLAG_PASS1 : AV_CODEC_FLAG_PASS2;
+        av_opt_set(e->priv_data, x264 ? "stats" : "x265-stats", stats.c_str(), 0);
+    }
+    ex->ctx->log.log(RK_LOG_INFO, "{}: fitting {} MB over {:.1f} s: video {} kb/s, audio {} kb/s{}", n.label, mb, secs, video / 1000, audio / 1000,
+                     two_pass ? std::format(" (two-pass, pass {})", ex->pass) : std::string());
     return true;
 }
 
@@ -907,16 +1028,22 @@ void close_targets(rk_export* ex, bool write_trailer) {
 void delete_partial_files(rk_export* ex) {
     for (auto& t : ex->targets)
         if (t->is_file && t->created_file) {
+#ifdef _WIN32
             if (DeleteFileW(long_path(widen(t->url)).c_str())) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
             else if (GetLastError() != ERROR_FILE_NOT_FOUND)
                 ex->ctx->log.log(RK_LOG_WARN, "could not remove partial file {} (Windows error {})", t->url, GetLastError());
+#else
+            std::error_code ec;
+            if (std::filesystem::remove(std::filesystem::path(t->url), ec)) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
+            else if (ec) ex->ctx->log.log(RK_LOG_WARN, "could not remove partial file {} ({})", t->url, ec.message());
+#endif
         }
 }
 
 // After a successful export: tokens describing the result, then each enabled
 // post-process node in scene order.
 void run_postprocessing(rk_export* ex, int64_t video_frames) {
-    if (ex->graph.postprocess.empty() || (ex->flags & RK_EXPORT_NULL_OUTPUT)) return;
+    if (ex->graph.postprocess.empty() || (ex->flags & RK_EXPORT_NULL_OUTPUT) || ex->pass == 1) return;
     TokenContext tc = ex->tokens;
     std::string first_file;
     for (auto& t : ex->targets)
@@ -1097,8 +1224,9 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
             auto t = std::make_unique<MuxTarget>();
             t->muxer = rm.muxer;
             t->output = o;
-            if (o->type == NodeType::OutputFile) {
-                if (ex->flags & RK_EXPORT_NULL_OUTPUT) {
+            const bool discard = ex->pass == 1;  // the analysis pass of a two-pass encode writes nothing
+            if (o->type == NodeType::OutputFile || discard) {
+                if ((ex->flags & RK_EXPORT_NULL_OUTPUT) || discard) {
                     t->url = "NUL";
                     t->is_file = false;
                 } else {
@@ -1117,7 +1245,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                 t->is_file = false;
                 t->fail_on_error = o->data.value("failExportOnError", false);
             }
-            const char* fmt = (ex->flags & RK_EXPORT_NULL_OUTPUT) && o->type == NodeType::OutputFile ? "null" : nullptr;
+            const char* fmt = ((ex->flags & RK_EXPORT_NULL_OUTPUT) && o->type == NodeType::OutputFile) || discard ? "null" : nullptr;
             std::string mf = rm.muxer->str("format");
             int r = avformat_alloc_output_context2(&t->oc, nullptr, fmt ? fmt : mf.c_str(), t->url.c_str());
             if (r < 0 || !t->oc) {
@@ -1257,7 +1385,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
         }
         t->header_written = true;
         ctx->log.log(RK_LOG_INFO, "output {} ({}, {} streams)", t->url, t->oc->oformat->name, t->oc->nb_streams);
-        if (t->output->type == NodeType::OutputNetwork) {
+        if (t->output->type == NodeType::OutputNetwork && ex->pass != 1) {
             // ~10 s of packets at 60 fps with audio; beyond that a non-fatal output is dropped.
             t->packets = std::make_unique<BoundedQueue<PacketPtr>>(1500);
             t->writer = std::thread(network_writer, ex.get(), t.get());
@@ -1285,12 +1413,15 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
 
 }  // namespace
 
-rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt) {
+rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt, int pass,
+                       const std::string& pass_dir) {
     PhaseScope ps(RK_PHASE_PRE_INIT);
     if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
     auto ex = std::make_unique<rk_export>();
     ex->ctx = ctx;
     ex->native_fmt = native_fmt;
+    ex->pass = pass;
+    ex->pass_dir = pass_dir;
     try {
         return begin_export(ctx, d, ex, out);
     } catch (const std::exception& e) {

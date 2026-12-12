@@ -2,7 +2,11 @@
 #include "helpers.h"
 #include "vuya420.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <ctime>
+#endif
 #include <doctest/doctest.h>
 
 #include <chrono>
@@ -145,10 +149,16 @@ TEST_CASE("VUYA -> yuv420p fast path speed (1080p, informational)") {
     }
     // Threads kept between frames (what an export uses) against threads started per frame.
     auto cpu_ms = [] {
+#ifdef _WIN32
         FILETIME c, e, k, u;
         GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u);
         auto t = [](FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e4; };
         return t(k) + t(u);
+#else
+        timespec ts{};
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+        return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+#endif
     };
     for (int threads : {3, 4}) {
         FramePtr a = alloc(AV_PIX_FMT_YUV420P, 1920, 1080), b = alloc(AV_PIX_FMT_YUV420P, 1920, 1080);
