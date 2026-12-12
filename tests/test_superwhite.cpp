@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -145,17 +146,25 @@ TEST_CASE("super-whites above 940 reach a 10-bit file from P010 and from float V
 // HDR exports get RGB frames from Premiere (16-bit by default, float as the fallback), and
 // PQ puts 10,000 nits at RGB 1.0, which is limited-range Y 940. Nothing real lies above that,
 // so a super-white in HDR can only be an RGB value over 1.0. This pins down what happens to
-// one: it lands where white does, with no wrap-around or overflow into lower codes.
+// one: it lands where white does, with no wrap-around or overflow (and float below 0 lands
+// at black, not under it).
 //
-// White itself lands at 943, not 940. That is FFmpeg 8.1's swscale: it converts every RGB
-// format deeper than 8 bits (10/12/16-bit and float) to limited-range YUV with about 0.35 %
-// too much gain (the ffmpeg command line does the same; 8-bit RGB lands at 940). See
-// docs/M5-followup.md. The check allows those 3 codes so it holds both before and after a fix.
-TEST_CASE("HDR: RGB values above 1.0 land at white and no higher") {
-    const float levels[4] = {0.0f, 1.0f, 1.05f, 1.2f};
-    for (rk_pixel_format pix : {RK_PIX_BGRA16, RK_PIX_BGRA32F}) {  // the default, then the fallback
-        const std::string name = pix == RK_PIX_BGRA16 ? "16-bit BGRA" : "float BGRA";
+// White lands at exactly 940. With FFmpeg 8.1's one-step swscale conversion it was 943 (about
+// 0.35 % too much gain for any RGB deeper than 8 bits); export.cpp now converts deep RGB in
+// two steps. See docs/M5-followup.md.
+TEST_CASE("HDR: RGB values outside 0..1 land at black or white and no further") {
+    struct Case {
+        const char* name;
+        rk_pixel_format pix;
+        bool user_filter;  // float RGB is then clipped in the filter graph, not on import
+    };
+    const Case cases[] = {{"16-bit BGRA", RK_PIX_BGRA16, false}, {"float BGRA", RK_PIX_BGRA32F, false}, {"float BGRA + filter", RK_PIX_BGRA32F, true}};
+    for (const auto& c : cases) {
+        const std::string name = c.name;
         CAPTURE(name);
+        const rk_pixel_format pix = c.pix;
+        // Premiere's 16-bit frames can't go below 0; float ones can.
+        const float levels[4] = {pix == RK_PIX_BGRA16 ? 0.0f : -0.1f, 1.0f, 1.05f, 1.2f};
         std::vector<float> px;
         std::vector<uint16_t> px16;
         EncodeOpts o;
@@ -179,16 +188,99 @@ TEST_CASE("HDR: RGB values above 1.0 land at white and no higher") {
         };
         auto j = simple_scene("ffv1", {{"pixelFormat", "yuv420p10le"}}, "matroska");
         j["nodes"][0]["data"] = {{"colorSpace", "bt2020nc"}, {"colorPrimaries", "bt2020"}, {"colorTransfer", "smpte2084"}, {"colorRange", "tv"}};
-        auto out = out_path(std::string("superwhite-hdr-") + (pix == RK_PIX_BGRA16 ? "16" : "f32") + ".mkv");
+        if (c.user_filter) {  // the bands run across the frame, so a mirror leaves them as they are
+            node(j, "flip", "filter", {{"filter", "hflip"}, {"media", "video"}});
+            for (auto& l : j["links"])
+                if (l["from"]["node"] == "vin") l["to"]["node"] = "flip";
+            link(j, "flip", "venc");
+        }
+        auto out = out_path("superwhite-hdr-" + std::to_string(&c - cases) + ".mkv");
         auto r = encode(j, out, o);
         REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
         auto y = decode_luma(out);
-        const int black = band_luma(y, 0), white = band_luma(y, 1);
-        MESSAGE(name << ": 0 -> " << black << ", 1.0 -> " << white << ", 1.05 -> " << band_luma(y, 2) << ", 1.2 -> " << band_luma(y, 3));
-        CHECK(black == 64);
-        CHECK(white >= 940);
-        CHECK(white <= 943);
-        CHECK(band_luma(y, 2) == white);
-        CHECK(band_luma(y, 3) == white);
+        MESSAGE(name << ": " << levels[0] << " -> " << band_luma(y, 0) << ", 1.0 -> " << band_luma(y, 1) << ", 1.05 -> " << band_luma(y, 2)
+                     << ", 1.2 -> " << band_luma(y, 3));
+        CHECK(band_luma(y, 0) == 64);
+        CHECK(band_luma(y, 1) == 940);
+        CHECK(band_luma(y, 2) == 940);
+        CHECK(band_luma(y, 3) == 940);
+    }
+}
+
+namespace {
+
+// The value most of a band's rows carry in one plane of `w` x `h` (rows at band edges excepted).
+int band_value(const uint16_t* plane, int w, int h, int band) {
+    const int top = band * h / 4 + 2, bottom = (band + 1) * h / 4 - 2;
+    std::vector<uint16_t> v(plane + (ptrdiff_t)top * w, plane + (ptrdiff_t)bottom * w);
+    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+    return v[v.size() / 2];
+}
+
+}  // namespace
+
+// Colours, not only white: deep RGB primaries and a mid grey reach a BT.2020 10-bit file within
+// one code value of the BT.2020 formula. The one-step swscale conversion missed by 2-3 codes.
+TEST_CASE("HDR: deep RGB colours reach 10-bit BT.2020 YUV within one code value") {
+    struct Rgb { float r, g, b; };
+    const Rgb bands[4] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.5f, 0.5f, 0.5f}};
+    const double kr = 0.2627, kb = 0.0593, kg = 1 - kr - kb;
+    for (rk_pixel_format pix : {RK_PIX_BGRA16, RK_PIX_BGRA32F}) {
+        const std::string name = pix == RK_PIX_BGRA16 ? "16-bit BGRA" : "float BGRA";
+        CAPTURE(name);
+        std::vector<float> px;
+        std::vector<uint16_t> px16;
+        EncodeOpts o;
+        o.width = kW;
+        o.height = kH;
+        o.frames = 2;
+        o.pix = pix;
+        o.audio_layout = "";
+        o.color_space = AVCOL_SPC_BT2020_NCL;
+        o.color_primaries = AVCOL_PRI_BT2020;
+        o.color_transfer = AVCOL_TRC_SMPTE2084;
+        o.color_range = AVCOL_RANGE_MPEG;
+        o.frame = [&](const rk_stream_info& info, int64_t, rk_video_frame& f) {
+            px.assign((size_t)info.width * info.height * 4, 0.0f);
+            for (int y = 0; y < info.height; ++y)
+                for (int x = 0; x < info.width; ++x) {
+                    const Rgb& c = bands[band_of_row(y, info.height)];
+                    float* p = &px[((size_t)y * info.width + x) * 4];
+                    p[0] = c.b, p[1] = c.g, p[2] = c.r, p[3] = 1.0f;
+                }
+            std::memset(f.planes, 0, sizeof f.planes);
+            std::memset(f.strides, 0, sizeof f.strides);
+            f.planes[0] = reinterpret_cast<const uint8_t*>(px.data());
+            f.strides[0] = info.width * 4 * (int)sizeof(float);
+            if (pix != RK_PIX_BGRA16) return;
+            px16.resize(px.size());
+            for (size_t i = 0; i < px.size(); ++i) px16[i] = (uint16_t)(px[i] * 32768.0f + 0.5f);
+            f.planes[0] = reinterpret_cast<const uint8_t*>(px16.data());
+            f.strides[0] = info.width * 4 * (int)sizeof(uint16_t);
+        };
+        auto j = simple_scene("ffv1", {{"pixelFormat", "yuv420p10le"}}, "matroska");
+        j["nodes"][0]["data"] = {{"colorSpace", "bt2020nc"}, {"colorPrimaries", "bt2020"}, {"colorTransfer", "smpte2084"}, {"colorRange", "tv"}};
+        auto out = out_path(std::string("hdr-colours-") + (pix == RK_PIX_BGRA16 ? "16" : "f32") + ".mkv");
+        auto r = encode(j, out, o);
+        REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+        std::string raw = run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + out + "\" -frames:v 1 -f rawvideo -pix_fmt yuv420p10le -");
+        const size_t ys = (size_t)kW * kH, cs = (size_t)(kW / 2) * (kH / 2);
+        REQUIRE(raw.size() >= (ys + 2 * cs) * 2);
+        std::vector<uint16_t> yuv(ys + 2 * cs);
+        std::memcpy(yuv.data(), raw.data(), yuv.size() * 2);
+        for (int b = 0; b < 4; ++b) {
+            const Rgb& c = bands[b];
+            const double y = kr * c.r + kg * c.g + kb * c.b;
+            const double want[3] = {64 + 876 * y, 512 + 896 * (c.b - y) / (2 * (1 - kb)), 512 + 896 * (c.r - y) / (2 * (1 - kr))};
+            const int got[3] = {band_value(yuv.data(), kW, kH, b), band_value(yuv.data() + ys, kW / 2, kH / 2, b),
+                                band_value(yuv.data() + ys + cs, kW / 2, kH / 2, b)};
+            MESSAGE(name << ": band " << b << " Y/Cb/Cr " << got[0] << "/" << got[1] << "/" << got[2] << " (want " << want[0] << "/"
+                          << want[1] << "/" << want[2] << ")");
+            for (int i = 0; i < 3; ++i) {
+                CAPTURE(b);
+                CAPTURE(i);
+                CHECK(std::abs(got[i] - want[i]) <= 1.0);
+            }
+        }
     }
 }

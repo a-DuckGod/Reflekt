@@ -8,7 +8,7 @@ three items end in steps for the desktop PC (below).
 |---|---|
 | Clean re-run of the engine benchmark and the x264 check on an idle machine | **Done on Oct 28.** The M5 report's status line was out of date. Reflekt is within 3 % of the ffmpeg command line for h264_nvenc, hevc_nvenc and x264; the "x264 16 % slower" was noise ([M5](M5-report.md#engine-overhead-vs-the-ffmpeg-command-line)). GitHub's December runs agree for six CPU encoders ([benchmarks-2026-12](benchmarks-2026-12.md#engine-overhead-reflekt-against-the-ffmpeg-command-line)). Nothing in this change touches the engine, so there was nothing new to measure. |
 | Audio after a cancelled export | **Reflekt's side ruled out by a test.** The cause is very likely Premiere's. One check in Media Encoder settles it (step A). |
-| Super-whites above 940 | **SDR: proven in the core.** P010 and float VUYA frames keep luma 1000 and 1019 exactly, through the encoder's format conversion into a 10-bit file. **HDR: nothing to keep above white.** Premiere hands HDR over as RGB, where 1.0 is 10,000 nits, and values above 1.0 land at white. **Found on the way:** white from 16-bit or float RGB lands at 943, not 940 (see below). Premiere's own frames still need one check (step B). |
+| Super-whites above 940 | **SDR: proven in the core.** P010 and float VUYA frames keep luma 1000 and 1019 exactly, through the encoder's format conversion into a 10-bit file. **HDR: nothing to keep above white.** Premiere hands HDR over as RGB, where 1.0 is 10,000 nits, and values above 1.0 land at white. **Found and fixed on the way:** white from 16-bit or float RGB landed at 943, not 940 (see below). Premiere's own frames still need one check (step B). |
 | 10-bit SDR against Premiere at matched settings | **Ready to run:** new bench scene `bench-b5` matches Premiere's HEVC Main10 VBR 40/60 (step C). Needs NVENC and Media Encoder. |
 | H.264 NVENC gap (Reflekt 1.2–1.4× Premiere's time) | **Needs the PC.** The December measurements put the rest of the gap on Premiere's own audio render, not on Reflekt's code. Step D separates the two. |
 
@@ -37,15 +37,29 @@ The AAC packets and the decoded sound of every repeat are bit-identical to the f
 
 For HDR, Premiere's frames are RGB. RGB at 1.0, 1.05 and 1.2 all land at the same code as white, with 16-bit and with float frames. There is no wrap-around.
 
-### White from deep RGB lands at 943 (FFmpeg)
+### White from deep RGB landed at 943 (FFmpeg): fixed
 
-White at RGB 1.0 should be luma 940. From 16-bit or float RGB it comes out at 943:
-- **Every deep RGB format does it:** 10-, 12- and 16-bit and float RGB, into 4:2:0 or 4:4:4 YUV, BT.709 or BT.2020. Mid-grey is about 2 codes high (504 for 502), pure red's Cr about 2 high (962 for 960). It is a gain error of about 0.35 %.
+White at RGB 1.0 should be luma 940. From 16-bit or float RGB it came out at 943:
+- **Every deep RGB format did it:** 10-, 12- and 16-bit and float RGB, into 4:2:0 or 4:4:4 YUV, BT.709 or BT.2020. Mid-grey was about 2 codes high (504 for 502), pure red's Cr about 2 high (962 for 960). It is a gain error of about 0.35 %.
 - **It is FFmpeg 8.1's swscale, not Reflekt.** The ffmpeg command line gives the same 943. 8-bit RGB gives 940.
-- **Where it shows in Reflekt:** HDR exports from Premiere (16-bit RGB by default, float as the fallback), SDR exports on the RGB fallbacks (`REFLEKT_PR_RGB=1`, or when Premiere refuses YUV), and probably Transcode of deep RGB sources (not checked). Premiere's YUV frames (VUYA, P010, planar 4:2:0) never go through this conversion and are exact.
-- **Possible fix:** convert in two steps. RGB → 4:4:4 16-bit YUV with swscale's new code (`flags=unstable`), which lands at 940, then 4:4:4 → the encoder's format. It is exact at white, but it adds a pass per frame and uses an option FFmpeg still calls unstable, so it isn't in this change.
+- **Where it showed in Reflekt:** HDR exports from Premiere (16-bit RGB by default, float as the fallback), SDR exports on the RGB fallbacks (`REFLEKT_PR_RGB=1`, or when Premiere refuses YUV), and Transcode of deep RGB sources. Premiere's YUV frames (VUYA, P010, planar 4:2:0) never go through this conversion and were exact already.
 
-The HDR test allows 940 to 943 for white, so it holds before and after such a fix.
+**The fix (core/src/export.cpp):** deep RGB to YUV now converts in two steps. RGB → 4:4:4 16-bit YUV with swscale's newer code (`flags=unstable`), which is exact, then 4:4:4 → the encoder's format (YUV to YUV, same matrix and range). White lands at 940, and white, black, mid-grey and the primaries are within 0.5 code of the formula (they were up to 3 off). `REFLEKT_ONE_STEP_RGB=1` goes back to the old conversion.
+
+The newer code doesn't clip float RGB the way the old one did (1.2 would have become 1023, −0.1 would have become 0), so float RGB is clipped to 0..1 first. That happens for free while the frame is copied in from Premiere when the export has one video stream and no filter of its own; otherwise it is an extra conversion in the filter graph.
+
+**Speed** (the colour conversion alone, ffmpeg 8.1 on one GitHub Windows runner with 4 vCPUs, 7 interleaved rounds per case, median fps; only the ratios carry over to another machine):
+
+| Frames | One step (before) | Two steps (now) |
+|---|---|---|
+| 1080p 16-bit RGB (HDR default) | 146 | 190 |
+| 4K 16-bit RGB | 38 | 48 |
+| 1080p float RGB (HDR fallback) | 194 | 198 |
+| 4K float RGB | 49 | 47 |
+
+With a filter in the scene, or more than one video stream, float RGB gets the extra clipping step, about 20 % slower at 1080p than one step.
+
+Tests: "HDR: RGB values outside 0..1 land at black or white and no further" (16-bit, float, and float with a filter) and "HDR: deep RGB colours reach 10-bit BT.2020 YUV within one code value".
 
 ## Steps for the desktop PC
 

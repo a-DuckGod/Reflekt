@@ -503,10 +503,37 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         // host's push thread and the encoder busy too, 12 slices on 6 cores (i7-8700K)
         // made 1080p60 VUYA -> h264_nvenc 370 fps instead of 400.
         const std::string sws = std::format("scale=threads={}", physical_cores());
-        if (!is_rgb(dst))
-            tail = sws + ":in_color_matrix=" + (is_rgb(src_fmt) ? "auto" : scale_matrix_name(col.space)) +
-                   ":out_color_matrix=" + scale_matrix_name(col.space) +
-                   ":out_range=" + (col.range == AVCOL_RANGE_JPEG ? "pc" : "tv") + ",";
+        const std::string out_matrix = scale_matrix_name(col.space);
+        const std::string out_range = col.range == AVCOL_RANGE_JPEG ? "pc" : "tv";
+        // Deep RGB (16-bit or float, the HDR path) to YUV: FFmpeg 8.1's legacy swscale scales
+        // the result ~0.35% too high (white 943 instead of 940 at 10-bit, primaries off by
+        // 2-3 codes). Its newer conversion code ("unstable" flag) is exact when it goes to
+        // 4:4:4 16-bit, so convert there first, then subsample and drop to the encoder's depth
+        // (YUV to YUV, same matrix and range). Measured on a 4-core runner: 16-bit RGB about
+        // 25-30% faster than one step, float about the same (4K ~5% slower).
+        // REFLEKT_ONE_STEP_RGB=1 goes back to the single conversion (A/B, or if it misbehaves).
+        const bool two_step = !is_rgb(dst) && is_rgb(src_fmt) && depth_of(src_fmt) > 8 && !getenv("REFLEKT_ONE_STEP_RGB");
+        // The one-step conversion clipped float RGB to 0..1; the newer code passes values outside
+        // it through (1.2 became Y 1023, -0.1 became Y 0). Clip first to keep the old behaviour:
+        // for free on import when this is the export's only video chain and no filter of the
+        // user's sees the frame first, else in the graph (float 1080p about 20% slower there).
+        const auto* src_desc = av_pix_fmt_desc_get(src_fmt);
+        if (two_step && src_desc && (src_desc->flags & AV_PIX_FMT_FLAG_FLOAT)) {
+            const auto video_chains = std::ranges::count_if(ex->graph.chains, [](const Chain& ch) { return ch.input->type == NodeType::InputVideo; });
+            if (!native && video_chains == 1 && filter_start == c.chain->filters.size()) {
+                ex->import_clamp_float = true;
+                ex->ctx->log.log(RK_LOG_INFO, "{}: float RGB is clipped to 0..1 on import", enc_node.label);
+            } else
+                tail = sws + ":flags=bicubic+unstable,format=pix_fmts=" + (fmt_has_alpha(src_fmt) ? "gbrap16le" : "gbrp16le") + ",";
+        }
+        if (two_step)
+            tail += sws + ":flags=bicubic+unstable:in_color_matrix=auto:out_color_matrix=" + out_matrix + ":out_range=" + out_range +
+                   ",format=pix_fmts=" + (fmt_has_alpha(dst) ? "yuva444p16le" : "yuv444p16le") + "," + sws +
+                   ":in_color_matrix=" + out_matrix + ":out_color_matrix=" + out_matrix + ":in_range=" + out_range +
+                   ":out_range=" + out_range + ",";
+        else if (!is_rgb(dst))
+            tail = sws + ":in_color_matrix=" + (is_rgb(src_fmt) ? "auto" : out_matrix) + ":out_color_matrix=" + out_matrix +
+                   ":out_range=" + out_range + ",";
         else
             tail = sws + ",";
         tail += std::string("format=pix_fmts=") + av_get_pix_fmt_name(dst);
@@ -1511,7 +1538,7 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
         return export_push_frame(ex, std::move(f));
     }
     std::string err;
-    FramePtr f = import_video_frame(ex->video, *fr, err, &ex->frame_pool, ex->import_alpha);
+    FramePtr f = import_video_frame(ex->video, *fr, err, &ex->frame_pool, ex->import_alpha, ex->import_clamp_float);
     if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
     ex->push_import_ms += ms_since(t0);
     if (!f) {
