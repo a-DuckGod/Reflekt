@@ -86,7 +86,7 @@ Item {
                 }
                 Text { text: qsTr("Name"); color: Theme.text2 }
                 RowLayout {
-                    TextField {
+                    Field {
                         Layout.preferredWidth: 220
                         text: app.namePattern
                         font.family: Theme.mono

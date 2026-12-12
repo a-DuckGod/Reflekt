@@ -6,10 +6,15 @@ import Reflekt.Ui
 Item {
     id: page
     property string updateBlock: ""  // why updating must wait (see Main.qml)
+    ScrollView {
+        id: sv
+        anchors.fill: parent
+        contentWidth: availableWidth
+        clip: true
     ColumnLayout {
         x: Theme.s4
         y: Theme.s4
-        width: Math.min(640, parent.width - 2 * Theme.s4)
+        width: Math.min(640, sv.availableWidth - 2 * Theme.s4)
         spacing: Theme.s2
 
         Text { text: qsTr("Settings"); color: Theme.text; font.pixelSize: Theme.title; font.family: Theme.fontDisplay; font.weight: Font.DemiBold }
@@ -22,7 +27,7 @@ Item {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.text3
-            font.pixelSize: 11
+            font.pixelSize: Theme.caption
             text: qsTr("One at a time is usually fastest: each encode already uses every CPU core. Two can help when a GPU encoder (NVENC) is waiting on decoding.")
         }
         RowLayout {
@@ -40,7 +45,7 @@ Item {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.text3
-            font.pixelSize: 11
+            font.pixelSize: Theme.caption
             text: qsTr("The graphics card (NVIDIA, AMD or Intel) decodes HEVC as fast as a fast processor or faster, with a fraction of its work. H.264 decodes faster on a fast processor, so HEVC only is the default; Always also takes H.264, AV1 and VP9 off the processor, which helps on a laptop or with several files at the same time.")
         }
         SectionHeader { text: qsTr("Appearance") }
@@ -74,5 +79,7 @@ Item {
             color: Theme.text2
             text: qsTr("Reflekt Transcode re-encodes existing files with the same scenes as the Premiere Pro exporter, through the same engine. Free software under the GNU GPL v3. FFmpeg %1.").arg(app.ffmpeg.version || "")
         }
+        Item { implicitHeight: Theme.s4 }
+    }
     }
 }

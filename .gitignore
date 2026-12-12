@@ -8,3 +8,4 @@ out/
 *.user
 .vs/
 build-asan/
+__pycache__/

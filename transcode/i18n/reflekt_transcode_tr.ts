@@ -339,47 +339,52 @@
         <translation>İzlenen klasörler</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="65"/>
+        <location filename="../qml/Main.qml" line="66"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="77"/>
+        <location filename="../qml/Main.qml" line="69"/>
+        <source>Page</source>
+        <translation>Sayfa</translation>
+    </message>
+    <message>
+        <location filename="../qml/Main.qml" line="76"/>
         <source>%1 waiting · %2 running · %3 done · %4 failed</source>
         <translation>%1 bekliyor · %2 çalışıyor · %3 bitti · %4 başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="79"/>
+        <location filename="../qml/Main.qml" line="78"/>
         <source>Cancel all</source>
         <translation>Tümünü iptal et</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="82"/>
+        <location filename="../qml/Main.qml" line="81"/>
         <source>Pause</source>
         <translation>Duraklat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="82"/>
+        <location filename="../qml/Main.qml" line="81"/>
         <source>Start</source>
         <translation>Başlat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="86"/>
+        <location filename="../qml/Main.qml" line="85"/>
         <source>Finish the running files, start no new ones (Ctrl+Enter)</source>
         <translation>Çalışan dosyaları bitir, yenisini başlatma (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="86"/>
+        <location filename="../qml/Main.qml" line="85"/>
         <source>Start the queue (Ctrl+Enter)</source>
         <translation>Kuyruğu başlat (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="99"/>
+        <location filename="../qml/Main.qml" line="101"/>
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/Main.qml" line="124"/>
+        <location filename="../qml/Main.qml" line="126"/>
         <source>Watching %n folder(s)</source>
         <translation>
             <numerusform>%n klasör izleniyor</numerusform>
@@ -721,91 +726,91 @@
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="15"/>
+        <location filename="../qml/SettingsPage.qml" line="20"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="16"/>
+        <location filename="../qml/SettingsPage.qml" line="21"/>
         <source>Queue</source>
         <translation>Kuyruk</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="18"/>
-        <location filename="../qml/SettingsPage.qml" line="19"/>
+        <location filename="../qml/SettingsPage.qml" line="23"/>
+        <location filename="../qml/SettingsPage.qml" line="24"/>
         <source>Files at the same time</source>
         <translation>Aynı anda dosya</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="26"/>
+        <location filename="../qml/SettingsPage.qml" line="31"/>
         <source>One at a time is usually fastest: each encode already uses every CPU core. Two can help when a GPU encoder (NVENC) is waiting on decoding.</source>
         <translation>Genelde tek tek en hızlısıdır: her kodlama zaten tüm CPU çekirdeklerini kullanır. GPU kodlayıcısı (NVENC) kod çözmeyi beklerken iki tane yardımcı olabilir.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="29"/>
-        <location filename="../qml/SettingsPage.qml" line="36"/>
+        <location filename="../qml/SettingsPage.qml" line="34"/>
+        <location filename="../qml/SettingsPage.qml" line="41"/>
         <source>Decode video on the GPU</source>
         <translation>Videoyu GPU ile çöz</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="33"/>
+        <location filename="../qml/SettingsPage.qml" line="38"/>
         <source>Never</source>
         <translation>Hiçbir zaman</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="33"/>
+        <location filename="../qml/SettingsPage.qml" line="38"/>
         <source>HEVC only</source>
         <translation>Yalnızca HEVC</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="33"/>
+        <location filename="../qml/SettingsPage.qml" line="38"/>
         <source>Always</source>
         <translation>Her zaman</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="44"/>
+        <location filename="../qml/SettingsPage.qml" line="49"/>
         <source>The graphics card (NVIDIA, AMD or Intel) decodes HEVC as fast as a fast processor or faster, with a fraction of its work. H.264 decodes faster on a fast processor, so HEVC only is the default; Always also takes H.264, AV1 and VP9 off the processor, which helps on a laptop or with several files at the same time.</source>
         <translation>Ekran kartı (NVIDIA, AMD veya Intel) HEVC&apos;yi hızlı bir işlemci kadar ya da daha hızlı, onun işinin küçük bir kısmıyla çözer. H.264 hızlı bir işlemcide daha hızlı çözülür, bu yüzden varsayılan Yalnızca HEVC&apos;dir; Her zaman, H.264, AV1 ve VP9&apos;u da işlemciden alır; bu, dizüstü bilgisayarda ya da aynı anda birkaç dosyada işe yarar.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="46"/>
+        <location filename="../qml/SettingsPage.qml" line="51"/>
         <source>Appearance</source>
         <translation>Görünüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="48"/>
-        <location filename="../qml/SettingsPage.qml" line="55"/>
+        <location filename="../qml/SettingsPage.qml" line="53"/>
+        <location filename="../qml/SettingsPage.qml" line="60"/>
         <source>Theme</source>
         <translation>Tema</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="52"/>
+        <location filename="../qml/SettingsPage.qml" line="57"/>
         <source>Follow Windows</source>
         <translation>Windows&apos;u izle</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="52"/>
+        <location filename="../qml/SettingsPage.qml" line="57"/>
         <source>Light</source>
         <translation>Açık</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="52"/>
+        <location filename="../qml/SettingsPage.qml" line="57"/>
         <source>Dark</source>
         <translation>Koyu</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="59"/>
-        <location filename="../qml/SettingsPage.qml" line="66"/>
+        <location filename="../qml/SettingsPage.qml" line="64"/>
+        <location filename="../qml/SettingsPage.qml" line="71"/>
         <source>Language</source>
         <translation>Dil</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="70"/>
+        <location filename="../qml/SettingsPage.qml" line="75"/>
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="75"/>
+        <location filename="../qml/SettingsPage.qml" line="80"/>
         <source>Reflekt Transcode re-encodes existing files with the same scenes as the Premiere Pro exporter, through the same engine. Free software under the GNU GPL v3. FFmpeg %1.</source>
         <translation>Reflekt Transcode, mevcut dosyaları Premiere Pro dışa aktarıcısıyla aynı sahnelerle ve aynı motorla yeniden kodlar. GNU GPL v3 altında özgür yazılım. FFmpeg %1.</translation>
     </message>
@@ -1055,12 +1060,12 @@
         <translation>Seçenekler</translation>
     </message>
     <message>
-        <location filename="../qml/WatchPage.qml" line="107"/>
+        <location filename="../qml/WatchPage.qml" line="109"/>
         <source>Include subfolders</source>
         <translation>Alt klasörleri dahil et</translation>
     </message>
     <message>
-        <location filename="../qml/WatchPage.qml" line="108"/>
+        <location filename="../qml/WatchPage.qml" line="113"/>
         <source>Move finished sources to “Done”</source>
         <translation>Biten kaynakları “Done” klasörüne taşı</translation>
     </message>

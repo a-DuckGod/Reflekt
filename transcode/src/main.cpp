@@ -30,6 +30,7 @@
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Reflekt_UiPlugin)
+Q_IMPORT_QML_PLUGIN(ReflektStylePlugin)
 
 using namespace transcode;
 
@@ -61,7 +62,8 @@ int main(int argc, char* argv[]) {
     QCoreApplication::setOrganizationName(REFLEKT_VENDOR);
     QCoreApplication::setApplicationName(REFLEKT_TRANSCODER_NAME);
     QCoreApplication::setApplicationVersion(REFLEKT_VERSION);
-    QQuickStyle::setStyle("Basic");
+    QQuickStyle::setStyle("ReflektStyle");  // ui/style: rounded menus, tooltips, spin boxes, scroll bars, as in Studio
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);  // hinted text, as in Studio
 
     QCommandLineParser cli;
     cli.addHelpOption();

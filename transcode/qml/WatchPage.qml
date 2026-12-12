@@ -77,7 +77,7 @@ Item {
                             RowLayout {
                                 Layout.columnSpan: 2
                                 Layout.fillWidth: true
-                                Switch { checked: card.modelData.enabled; onToggled: card.set("enabled", checked); Accessible.name: qsTr("Watch %1").arg(card.modelData.folder) }
+                                ToggleSwitch { checked: card.modelData.enabled; onToggled: card.set("enabled", checked); Accessible.name: qsTr("Watch %1").arg(card.modelData.folder) }
                                 Text { Layout.fillWidth: true; text: card.modelData.folder; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle }
                                 PillButton { compact: true; kind: "ghost"; text: qsTr("Remove"); onClicked: app.watch.remove(card.modelData.id) }
                             }
@@ -104,8 +104,14 @@ Item {
                             }
                             Text { text: qsTr("Options"); color: Theme.text2 }
                             RowLayout {
-                                CheckBox { text: qsTr("Include subfolders"); checked: card.modelData.subfolders; onToggled: card.set("subfolders", checked) }
-                                CheckBox { text: qsTr("Move finished sources to “Done”"); checked: card.modelData.afterSuccess === "move"; onToggled: card.set("afterSuccess", checked ? "move" : "keep") }
+                                spacing: Theme.s2
+                                ToggleSwitch { id: subSw; checked: card.modelData.subfolders; onToggled: card.set("subfolders", checked); Accessible.name: subText.text }
+                                Text { id: subText; text: qsTr("Include subfolders"); color: Theme.text
+                                       TapHandler { onTapped: { subSw.toggle(); subSw.toggled() } } }
+                                Item { width: Theme.s4 }
+                                ToggleSwitch { id: moveSw; checked: card.modelData.afterSuccess === "move"; onToggled: card.set("afterSuccess", checked ? "move" : "keep"); Accessible.name: moveText.text }
+                                Text { id: moveText; text: qsTr("Move finished sources to “Done”"); color: Theme.text
+                                       TapHandler { onTapped: { moveSw.toggle(); moveSw.toggled() } } }
                             }
                         }
                     }

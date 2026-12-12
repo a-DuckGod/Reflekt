@@ -57,23 +57,29 @@ ApplicationWindow {
             anchors.leftMargin: Theme.s4
             anchors.rightMargin: Theme.s4
             spacing: Theme.s3
-            Rectangle { width: 22; height: 22; radius: 6; color: Theme.accent
-                Text { anchors.centerIn: parent; text: "R"; color: Theme.textOnAccent; font.weight: Font.Bold } }
+            Image {  // the app mark (assets/logo.svg), rasterised at the display's own scale
+                source: "../assets/logo.svg"
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
+                sourceSize: Qt.size(24 * Screen.devicePixelRatio, 24 * Screen.devicePixelRatio)
+                smooth: true
+                mipmap: true
+                Accessible.ignored: true
+            }
             Text { text: "Reflekt Transcode"; color: Theme.text; font.pixelSize: 16; font.family: Theme.fontDisplay; font.weight: Font.DemiBold }
             Item { width: Theme.s4 }
-            Repeater {
-                model: [["queue", qsTr("Queue")], ["watch", qsTr("Watch folders")], ["settings", qsTr("Settings")]]
-                delegate: PillButton {
-                    required property var modelData
-                    kind: app.page === modelData[0] ? "primary" : "ghost"
-                    text: modelData[1]
-                    onClicked: app.page = modelData[0]
-                }
+            SegmentedControl {
+                options: [{ value: "queue", text: qsTr("Queue") }, { value: "watch", text: qsTr("Watch folders") },
+                          { value: "settings", text: qsTr("Settings") }]
+                current: app.page
+                onPicked: v => app.page = v
+                Accessible.name: qsTr("Page")
             }
             Item { Layout.fillWidth: true }
             UpdateButton { u: updater; busyReason: win.updateBlock }
             Text {
                 color: Theme.text2
+                font.pixelSize: Theme.caption
                 text: app.jobs.count === 0 ? "" : qsTr("%1 waiting · %2 running · %3 done · %4 failed").arg(app.jobs.pending).arg(app.jobs.running).arg(app.jobs.done).arg(app.jobs.failed)
             }
             PillButton { text: qsTr("Cancel all"); visible: app.jobs.running > 0 || app.jobs.pending > 0; onClicked: app.cancelAll() }
@@ -93,10 +99,13 @@ ApplicationWindow {
         spacing: 0
         Rectangle {
             Layout.fillWidth: true
+            Layout.margins: Theme.s4
+            Layout.bottomMargin: 0
+            radius: Theme.radiusCard
             visible: !app.coreOk
             color: Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.12)
-            implicitHeight: coreErr.implicitHeight + 16
-            Text { id: coreErr; anchors.fill: parent; anchors.margins: 8; wrapMode: Text.Wrap; color: Theme.err; text: qsTr("The Reflekt core could not start: %1").arg(app.coreError) }
+            implicitHeight: coreErr.implicitHeight + 2 * Theme.s3
+            Text { id: coreErr; anchors.fill: parent; anchors.margins: Theme.s3; wrapMode: Text.Wrap; color: Theme.err; text: qsTr("The Reflekt core could not start: %1").arg(app.coreError) }
         }
         StackLayout {
             Layout.fillWidth: true
@@ -127,19 +136,22 @@ ApplicationWindow {
     }
 
     Rectangle {
+        id: toast
+        property string shown: ""
+        Connections { target: app; function onToastChanged() { if (app.toast !== "") toast.shown = app.toast } }
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 40
-        radius: Theme.radiusCard
         color: Theme.surfaceRaised
         border.width: 1
         border.color: Theme.borderStrong
         width: toastText.implicitWidth + 32
         height: 40
+        radius: height / 2
         opacity: app.toast !== "" ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && shown !== ""
         Behavior on opacity { NumberAnimation { duration: Theme.medium } }
-        Text { id: toastText; anchors.centerIn: parent; text: app.toast; color: Theme.text }
+        Text { id: toastText; anchors.centerIn: parent; text: toast.shown; color: Theme.text }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: app.toast
     }

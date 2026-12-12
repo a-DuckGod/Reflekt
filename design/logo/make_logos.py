@@ -9,6 +9,7 @@ pixel), instead of being scaled down from one big image.
         -> design/logo/option-a.svg, option-b.svg   (the two finalists)
         -> studio/assets/logo.svg                    (the chosen mark, option B)
         -> studio/assets/reflekt.ico                 (exe, taskbar and installer icon)
+        and Transcode's mark through make_transcode_logos.py
 """
 import io
 import math
@@ -214,3 +215,5 @@ if __name__ == "__main__":
     print(ASSETS / "logo.svg")
     write_ico(ASSETS / "reflekt.ico", [render_b(s) for s in ICO_SIZES])
     print(ASSETS / "reflekt.ico")
+    import runpy  # Transcode's mark, with its own options page
+    runpy.run_path(str(OUT / "make_transcode_logos.py"), run_name="__main__")

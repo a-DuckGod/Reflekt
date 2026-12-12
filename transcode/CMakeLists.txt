@@ -17,7 +17,13 @@ target_link_libraries(transcode_backend PUBLIC studio_backend Qt6::Gui Qt6::Conc
 
 qt_add_executable(ReflektTranscode WIN32 src/main.cpp)
 set_target_properties(ReflektTranscode PROPERTIES OUTPUT_NAME "ReflektTranscode")
-target_link_libraries(ReflektTranscode PRIVATE transcode_backend reflekt_uiplugin Qt6::Quick Qt6::QuickControls2)
+# App icon (design/logo/make_transcode_logos.py): Explorer, the Start menu, the taskbar and Alt+Tab.
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ReflektTranscode.rc"
+     CONTENT "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/assets/transcode.ico\"\n")
+target_sources(ReflektTranscode PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ReflektTranscode.rc")
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/ReflektTranscode.rc"
+     PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/transcode.ico")
+target_link_libraries(ReflektTranscode PRIVATE transcode_backend reflekt_uiplugin reflekt_styleplugin Qt6::Quick Qt6::QuickControls2)
 
 qt_add_qml_module(ReflektTranscode
   URI Reflekt.Transcode
@@ -27,11 +33,12 @@ qt_add_qml_module(ReflektTranscode
     qml/QueuePage.qml
     qml/JobRow.qml
     qml/WatchPage.qml
-    qml/SettingsPage.qml)
+    qml/SettingsPage.qml
+  RESOURCES assets/logo.svg)
 
 qt_add_translations(ReflektTranscode
   TS_FILES i18n/reflekt_transcode_tr.ts
-  SOURCE_TARGETS ReflektTranscode transcode_backend studio_backend reflekt_ui
+  SOURCE_TARGETS ReflektTranscode transcode_backend studio_backend reflekt_ui reflekt_style
   LUPDATE_OPTIONS -no-obsolete)
 
 add_dependencies(ReflektTranscode reflekt_core)
