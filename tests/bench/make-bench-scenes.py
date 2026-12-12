@@ -9,7 +9,7 @@ import copy, json, os
 here = os.path.dirname(os.path.abspath(__file__))
 base = json.load(open(os.path.join(here, '..', '..', 'library', 'twitch-archive-nvenc-h264.json'), encoding='utf-8'))
 
-def scene(n, name, desc, venc, pix, options, extra_global=None, ffv1=False):
+def scene(n, name, desc, venc, pix, options, extra_global=None, ffv1=False, rate=('20M', '30M', '40M')):
     s = copy.deepcopy(base)
     s['id'] = '7e000000-0000-4000-8000-0000000000b%d' % n
     s['name'] = 'Benchmark · ' + name
@@ -19,7 +19,7 @@ def scene(n, name, desc, venc, pix, options, extra_global=None, ffv1=False):
     v = next(x for x in s['nodes'] if x['id'] == 'venc')
     v['label'] = venc
     v['data'] = {'encoder': venc, 'media': 'video', 'pixelFormat': pix,
-                 'global': {'bitrate': '20M', 'maxrate': '30M', 'bufsize': '40M', 'g': 60, **(extra_global or {})},
+                 'global': {'bitrate': rate[0], 'maxrate': rate[1], 'bufsize': rate[2], 'g': 60, **(extra_global or {})},
                  'options': options}
     a = next(x for x in s['nodes'] if x['id'] == 'aenc')
     a['data']['global'] = {'bitrate': '320k'}
@@ -45,6 +45,12 @@ scenes = [
     scene(3, 'H.264 x264 20 Mb/s', 'Benchmark: libx264 medium, 20/30 Mb/s. Compare with Premiere H.264, Software Encoding, VBR 1-pass 20/30.',
           'libx264', 'yuv420p', {'preset': 'medium', 'profile': 'high'}),
     scene(4, 'FFV1 reference', 'Benchmark: lossless reference export for VMAF.', 'ffv1', 'yuv420p', {}, ffv1=True),
+    # The 10-bit SDR comparison at matched settings that M5 left open (round 12 compared
+    # Reflekt's YouTube preset, CQ 19 at p6, with Premiere's VBR 40 Mb/s). Same rate control
+    # as Premiere's HEVC Hardware Encoding, Main10, VBR 1-pass 40/60, and b2's p5 without
+    # B-frames. P010 from Premiere goes to NVENC unconverted (the chroma420deep hint).
+    scene(5, 'HEVC NVENC 10-bit 40 Mb/s', 'Benchmark: hevc_nvenc VBR 40/60 Mb/s, preset p5, no B-frames, Main10 (p010le). Compare with Premiere HEVC, Hardware Encoding, Main10, VBR 1-pass 40/60.',
+          'hevc_nvenc', 'p010le', {'preset': 'p5', 'rc': 'vbr', 'profile': 'main10'}, extra_global={'bf': 0}, rate=('40M', '60M', '80M')),
 ]
 out = os.path.join(here, 'scenes')
 os.makedirs(out, exist_ok=True)

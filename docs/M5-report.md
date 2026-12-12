@@ -7,7 +7,7 @@
   - the error-handling pass;
   - the engine-overhead benchmark.
 - **Fixed on the way: Reflekt clipped colours outside the RGB gamut.** Since this fix the plug-in takes Premiere's own YUV frames, which also made it 15–31 % faster (see below).
-- **Open:** a clean re-run of the engine benchmark and the x264 check, on an idle machine.
+- **Open:** a clean re-run of the engine benchmark and the x264 check, on an idle machine. *(Done on Oct 28, see "Engine overhead" below. The other open items are tracked in [M5-followup](M5-followup.md).)*
 
 ## What was built
 | Piece | Where |
@@ -124,7 +124,7 @@ Same sequence and jobs as above, R1 = Reflekt h264_nvenc, P1 = Premiere H.264 ha
 - **New log lines** split each frame's time inside the core (copy, queue wait, filter, encoder) and, from the next install, the CPU time between Premiere and Reflekt's own threads. In round 6 the encoder was busy only about half the time.
 - **Audio is the rest of the gap (round 7):** without audio Reflekt takes 10.4–10.6 s, against Premiere's 10 s with audio. An audio-only export takes 7.7 s with the CPU idle: Premiere's audio render waits about 32 ms per quarter-second call, and those waits sit inside the serial push loop.
 - **Audio on its own thread (round 8):** the push callback now only copies the frame (1.0 ms, slowest call 4–8 ms instead of ~50). The audio is bit-identical to round 6, and Cancel removes the partial file and leaves Media Encoder responsive. The export gained only ~0.5 s, because the audio side is now limited by **FFmpeg's AAC encoder**: its thread used 10–11 CPU-seconds in a 12-second export (native AAC at 320 kb/s, twoloop coder; its `fast` coder costs about half). Switching the presets' coder is a quality decision, not made yet. *(December 2026: measured on GitHub, the encoder costs only 1.3–1.8 CPU-s per minute and runs on Reflekt's worker thread, so this thread's time is mostly Premiere's audio render; the presets keep `twoloop`. See [benchmarks-2026-12](benchmarks-2026-12.md#audio-path-cpu-time-per-minute-of-sound).)*
-- **After a cancel, the next export's first 0.25 s of audio differs slightly** (difference about −35 dB below the signal; identical after that, and identical for cancels at different points). Probably state Premiere keeps across a cancel; not yet ruled out with `REFLEKT_PR_SERIAL_AUDIO=1`.
+- **After a cancel, the next export's first 0.25 s of audio differs slightly** (difference about −35 dB below the signal; identical after that, and identical for cancels at different points). Probably state Premiere keeps across a cancel; not yet ruled out with `REFLEKT_PR_SERIAL_AUDIO=1`. *(December 2026: a test now shows Reflekt's side carries nothing across a cancel. See [M5-followup](M5-followup.md#audio-after-a-cancelled-export).)*
 - Logged blip sizes are 801 / 12,001 samples (Premiere's `GetMaxBlip` rounds up); the samples actually delivered total exactly 2,880,000.
 - Raw data: `Videos\reflekt-bench-4\`, `Videos\reflekt-bench-5\` (outputs and `load-samples.csv`).
 
@@ -231,5 +231,5 @@ Every case must give a readable reason, must not crash, and must not leave a par
 ## Not verified yet
 - **Remaining H.264 NVENC gap in Media Encoder (12.3–12.8 s vs 10–11 s): audio.** With audio off Reflekt takes 10.4 s (round 7). Premiere's audio render is latency-bound (~32 ms per quarter-second call, CPU idle) and runs serially inside the push loop. Audio is now fetched on its own thread (round 8, works in Media Encoder); the remaining audio cost is FFmpeg's AAC encoder. *(Corrected in [benchmarks-2026-12](benchmarks-2026-12.md#audio-path-cpu-time-per-minute-of-sound): it is mostly Premiere's own audio render.)*
 - **10-bit SDR against Premiere at matched settings:** with P010 it takes 23 s against Premiere's 16 s (round 12), and NVENC is the limit. The two exports used different rate control and preset, so a like-for-like comparison is still to do.
-- **Super-whites:** out-of-gamut chroma and sub-black luma survive the float VUYA path (round 9). The bench source had no luma above 940, so super-white survival is unproven in Premiere, for P010 as well as float. The pull fallback with float VUYA isn't covered by the harness.
+- **Super-whites:** out-of-gamut chroma and sub-black luma survive the float VUYA path (round 9). The bench source had no luma above 940, so super-white survival is unproven in Premiere, for P010 as well as float. The pull fallback with float VUYA isn't covered by the harness. *(December 2026: proven in the core for P010 and float VUYA, still to check in Premiere. See [M5-followup](M5-followup.md#super-whites).)*
 - **Leak checks inside Premiere itself** (a long session with many exports). The soak runs the same core in a test process, not in Premiere's.

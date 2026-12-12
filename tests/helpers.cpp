@@ -193,6 +193,7 @@ EncodeResult encode(const json& sj, const std::string& out, const EncodeOpts& o)
             break;
         }
         synth::make_video_frame(vi, n, vb, vf);
+        if (o.frame) o.frame(vi, n, vf);
         res.push = rk_export_push_video(ex, &vf);
         int64_t target = (int64_t)(n + 1) * o.sample_rate * o.fps_den / o.fps_num;
         while (res.push == RK_OK && ch && sent < target) {
