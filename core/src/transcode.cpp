@@ -160,11 +160,9 @@ HwMode hw_decode_mode(uint32_t flags) {
     return (flags & RK_TRANSCODE_HW_DECODE) ? HwMode::All : (flags & RK_TRANSCODE_HW_DECODE_HEVC) ? HwMode::HevcOnly : HwMode::Off;
 }
 
-// Decodes the first video frame of a fresh opening of the file with device: the format it
-// downloads as, or NONE when the GPU didn't decode it.
-AVPixelFormat trial_decode(const std::string& path, AVBufferRef* device, AVPixelFormat hw_fmt) {
-    std::string err;
-    InputPtr ic = open_input(path, err);
+// Decodes the first video frame of ic (an opening of the file nothing has read from yet) with
+// device: the format it downloads as, or NONE when the GPU didn't decode it.
+AVPixelFormat trial_decode(InputPtr ic, AVBufferRef* device, AVPixelFormat hw_fmt) {
     const int vs = ic ? best_video(ic.get()) : -1;
     if (vs < 0) return AV_PIX_FMT_NONE;
     AVStream* st = ic->streams[vs];
@@ -221,6 +219,9 @@ bool probe_hw_decode(rk_context* ctx, const std::string& path, HwMode mode, HwDe
     }
     const AVCodec* dc = avcodec_find_decoder(id);
     if (!dc) return false;
+    // The first trial reads from this opening; a later one, after a device that turned the
+    // stream down, from a new one. Opening the file costs 0.2 s for 4K H.264 (stream probing
+    // decodes its first frame), so the usual case opens it once here instead of twice.
     for (AVHWDeviceType type : {AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_D3D11VA}) {
         AVPixelFormat hw_fmt = AV_PIX_FMT_NONE;
         for (int i = 0; const AVCodecHWConfig* cfg = avcodec_get_hw_config(dc, i); ++i)
@@ -230,7 +231,7 @@ bool probe_hw_decode(rk_context* ctx, const std::string& path, HwMode mode, HwDe
             }
         AVBufferRef* dev = nullptr;
         if (hw_fmt == AV_PIX_FMT_NONE || av_hwdevice_ctx_create(&dev, type, nullptr, nullptr, 0) < 0) continue;
-        const AVPixelFormat sw = trial_decode(path, dev, hw_fmt);
+        const AVPixelFormat sw = trial_decode(ic ? std::move(ic) : open_input(path, err), dev, hw_fmt);
         if (sw == AV_PIX_FMT_NONE) {
             av_buffer_unref(&dev);
             continue;
@@ -402,7 +403,7 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     d.chapter_count = (uint32_t)chapters.size();
     d.flags = t->flags & ~(RK_TRANSCODE_HW_DECODE | RK_TRANSCODE_HW_DECODE_HEVC);
     rk_export* exr = nullptr;
-    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir);
+    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir, hw ? hw->device : nullptr);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
     if (br != RK_OK) {
         std::string msg = ex ? ex->error : "";

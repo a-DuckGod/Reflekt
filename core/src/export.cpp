@@ -25,6 +25,7 @@ extern "C" {
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
@@ -88,6 +89,28 @@ std::string parsed_filter_string(const Node& n) {
     const bool has_threads = n.data.contains("options") && n.data["options"].is_object() && n.data["options"].contains("threads");
     if (has_threads || n.str("raw").find("threads") != std::string::npos) return s;
     return std::format("{}{}threads={}", s, s.find('=') == std::string::npos ? '=' : ':', cores);
+}
+
+// Transcode decoding on the GPU through CUDA: an encoder that takes a CUDA device (NVENC)
+// gets the decoder's, so it works in the decoder's CUDA context instead of creating a second
+// one on the same GPU. ffmpeg.exe does the same (hw_device_setup_for_encode). Same bitstream;
+// on an idle RTX 3080 Ti H.264 4K60 -> NVENC HEVC 1080p went 5.32 -> 5.29 s, and with another
+// program loading the GPU two contexts looked far slower (~30 s against ffmpeg's ~6 s).
+// Not when the scene picks the encoder's GPU itself ("gpu"), which a shared device would
+// override. REFLEKT_NO_SHARED_CUDA=1 turns it off (A/B).
+void share_decode_device(rk_export* ex, AVCodecContext* e, const Node& enc_node) {
+    if (const char* off = getenv("REFLEKT_NO_SHARED_CUDA"); !ex->decode_device || (off && *off && *off != '0')) return;
+    const auto type = reinterpret_cast<const AVHWDeviceContext*>(ex->decode_device->data)->type;
+    if (type != AV_HWDEVICE_TYPE_CUDA) return;
+    const json& o = enc_node.data.value("options", json::object());
+    if (o.is_object() && o.contains("gpu")) return;
+    for (int i = 0; const AVCodecHWConfig* cfg = avcodec_get_hw_config(e->codec, i); ++i)
+        if (cfg->device_type == type && (cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) {
+            e->hw_device_ctx = av_buffer_ref(ex->decode_device);
+            if (e->hw_device_ctx)
+                ex->ctx->log.log(RK_LOG_INFO, "{}: {} shares the decoder's {} device", enc_node.label, e->codec->name, av_hwdevice_get_type_name(type));
+            return;
+        }
 }
 
 bool parse_pos_int(const std::string& s, int& out) {
@@ -489,6 +512,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         tail += std::string("format=pix_fmts=") + av_get_pix_fmt_name(dst);
 
         c.enc.reset(checked(avcodec_alloc_context3(codec)));
+        share_decode_device(ex, c.enc.get(), enc_node);
         c.enc->color_range = col.range;
         c.enc->colorspace = col.space;
         c.enc->color_primaries = col.prim;
@@ -1414,7 +1438,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
 }  // namespace
 
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt, int pass,
-                       const std::string& pass_dir) {
+                       const std::string& pass_dir, AVBufferRef* decode_device) {
     PhaseScope ps(RK_PHASE_PRE_INIT);
     if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
     auto ex = std::make_unique<rk_export>();
@@ -1422,6 +1446,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
     ex->native_fmt = native_fmt;
     ex->pass = pass;
     ex->pass_dir = pass_dir;
+    ex->decode_device = decode_device;
     try {
         return begin_export(ctx, d, ex, out);
     } catch (const std::exception& e) {
