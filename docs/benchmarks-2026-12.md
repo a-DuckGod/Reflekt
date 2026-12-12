@@ -225,5 +225,19 @@ The gap is Premiere's audio render. Switching coders would save under a second p
 
 ### Still worth looking into
 
-- **NVENC jobs at 4K in Transcode:** on the dev PC, H.264 4K60 → NVENC HEVC 1080p took 4.9 s in Reflekt and 3.8 s with a similar ffmpeg command line. The GitHub runs, which have no GPU, found no overhead with processor encoders. This path hasn't been profiled yet.
+- **NVENC jobs at 4K in Transcode (profiled December 12).** The test was 15 s of H.264 4K60 (testsrc2, 62 Mb/s) → NVENC HEVC p4, 12 Mb/s, scaled to 1080p.
+  - Setup: an i5-14600KF and an RTX 3080 Ti, with FFmpeg 8.1.3 for both tools (Reflekt's own `ffmpeg.exe`). Figures are medians of 7 alternating rounds on an idle GPU.
+  - The ffmpeg command matches the scene's filtergraph exactly: `scale=w=1920:h=1080:threads=14,scale=threads=14:in_color_matrix=bt709:out_color_matrix=bt709:out_range=tv,format=pix_fmts=p010le`.
+
+  | Decoding | Reflekt before | Reflekt after | ffmpeg |
+  |---|---|---|---|
+  | Processor (Transcode's default for H.264) | 4.15 s | 4.15 s | 4.13 s |
+  | GPU (`REFLEKT_HWDEC=1`, `-hwaccel cuda`) | 5.51 s | 5.29 s | 4.92 s |
+
+  - **The earlier 4.9 s against 3.8 s wasn't like for like.** The scene encodes Main 10 (`p010le`) from an 8-bit source, and the yuv420p → p010le pass costs both tools about 0.6 s on this clip. Folding it into the 4K → 1080p scale isn't faster (5.0 s against 4.9 s). Without NVENC, the decode and filter work takes 4.84 s in Reflekt and 4.97 s in ffmpeg, at the same processor time (about 45 s). The filter and encoder threads wait less than 0.1 ms per frame, so decoding sets the pace.
+  - **With GPU decoding the gap was startup.** Frames flow at the same rate once they start (Reflekt's export runs at 204 fps), but the first frame came 0.44 s later than with processor decoding. Opening the file (stream probing decodes its first 4K frame) costs 0.19 s, and the GPU check opened it twice before the real pass. The check's trial decode now reads from the check's own opening, which saves 0.22 s.
+  - **NVENC now shares the decoder's CUDA device,** as ffmpeg's encoders do, instead of creating a second CUDA context. On an idle GPU that is worth only 0.03 s (5.32 → 5.29 s), and the bitstream is identical. With another program loading the GPU (about 94 %), it looked much larger: Reflekt with two contexts took about 30 s where ffmpeg with one took about 6 s. Those runs swung too widely (5–35 s) to put a number on it. `REFLEKT_NO_SHARED_CUDA=1` turns the sharing off.
+  - **Left over (0.37 s with GPU decoding):** the check's opening (0.19 s) and its trial decoder, a second NVDEC session.
+    - Both could go if the real pass assumed the download format from the stream (NV12 or P010). A GPU that then refuses the stream would fall back to the processor through a per-frame conversion.
+    - H.264 decodes faster on the processor here anyway (4.15 against 5.29 s), so this only matters for HEVC sources and for **Always**.
 - **AV1 and VP9 sources** weren't measured with GPU decoding. They decode on the GPU only with **Always**.

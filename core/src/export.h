@@ -152,6 +152,9 @@ struct rk_export {
     // null muxer and which runs no post-processing; 2 = the real encode from its statistics.
     int pass = 0;
     std::string pass_dir;  // UTF-8 folder for the encoders' statistics files
+    // Transcode's GPU decoding device (not owned; it outlives the export), offered to an
+    // encoder on the same kind of device: see share_decode_device in export.cpp.
+    AVBufferRef* decode_device = nullptr;
     bool direct_vuya = false;  // host VUYA frames converted to yuv420p in the push call
     bool import_alpha = true;  // false drops unused alpha planes during host frame import
     std::unique_ptr<rk::Vuya420Converter> vuya;  // the push call's converter: its threads live as long as the export
@@ -179,9 +182,9 @@ struct rk_export {
 namespace rk {
 // native_fmt: frames are pushed with export_push_frame in this FFmpeg format
 // (Transcode's decoded frames) instead of the host formats in d->video.
-// pass / pass_dir: see rk_export::pass.
+// pass / pass_dir: see rk_export::pass. decode_device: see rk_export::decode_device.
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt = AV_PIX_FMT_NONE, int pass = 0,
-                       const std::string& pass_dir = {});
+                       const std::string& pass_dir = {}, AVBufferRef* decode_device = nullptr);
 rk_result export_push_video(rk_export* ex, const rk_video_frame* f);
 rk_result export_push_frame(rk_export* ex, FramePtr f);  // one decoded frame, for every video chain
 rk_result export_push_audio_frame(rk_export* ex, uint32_t idx, FramePtr f);  // one converted fltp frame
