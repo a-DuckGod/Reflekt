@@ -56,14 +56,14 @@ Item {
             background: Rectangle { radius: Theme.radiusControl; color: toggle.down ? Theme.border : toggle.hovered ? Theme.hover : "transparent" }
             contentItem: Icon { name: "menu"; size: 14; color: bar.ink }
         }
-        AppLogo { size: 18; anchors.verticalCenter: parent.verticalCenter }
-        Text {
+        AppLogo { size: 22; anchors.verticalCenter: parent.verticalCenter }
+        Text {  // the same mark and name sizes as Transcode's title bar
             anchors.verticalCenter: parent.verticalCenter
-            leftPadding: 4
+            leftPadding: 6
             text: "Reflekt Studio"
             color: bar.ink
-            font.family: Theme.fontFamily  // the Display cut is drawn for large sizes; Text reads better at 13 px
-            font.pixelSize: 13
+            font.family: Theme.fontDisplay
+            font.pixelSize: 15
             font.weight: Font.DemiBold
         }
     }
@@ -121,43 +121,10 @@ Item {
     }
 
     // ---- right: caption buttons, drawn like Windows 11's own ----
-    Row {
+    CaptionButtons {
         id: buttons
+        window: bar.window
+        ink: bar.ink
         anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
-        Repeater {
-            model: ["minimize", "maximize", "close"]
-            delegate: Item {
-                id: btn
-                required property string modelData
-                width: 46; height: bar.height
-                readonly property bool isClose: modelData === "close"
-                Rectangle {
-                    anchors.fill: parent
-                    // The close button's red reaches the window's top-right corner, as in Windows.
-                    color: btn.isClose ? (m.pressed ? "#B3261A" : m.containsMouse ? "#C42B1C" : "transparent")
-                                       : (m.pressed ? Theme.border : m.containsMouse ? Theme.hover : "transparent")
-                    Behavior on color { enabled: m.containsMouse || m.pressed; ColorAnimation { duration: Theme.fast } }
-                }
-                Icon {
-                    anchors.centerIn: parent
-                    name: btn.modelData === "maximize" && bar.maxed ? "restore" : btn.modelData
-                    size: 10
-                    color: btn.isClose && m.containsMouse ? "white" : bar.ink
-                }
-                MouseArea {
-                    id: m
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: {
-                        if (btn.modelData === "minimize") bar.window.showMinimized()
-                        else if (btn.modelData === "maximize") bar.toggleMax()
-                        else bar.window.close()
-                    }
-                }
-                Accessible.role: Accessible.Button
-                Accessible.name: btn.modelData === "minimize" ? qsTr("Minimise") : btn.modelData === "maximize" ? (bar.maxed ? qsTr("Restore") : qsTr("Maximise")) : qsTr("Close")
-                Accessible.onPressAction: m.clicked(null)
-            }
-        }
     }
 }

@@ -461,6 +461,29 @@
     </message>
 </context>
 <context>
+    <name>CaptionButtons</name>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Minimise</source>
+        <translation>Simge durumuna küçült</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Restore</source>
+        <translation>Önceki boyut</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Maximise</source>
+        <translation>Ekranı kapla</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Close</source>
+        <translation>Kapat</translation>
+    </message>
+</context>
+<context>
     <name>CommandPalette</name>
     <message>
         <location filename="../qml/CommandPalette.qml" line="62"/>
@@ -1656,27 +1679,27 @@
 <context>
     <name>Main</name>
     <message>
-        <location filename="../qml/Main.qml" line="212"/>
+        <location filename="../qml/Main.qml" line="190"/>
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="228"/>
+        <location filename="../qml/Main.qml" line="206"/>
         <source>This scene was changed elsewhere (Premiere, another window) while you were editing it.</source>
         <translation>Siz düzenlerken bu sahne başka bir yerde (Premiere, başka bir pencere) değiştirildi.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="229"/>
+        <location filename="../qml/Main.qml" line="207"/>
         <source>Not saved: %1</source>
         <translation>Kaydedilmedi: %1</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="231"/>
+        <location filename="../qml/Main.qml" line="209"/>
         <source>Load their version</source>
         <translation>Diğer sürümü yükle</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="232"/>
+        <location filename="../qml/Main.qml" line="210"/>
         <source>Keep mine</source>
         <translation>Benimkini koru</translation>
     </message>
@@ -3361,26 +3384,6 @@
         <location filename="../qml/TitleBar.qml" line="113"/>
         <source>Search scenes and commands (Ctrl+K)</source>
         <translation>Sahnelerde ve komutlarda ara (Ctrl+K)</translation>
-    </message>
-    <message>
-        <location filename="../qml/TitleBar.qml" line="158"/>
-        <source>Minimise</source>
-        <translation>Simge durumuna küçült</translation>
-    </message>
-    <message>
-        <location filename="../qml/TitleBar.qml" line="158"/>
-        <source>Restore</source>
-        <translation>Önceki boyut</translation>
-    </message>
-    <message>
-        <location filename="../qml/TitleBar.qml" line="158"/>
-        <source>Maximise</source>
-        <translation>Ekranı kapla</translation>
-    </message>
-    <message>
-        <location filename="../qml/TitleBar.qml" line="158"/>
-        <source>Close</source>
-        <translation>Kapat</translation>
     </message>
 </context>
 <context>

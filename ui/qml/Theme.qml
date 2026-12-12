@@ -75,8 +75,13 @@ QtObject {
     readonly property int controlHeight: 32
 
     // type
-    readonly property string fontFamily: "Segoe UI Variable Text"
-    readonly property string fontDisplay: "Segoe UI Variable Display"
+    // Windows 11's variable UI font. Qt lists it as one family, "Segoe UI Variable": the
+    // "... Text" and "... Display" names are not families to it, and asking for them fell
+    // back to a face without a semibold, so DemiBold came out as a smeared, squashed fake
+    // bold. Windows 10 has no Segoe UI Variable: plain Segoe UI there.
+    readonly property bool hasVariableUi: Qt.fontFamilies().indexOf("Segoe UI Variable") >= 0
+    readonly property string fontFamily: hasVariableUi ? "Segoe UI Variable" : "Segoe UI"
+    readonly property string fontDisplay: fontFamily
     readonly property string mono: "Cascadia Mono"
     // Windows' own icon font (the caption buttons and Settings use it): crisp at every scale.
     // Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets (same code points) on Windows 10.

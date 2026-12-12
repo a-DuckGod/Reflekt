@@ -10,6 +10,7 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 600
     visible: true
+    flags: Qt.Window | Qt.FramelessWindowHint  // our own title bar, as in Studio
     title: (app.running && app.jobs.running > 0 ? qsTr("%1 running").arg(app.jobs.running) + " — " : "") + "Reflekt Transcode"
     color: Theme.bg  // solid: Mica is on the title bar only
     // Updating closes Transcode: not while files encode.
@@ -48,14 +49,30 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+2"; onActivated: app.page = "watch" }
     Shortcut { sequence: "Ctrl+3"; onActivated: app.page = "settings" }
 
+    // The title bar: the window has no Windows frame. Drag anywhere empty to move it (Aero snap
+    // included), double-click to maximise; the caption buttons sit at the right edge.
     header: Rectangle {
-        implicitHeight: 56
+        implicitHeight: 48
         color: Theme.surface
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
-        RowLayout {
+        Item {  // empty space: declared first, so every control sits on top of it
             anchors.fill: parent
+            DragHandler {
+                target: null
+                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                onActiveChanged: if (active) win.startSystemMove()
+            }
+            TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: captionButtons.toggleMax() }
+        }
+        CaptionButtons {
+            id: captionButtons
+            window: win
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: 1 }
+        }
+        RowLayout {
+            anchors { left: parent.left; right: captionButtons.left; top: parent.top; bottom: parent.bottom }
             anchors.leftMargin: Theme.s4
-            anchors.rightMargin: Theme.s4
+            anchors.rightMargin: Theme.s3
             spacing: Theme.s3
             Image {  // the app mark (assets/logo.svg), rasterised at the display's own scale
                 source: "../assets/logo.svg"
@@ -155,6 +172,9 @@ ApplicationWindow {
         Accessible.role: Accessible.AlertMessage
         Accessible.name: app.toast
     }
+
+    // Resize grips along the edges, over the title bar too (the window's root item).
+    ResizeGrips { window: win; parent: win.contentItem.parent }
 
     // Keyboard focus ring for every control (only while navigating with the keyboard).
     FocusOverlay {

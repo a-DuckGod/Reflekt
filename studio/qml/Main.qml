@@ -133,29 +133,7 @@ ApplicationWindow {
     }
 
     // Resize grips: the window has no native frame.
-    Repeater {
-        model: [
-            { e: Qt.LeftEdge, x: 0, y: 6, w: 5, h: -12, c: Qt.SizeHorCursor },
-            { e: Qt.RightEdge, x: -5, y: 6, w: 5, h: -12, c: Qt.SizeHorCursor },
-            { e: Qt.TopEdge, x: 6, y: 0, w: -12, h: 5, c: Qt.SizeVerCursor },
-            { e: Qt.BottomEdge, x: 6, y: -5, w: -12, h: 5, c: Qt.SizeVerCursor },
-            { e: Qt.LeftEdge | Qt.TopEdge, x: 0, y: 0, w: 6, h: 6, c: Qt.SizeFDiagCursor },
-            { e: Qt.RightEdge | Qt.TopEdge, x: -6, y: 0, w: 6, h: 6, c: Qt.SizeBDiagCursor },
-            { e: Qt.LeftEdge | Qt.BottomEdge, x: 0, y: -6, w: 6, h: 6, c: Qt.SizeBDiagCursor },
-            { e: Qt.RightEdge | Qt.BottomEdge, x: -6, y: -6, w: 6, h: 6, c: Qt.SizeFDiagCursor }
-        ]
-        delegate: MouseArea {
-            required property var modelData
-            enabled: win.visibility !== Window.Maximized
-            x: modelData.x < 0 ? win.width + modelData.x : modelData.x
-            y: modelData.y < 0 ? win.height + modelData.y : modelData.y
-            width: modelData.w < 0 ? win.width + modelData.w - modelData.x : modelData.w
-            height: modelData.h < 0 ? win.height + modelData.h - modelData.y : modelData.h
-            z: 100
-            cursorShape: modelData.c
-            onPressed: win.startSystemResize(modelData.e)
-        }
-    }
+    ResizeGrips { window: win }
 
     RowLayout {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; top: titleBar.bottom }

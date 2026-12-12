@@ -23,6 +23,8 @@ qt_add_qml_module(reflekt_ui
     qml/BoundComboBox.qml
     qml/UpdatesSection.qml
     qml/UpdateButton.qml
+    qml/CaptionButtons.qml
+    qml/ResizeGrips.qml
     qml/ToggleSwitch.qml
     qml/SegmentedControl.qml
     qml/PopupSurface.qml)

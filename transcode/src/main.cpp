@@ -23,6 +23,8 @@
 #include <QSettings>
 #include <QStyleHints>
 #include <QElapsedTimer>
+#include <QFont>
+#include <QFontDatabase>
 #include <QTimer>
 #include <QTranslator>
 #include <QtQml/qqmlextensionplugin.h>
@@ -63,7 +65,12 @@ int main(int argc, char* argv[]) {
     QCoreApplication::setApplicationName(REFLEKT_TRANSCODER_NAME);
     QCoreApplication::setApplicationVersion(REFLEKT_VERSION);
     QQuickStyle::setStyle("ReflektStyle");  // ui/style: rounded menus, tooltips, spin boxes, scroll bars, as in Studio
-    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);  // hinted text, as in Studio
+    QQuickWindow::setTextRenderType(QQuickWindow::QtTextRendering);  // smooth text, as in Studio (its main.cpp says why)
+    if (QFontDatabase::hasFamily("Segoe UI Variable")) {  // plain Text items: the controls' family (Theme.fontFamily)
+        QFont f = QGuiApplication::font();
+        f.setFamily("Segoe UI Variable");
+        QGuiApplication::setFont(f);
+    }
 
     QCommandLineParser cli;
     cli.addHelpOption();
@@ -116,6 +123,12 @@ int main(int argc, char* argv[]) {
     engine.loadFromModule("Reflekt.Transcode", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    if (QGuiApplication::platformName() == "windows") {
+        // Our own title bar: give the frameless window back the snap, minimise and rounded
+        // corners of a framed one (Qt drops the styles again on some state changes).
+        studio::prepareFramelessWindow(window);
+        QObject::connect(window, &QWindow::visibilityChanged, window, [window] { studio::prepareFramelessWindow(window); });
+    }
 
     auto applyBackdrop = [&] {
         QString theme = appCtl.theme();

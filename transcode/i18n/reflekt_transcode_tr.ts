@@ -209,6 +209,29 @@
     </message>
 </context>
 <context>
+    <name>CaptionButtons</name>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Minimise</source>
+        <translation>Simge durumuna küçült</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Restore</source>
+        <translation>Önceki boyut</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Maximise</source>
+        <translation>Ekranı kapla</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/CaptionButtons.qml" line="46"/>
+        <source>Close</source>
+        <translation>Kapat</translation>
+    </message>
+</context>
+<context>
     <name>JobRow</name>
     <message>
         <location filename="../qml/JobRow.qml" line="41"/>
@@ -319,72 +342,72 @@
 <context>
     <name>Main</name>
     <message>
-        <location filename="../qml/Main.qml" line="13"/>
+        <location filename="../qml/Main.qml" line="14"/>
         <source>%1 running</source>
         <translation>%1 çalışıyor</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="16"/>
+        <location filename="../qml/Main.qml" line="17"/>
         <source>Wait until the running files finish, or pause the queue: updating closes Transcode.</source>
         <translation>Çalışan dosyalar bitene kadar bekleyin ya da kuyruğu duraklatın: güncelleme Transcode&apos;u kapatır.</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="65"/>
+        <location filename="../qml/Main.qml" line="89"/>
         <source>Queue</source>
         <translation>Kuyruk</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="65"/>
+        <location filename="../qml/Main.qml" line="89"/>
         <source>Watch folders</source>
         <translation>İzlenen klasörler</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="66"/>
+        <location filename="../qml/Main.qml" line="90"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="69"/>
+        <location filename="../qml/Main.qml" line="93"/>
         <source>Page</source>
         <translation>Sayfa</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="76"/>
+        <location filename="../qml/Main.qml" line="100"/>
         <source>%1 waiting · %2 running · %3 done · %4 failed</source>
         <translation>%1 bekliyor · %2 çalışıyor · %3 bitti · %4 başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="78"/>
+        <location filename="../qml/Main.qml" line="102"/>
         <source>Cancel all</source>
         <translation>Tümünü iptal et</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="81"/>
+        <location filename="../qml/Main.qml" line="105"/>
         <source>Pause</source>
         <translation>Duraklat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="81"/>
+        <location filename="../qml/Main.qml" line="105"/>
         <source>Start</source>
         <translation>Başlat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="85"/>
+        <location filename="../qml/Main.qml" line="109"/>
         <source>Finish the running files, start no new ones (Ctrl+Enter)</source>
         <translation>Çalışan dosyaları bitir, yenisini başlatma (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="85"/>
+        <location filename="../qml/Main.qml" line="109"/>
         <source>Start the queue (Ctrl+Enter)</source>
         <translation>Kuyruğu başlat (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="101"/>
+        <location filename="../qml/Main.qml" line="125"/>
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/Main.qml" line="126"/>
+        <location filename="../qml/Main.qml" line="150"/>
         <source>Watching %n folder(s)</source>
         <translation>
             <numerusform>%n klasör izleniyor</numerusform>

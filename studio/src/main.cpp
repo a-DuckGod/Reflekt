@@ -14,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QFont>
 #include <QFontDatabase>
+#include <QFontDatabase>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -69,14 +70,16 @@ int main(int argc, char* argv[]) {
     QCoreApplication::setApplicationName(REFLEKT_EDITOR_NAME);
     QCoreApplication::setApplicationVersion(REFLEKT_VERSION);
     QQuickStyle::setStyle("ReflektStyle");  // ui/style: rounded menus, tooltips, dialogs; Basic for the rest
-    // Hinted, pixel-aligned glyphs like the rest of Windows: Qt's default distance-field text
-    // looks soft at 100% scaling. Text inside the zoomable graph opts into curve rendering,
-    // which stays sharp when scaled.
-    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-    // Plain Text items start from the application font: the same family as the controls.
-    if (QFontDatabase::hasFamily("Segoe UI Variable Text")) {
+    // Qt's own smooth text: glyphs keep the font's natural shapes and widths. Windows' hinted
+    // rendering snapped them to whole pixels, which read squashed and over-sharp in our
+    // semibold titles (the user picked this in a side-by-side). Icons keep Windows' hinting
+    // (Icon.qml), and text in the zoomable graph uses curve rendering, sharp at any zoom.
+    QQuickWindow::setTextRenderType(QQuickWindow::QtTextRendering);
+    // Plain Text items start from the application font: the same family as the controls
+    // (Theme.fontFamily, which says why this name).
+    if (QFontDatabase::hasFamily("Segoe UI Variable")) {
         QFont f = QGuiApplication::font();
-        f.setFamily("Segoe UI Variable Text");
+        f.setFamily("Segoe UI Variable");
         QGuiApplication::setFont(f);
     }
 
