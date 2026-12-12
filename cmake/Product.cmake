@@ -9,7 +9,7 @@ set(REFLEKT_STORE_DIR_NAME      "Reflekt")      # %LOCALAPPDATA%\<this>
 set(REFLEKT_FILE_EXT_SCENE      ".reflekt-scene")
 set(REFLEKT_INSTALL_DIR_NAME    "Reflekt")      # %ProgramFiles%\<this>\bin holds core + FFmpeg
 set(REFLEKT_REGISTRY_KEY        "SOFTWARE\\\\Reflekt")  # HKLM, value InstallDir
-set(REFLEKT_VERSION             "0.2.0")
+set(REFLEKT_VERSION             "0.3.0")
 # Update feed (see docs/updates.md). Installed copies read the signed manifest from the latest
 # GitHub release of this repository (scripts\release\release.ps1 publishes one), with the public key
 # in scripts/release/update-public-key.txt (scripts\release\new-signing-key.ps1 writes it).
