@@ -28,6 +28,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <memory>
+
 using namespace studio;
 
 namespace {
@@ -172,6 +174,7 @@ static bool sameNumberTypes(const QJsonValue& a, const QJsonValue& b) {
 class StudioTests : public QObject {
     Q_OBJECT
     QTemporaryDir store_;
+    QTemporaryDir updates_;
     QSet<QString> allEncoders_{"hevc_nvenc", "h264_nvenc", "av1_nvenc", "libx264", "libx265", "aac", "libopus", "flac", "prores_ks", "pcm_s24le", "libmp3lame"};
     QSet<QString> cpuOnly_{"libx264", "libx265", "aac", "libopus", "flac", "prores_ks", "pcm_s24le", "libmp3lame"};
 
@@ -179,6 +182,10 @@ private slots:
     void initTestCase() {
         QVERIFY(store_.isValid());
         qputenv("REFLEKT_STORE_DIR", store_.path().toUtf8());
+        // The updater's switches and downloads stay out of the user's own (registry, %TEMP%).
+        QVERIFY(updates_.isValid());
+        Updater::settingsFile = updates_.filePath("updates.ini");
+        Updater::downloadDir = updates_.filePath("downloads");
         QVERIFY2(Core::instance().ok(), qPrintable(Core::instance().error()));
     }
 
@@ -515,18 +522,26 @@ private slots:
         publish(key, setup);
         Updater u("studio", nullptr, base + "/latest.json", key.publicKey());
         u.hostRunning = [] { return false; };
-        QString launched;
-        u.launchHook = [&](const QString& p) { launched = p; };
+        u.otherAppsRunning = [] { return QStringList(); };
+        QString launched, args;
+        u.launchHook = [&](const QString& p, const QString& a) { launched = p; args = a; };
         u.checkNow();
-        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("available"), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("available"), 10000);  // a build folder only offers it
         QCOMPARE(u.latestVersion(), QString("99.0.0"));
         QCOMPARE(u.notes(), QString("Faster."));
+        QVERIFY(!u.finish());  // nobody asked for it
+        QSignalSpy quit(&u, &Updater::quitRequested);
         u.install();
-        QTRY_VERIFY_WITH_TIMEOUT(!launched.isEmpty(), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(quit.count(), 1, 10000);  // downloaded and checked: the app closes...
+        QCOMPARE(u.state(), QString("ready"));
+        QVERIFY(launched.isEmpty());
+        QVERIFY(u.finish());  // ...and then the installer starts, and reopens it
+        QVERIFY2(args.contains("/VERYSILENT") && args.contains("/RESTARTAPP=studio"), qPrintable(args));
         QFile f(launched);
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), setup);
         f.close();
+        QVERIFY(QFile::remove(launched));
 
         // A manifest signed by anyone else is ignored.
         publish(impostor, setup);
@@ -540,24 +555,108 @@ private slots:
         server.files["/Reflekt-99.0.0-setup.exe"] = QByteArray(300000, 'E') + "vil";
         Updater u3("studio", nullptr, base + "/latest.json", key.publicKey());
         u3.hostRunning = [] { return false; };
+        u3.otherAppsRunning = [] { return QStringList(); };
         bool started = false;
-        u3.launchHook = [&](const QString&) { started = true; };
+        u3.launchHook = [&](const QString&, const QString&) { started = true; };
         u3.checkNow();
         QTRY_COMPARE_WITH_TIMEOUT(u3.state(), QString("available"), 10000);
         u3.install();
         QTRY_COMPARE_WITH_TIMEOUT(u3.state(), QString("error"), 10000);
+        QVERIFY(!u3.finish());
         QVERIFY(!started);
         QVERIFY(u3.error().contains("checksum"));
+        QVERIFY(QDir(Updater::downloadDir).entryList({"*.exe", "*.part"}, QDir::Files).isEmpty());
 
         // While Premiere/AME run, installing is refused with a clear reason.
         Updater u4("studio", nullptr, base + "/latest.json", key.publicKey());
         u4.hostRunning = [] { return true; };
+        u4.otherAppsRunning = [] { return QStringList(); };
         publish(key, setup);
         u4.checkNow();
         QTRY_COMPARE_WITH_TIMEOUT(u4.state(), QString("available"), 10000);
         u4.install();
         QCOMPARE(u4.state(), QString("available"));
         QVERIFY(u4.error().contains("Premiere"));
+    }
+    // Automatic installs (installed copies): a check downloads in the background, and the
+    // installer runs once the app has closed, without reopening it; never while another Reflekt
+    // app runs, nor from a build folder, nor a file changed since it was checked.
+    void updateInstallsWhenTheAppCloses() {
+        Signer key;
+        FileServer server;
+        const QByteArray setup = QByteArray(200000, 'S') + "installer";
+        const QString base = QString("http://127.0.0.1:%1").arg(server.port());
+        server.files["/Reflekt-99.1.0-setup.exe"] = setup;
+        const QByteArray m = QJsonDocument(QJsonObject{{"version", "99.1.0"}, {"notes", "Automatic."},
+                                                       {"url", base + "/Reflekt-99.1.0-setup.exe"},
+                                                       {"sha256", QString(sha256(setup).toHex())}, {"size", setup.size()}})
+                                 .toJson(QJsonDocument::Compact);
+        server.files["/latest.json"] = m;
+        server.files["/latest.json.sig"] = key.sign(m);
+        QStringList others;
+        QString launched, args;
+        int launches = 0;
+        auto make = [&](bool installed) {
+            auto u = std::make_unique<Updater>("transcode", nullptr, base + "/latest.json", key.publicKey());
+            u->hostRunning = [] { return false; };
+            u->otherAppsRunning = [&] { return others; };
+            u->launchHook = [&](const QString& p, const QString& a) { launched = p; args = a; ++launches; };
+            u->setInstalledCopy(installed);
+            return u;
+        };
+
+        auto a = make(true);
+        a->setAutoCheck(true);
+        a->setAutoInstall(true);
+        QVERIFY(a->autoInstallActive());
+        QSignalSpy quit(a.get(), &Updater::quitRequested);
+        a->checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(a->state(), QString("ready"), 10000);  // no click needed
+        QCOMPARE(quit.count(), 0);                                         // and the app keeps running
+        others = {"Reflekt Studio"};
+        QVERIFY(!a->finish());  // Studio still open: a later close installs it
+        others.clear();
+        QVERIFY(a->finish());
+        QCOMPARE(launches, 1);
+        QVERIFY2(args.contains("/VERYSILENT") && !args.contains("/RESTARTAPP"), qPrintable(args));
+        QFile f(launched);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), setup);
+        f.close();
+        // Changed on disk after the check: not run, and deleted.
+        QVERIFY(f.open(QIODevice::Append));
+        f.write("x");
+        f.close();
+        QVERIFY(!a->finish());
+        QCOMPARE(launches, 1);
+        QVERIFY(!QFile::exists(launched));
+
+        // Automatic installs off: a check only offers it, and closing installs nothing.
+        a->setAutoInstall(false);
+        auto b = make(true);
+        b->checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(b->state(), QString("available"), 10000);
+        QVERIFY(!b->finish());
+        others = {"Reflekt Studio"};  // Update clicked while Studio runs: refused, with the reason
+        b->install();
+        QCOMPARE(b->state(), QString("available"));
+        QVERIFY2(b->error().contains("Reflekt Studio"), qPrintable(b->error()));
+        others.clear();
+        QSignalSpy quitB(b.get(), &Updater::quitRequested);
+        b->install();
+        QTRY_COMPARE_WITH_TIMEOUT(quitB.count(), 1, 10000);
+        QVERIFY(b->finish());
+        QCOMPARE(launches, 2);
+        QVERIFY2(args.contains("/RESTARTAPP=transcode"), qPrintable(args));
+
+        // A build folder offers updates but never installs them by itself.
+        a->setAutoInstall(true);
+        auto c = make(false);
+        QVERIFY(!c->autoInstallActive());
+        c->checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(c->state(), QString("available"), 10000);
+        QVERIFY(!c->finish());
+        QCOMPARE(launches, 2);
     }
 
     // Hand-test B4: an outside edit that leaves "revision" alone (Notepad, scripts, sync

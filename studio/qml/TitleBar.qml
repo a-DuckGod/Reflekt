@@ -5,12 +5,14 @@ import Reflekt.Ui
 
 // Our own title bar (the window has no Windows frame), in the spirit of Discord's: it sits on
 // the window's backdrop like the rest of the chrome. Sidebar toggle, mark and name on the left,
-// the command search in the middle, minimise / maximise / close on the right.
+// the command search in the middle, the Update button (while one waits) and minimise / maximise /
+// close on the right.
 // Drag anywhere empty to move (Aero snap included), double-click to maximise.
 Item {
     id: bar
     required property var window
     property bool sidebarCollapsed: false
+    property var u: null  // the Updater
     signal toggleSidebar()
     signal openPalette()
     implicitHeight: 40
@@ -69,12 +71,13 @@ Item {
     // ---- middle: the command search (Ctrl+K) ----
     Rectangle {
         id: search
-        readonly property real room: buttons.x - (left.x + left.width) - 2 * Theme.s4
+        readonly property real rightEdge: updateButton.visible ? updateButton.x : buttons.x
+        readonly property real room: rightEdge - (left.x + left.width) - 2 * Theme.s4
         visible: room >= 180
         width: Math.min(440, room)
         height: 28
         // Centred on the window; slides right only when the left group would touch it.
-        x: Math.max(left.x + left.width + Theme.s4, Math.min((bar.width - width) / 2, buttons.x - Theme.s4 - width))
+        x: Math.max(left.x + left.width + Theme.s4, Math.min((bar.width - width) / 2, rightEdge - Theme.s4 - width))
         anchors.verticalCenter: parent.verticalCenter
         radius: Theme.radiusControl
         color: searchMouse.containsMouse ? Theme.surfaceSolid : Theme.surface
@@ -108,6 +111,13 @@ Item {
         }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Search scenes and commands (Ctrl+K)")
+    }
+
+    // ---- right: the Update button while an update waits ----
+    UpdateButton {
+        id: updateButton
+        u: bar.u
+        anchors { right: buttons.left; rightMargin: Theme.s2; verticalCenter: parent.verticalCenter }
     }
 
     // ---- right: caption buttons, drawn like Windows 11's own ----

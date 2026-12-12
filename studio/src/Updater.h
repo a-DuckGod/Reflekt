@@ -1,12 +1,17 @@
 // Reflekt's updater, shared by Studio and Transcode (QML: `updater`).
-// Checks a signed manifest (see UpdateCheck.h), downloads the installer, checks
-// its SHA-256 and runs it silently; the app then quits so files can be replaced.
+// Checks a signed manifest (see UpdateCheck.h) shortly after start and then daily, downloads the
+// installer and checks its SHA-256. The installer runs only after the app has closed (finish()):
+//   - when the user asked for it (install(): the app closes, updates and reopens), or
+//   - with "Install updates automatically", when the user closes the app and nothing else of
+//     Reflekt's, nor Premiere or Media Encoder, is running. Installed copies only: a build folder
+//     never installs on its own.
 #pragma once
 
 #include "UpdateCheck.h"
 
 #include <QFuture>
 #include <QObject>
+#include <QStringList>
 #include <QTimer>
 
 #include <QList>
@@ -22,12 +27,18 @@ class Updater : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool configured READ configured CONSTANT)  // this build has an update URL and key
     Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
-    Q_PROPERTY(QString state READ state NOTIFY changed)  // idle checking upToDate available downloading error
+    // idle checking upToDate available downloading ready error
+    // (ready: downloaded and verified; installs when the app closes, or now through install())
+    Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed)
     Q_PROPERTY(QString notes READ notes NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool autoCheck READ autoCheck WRITE setAutoCheck NOTIFY changed)
+    Q_PROPERTY(bool autoInstall READ autoInstall WRITE setAutoInstall NOTIFY changed)
+    Q_PROPERTY(bool installedCopy READ installedCopy NOTIFY changed)        // installed by setup.exe, not a build folder
+    Q_PROPERTY(bool installRequested READ installRequested NOTIFY changed)  // install() was called: closing once downloaded
+    Q_PROPERTY(bool installsOnClose READ autoInstallActive NOTIFY changed)  // a ready update installs when the app closes
     Q_PROPERTY(QString lastChecked READ lastChecked NOTIFY changed)
 
 public:
@@ -45,28 +56,52 @@ public:
     QString error() const { return error_; }
     bool autoCheck() const;
     void setAutoCheck(bool on);
+    // Download updates in the background and install them when the app closes (default on;
+    // needs autoCheck, and an installed copy).
+    bool autoInstall() const;
+    void setAutoInstall(bool on);
+    bool installedCopy() const { return installed_; }
+    bool installRequested() const { return installRequested_; }
+    bool autoInstallActive() const;  // an installed copy, with automatic checks and installs on
     QString lastChecked() const;
 
     Q_INVOKABLE void checkNow();
-    // Downloads, verifies and starts the installer. Fails (state "error") while Premiere/AME run.
+    // Install now: downloads the update if needed, then asks the app to close (quitRequested);
+    // finish() starts the installer, which reopens the app. Refused, with the reason in error(),
+    // while Premiere, Media Encoder or another Reflekt app runs.
     Q_INVOKABLE void install();
+    // Called once the app's event loop has ended: starts the verified installer when install()
+    // asked for it, or when updates install automatically and nothing blocks it. True if started.
+    bool finish();
+    // Screenshot and measuring runs: no checks, no network.
+    void stopAutomaticChecks() { timer_.stop(); }
+    // Self-test screenshots only: shows the update UI in a state ("available", "ready") without a check.
+    void setPreview(const QString& state, const QString& version);
 
-    // Test hooks: whether an Adobe host blocks installing; called instead of starting the installer.
+    // Test hooks: whether an Adobe host blocks installing; the other Reflekt apps that run;
+    // called instead of starting the installer; where the shared settings (an INI file) and the
+    // downloads go.
     std::function<bool()> hostRunning;
-    std::function<void(const QString& setupPath)> launchHook;
+    std::function<QStringList()> otherAppsRunning;
+    std::function<void(const QString& setupPath, const QString& args)> launchHook;
+    void setInstalledCopy(bool on) { installed_ = on; emit changed(); }
+    static QString settingsFile, downloadDir;
     QString downloadedPath() const { return downloaded_; }
 
 signals:
     void changed();
-    void quitRequested();  // the installer is running; the app should close now
+    void quitRequested();  // install() has what it needs: the app should close now
 
 private:
     void setState(const QString& s, const QString& err = {});
+    void download();
+    QString blockedBy() const;  // why the installer can't run now, or empty
 
     QString restartApp_, url_, key_, version_;
     QString state_ = "idle", error_, downloaded_;
     UpdateManifest manifest_;
     double progress_ = 0;
+    bool installed_ = false, installRequested_ = false, sessionEnding_ = false;
     QTimer timer_;
     QFuture<void> work_;
     std::atomic<bool> cancel_{false};

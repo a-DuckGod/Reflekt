@@ -4,6 +4,8 @@ import QtQuick.Layouts
 import Reflekt.Ui
 
 Item {
+    id: page
+    property string updateBlock: ""  // why updating must wait (see Main.qml)
     ColumnLayout {
         x: Theme.s4
         y: Theme.s4
@@ -64,7 +66,7 @@ Item {
                 Accessible.name: qsTr("Language")
             }
         }
-        UpdatesSection { u: updater }
+        UpdatesSection { u: updater; busyReason: page.updateBlock }
         SectionHeader { text: qsTr("About") }
         Text {
             Layout.fillWidth: true

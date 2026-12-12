@@ -324,57 +324,62 @@
         <translation>%1 çalışıyor</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="63"/>
+        <location filename="../qml/Main.qml" line="16"/>
+        <source>Wait until the running files finish, or pause the queue: updating closes Transcode.</source>
+        <translation>Çalışan dosyalar bitene kadar bekleyin ya da kuyruğu duraklatın: güncelleme Transcode&apos;u kapatır.</translation>
+    </message>
+    <message>
+        <location filename="../qml/Main.qml" line="65"/>
         <source>Queue</source>
         <translation>Kuyruk</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="63"/>
+        <location filename="../qml/Main.qml" line="65"/>
         <source>Watch folders</source>
         <translation>İzlenen klasörler</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="63"/>
+        <location filename="../qml/Main.qml" line="65"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="74"/>
+        <location filename="../qml/Main.qml" line="77"/>
         <source>%1 waiting · %2 running · %3 done · %4 failed</source>
         <translation>%1 bekliyor · %2 çalışıyor · %3 bitti · %4 başarısız</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="76"/>
+        <location filename="../qml/Main.qml" line="79"/>
         <source>Cancel all</source>
         <translation>Tümünü iptal et</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="79"/>
+        <location filename="../qml/Main.qml" line="82"/>
         <source>Pause</source>
         <translation>Duraklat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="79"/>
+        <location filename="../qml/Main.qml" line="82"/>
         <source>Start</source>
         <translation>Başlat</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="83"/>
+        <location filename="../qml/Main.qml" line="86"/>
         <source>Finish the running files, start no new ones (Ctrl+Enter)</source>
         <translation>Çalışan dosyaları bitir, yenisini başlatma (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="83"/>
+        <location filename="../qml/Main.qml" line="86"/>
         <source>Start the queue (Ctrl+Enter)</source>
         <translation>Kuyruğu başlat (Ctrl+Enter)</translation>
     </message>
     <message>
-        <location filename="../qml/Main.qml" line="97"/>
+        <location filename="../qml/Main.qml" line="99"/>
         <source>The Reflekt core could not start: %1</source>
         <translation>Reflekt çekirdeği başlatılamadı: %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/Main.qml" line="122"/>
+        <location filename="../qml/Main.qml" line="124"/>
         <source>Watching %n folder(s)</source>
         <translation>
             <numerusform>%n klasör izleniyor</numerusform>
@@ -425,58 +430,58 @@
         <translation>Güncelleme indirmesi HTTPS kullanmalı.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="40"/>
+        <location filename="../../studio/src/Updater.cpp" line="72"/>
         <source>Only HTTPS update addresses are allowed.</source>
         <translation>Yalnızca HTTPS güncelleme adreslerine izin verilir.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="56"/>
-        <location filename="../../studio/src/Updater.cpp" line="153"/>
+        <location filename="../../studio/src/Updater.cpp" line="88"/>
+        <location filename="../../studio/src/Updater.cpp" line="185"/>
         <source>Cannot reach %1 (Windows error %2).</source>
         <translation>%1 adresine ulaşılamıyor (Windows hatası %2).</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="60"/>
+        <location filename="../../studio/src/Updater.cpp" line="92"/>
         <source>%1 answered HTTP %2.</source>
         <translation>%1, HTTP %2 ile yanıt verdi.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="68"/>
-        <location filename="../../studio/src/Updater.cpp" line="81"/>
+        <location filename="../../studio/src/Updater.cpp" line="100"/>
+        <location filename="../../studio/src/Updater.cpp" line="113"/>
         <source>Cannot write %1</source>
         <translation>Yazılamadı: %1</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="79"/>
+        <location filename="../../studio/src/Updater.cpp" line="111"/>
         <source>The update information is too large.</source>
         <translation>Güncelleme bilgisi çok büyük.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="83"/>
-        <location filename="../../studio/src/Updater.cpp" line="133"/>
-        <location filename="../../studio/src/Updater.cpp" line="151"/>
-        <location filename="../../studio/src/Updater.cpp" line="155"/>
-        <location filename="../../studio/src/Updater.cpp" line="164"/>
+        <location filename="../../studio/src/Updater.cpp" line="115"/>
+        <location filename="../../studio/src/Updater.cpp" line="165"/>
+        <location filename="../../studio/src/Updater.cpp" line="183"/>
+        <location filename="../../studio/src/Updater.cpp" line="187"/>
+        <location filename="../../studio/src/Updater.cpp" line="196"/>
         <source>Cancelled.</source>
         <translation>İptal edildi.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="116"/>
+        <location filename="../../studio/src/Updater.cpp" line="148"/>
         <source>Only HTTPS addresses are allowed.</source>
         <translation>Yalnızca HTTPS adreslerine izin verilir.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="152"/>
+        <location filename="../../studio/src/Updater.cpp" line="184"/>
         <source>%1 did not answer in time.</source>
         <translation>%1 zamanında yanıt vermedi.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="164"/>
+        <location filename="../../studio/src/Updater.cpp" line="196"/>
         <source>The answer from %1 was cut off.</source>
         <translation>%1 yanıtı yarıda kesildi.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="167"/>
+        <location filename="../../studio/src/Updater.cpp" line="199"/>
         <source>The answer from %1 is too large.</source>
         <translation>%1 yanıtı çok büyük.</translation>
     </message>
@@ -716,91 +721,91 @@
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="13"/>
+        <location filename="../qml/SettingsPage.qml" line="15"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="14"/>
+        <location filename="../qml/SettingsPage.qml" line="16"/>
         <source>Queue</source>
         <translation>Kuyruk</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="16"/>
-        <location filename="../qml/SettingsPage.qml" line="17"/>
+        <location filename="../qml/SettingsPage.qml" line="18"/>
+        <location filename="../qml/SettingsPage.qml" line="19"/>
         <source>Files at the same time</source>
         <translation>Aynı anda dosya</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="24"/>
+        <location filename="../qml/SettingsPage.qml" line="26"/>
         <source>One at a time is usually fastest: each encode already uses every CPU core. Two can help when a GPU encoder (NVENC) is waiting on decoding.</source>
         <translation>Genelde tek tek en hızlısıdır: her kodlama zaten tüm CPU çekirdeklerini kullanır. GPU kodlayıcısı (NVENC) kod çözmeyi beklerken iki tane yardımcı olabilir.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="27"/>
-        <location filename="../qml/SettingsPage.qml" line="34"/>
+        <location filename="../qml/SettingsPage.qml" line="29"/>
+        <location filename="../qml/SettingsPage.qml" line="36"/>
         <source>Decode video on the GPU</source>
         <translation>Videoyu GPU ile çöz</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <location filename="../qml/SettingsPage.qml" line="33"/>
         <source>Never</source>
         <translation>Hiçbir zaman</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <location filename="../qml/SettingsPage.qml" line="33"/>
         <source>HEVC only</source>
         <translation>Yalnızca HEVC</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="31"/>
+        <location filename="../qml/SettingsPage.qml" line="33"/>
         <source>Always</source>
         <translation>Her zaman</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="42"/>
+        <location filename="../qml/SettingsPage.qml" line="44"/>
         <source>The graphics card (NVIDIA, AMD or Intel) decodes HEVC as fast as a fast processor or faster, with a fraction of its work. H.264 decodes faster on a fast processor, so HEVC only is the default; Always also takes H.264, AV1 and VP9 off the processor, which helps on a laptop or with several files at the same time.</source>
         <translation>Ekran kartı (NVIDIA, AMD veya Intel) HEVC&apos;yi hızlı bir işlemci kadar ya da daha hızlı, onun işinin küçük bir kısmıyla çözer. H.264 hızlı bir işlemcide daha hızlı çözülür, bu yüzden varsayılan Yalnızca HEVC&apos;dir; Her zaman, H.264, AV1 ve VP9&apos;u da işlemciden alır; bu, dizüstü bilgisayarda ya da aynı anda birkaç dosyada işe yarar.</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="44"/>
+        <location filename="../qml/SettingsPage.qml" line="46"/>
         <source>Appearance</source>
         <translation>Görünüm</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="46"/>
-        <location filename="../qml/SettingsPage.qml" line="53"/>
+        <location filename="../qml/SettingsPage.qml" line="48"/>
+        <location filename="../qml/SettingsPage.qml" line="55"/>
         <source>Theme</source>
         <translation>Tema</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="50"/>
+        <location filename="../qml/SettingsPage.qml" line="52"/>
         <source>Follow Windows</source>
         <translation>Windows&apos;u izle</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="50"/>
+        <location filename="../qml/SettingsPage.qml" line="52"/>
         <source>Light</source>
         <translation>Açık</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="50"/>
+        <location filename="../qml/SettingsPage.qml" line="52"/>
         <source>Dark</source>
         <translation>Koyu</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="57"/>
-        <location filename="../qml/SettingsPage.qml" line="64"/>
+        <location filename="../qml/SettingsPage.qml" line="59"/>
+        <location filename="../qml/SettingsPage.qml" line="66"/>
         <source>Language</source>
         <translation>Dil</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="68"/>
+        <location filename="../qml/SettingsPage.qml" line="70"/>
         <source>About</source>
         <translation>Hakkında</translation>
     </message>
     <message>
-        <location filename="../qml/SettingsPage.qml" line="73"/>
+        <location filename="../qml/SettingsPage.qml" line="75"/>
         <source>Reflekt Transcode re-encodes existing files with the same scenes as the Premiere Pro exporter, through the same engine. Free software under the GNU GPL v3. FFmpeg %1.</source>
         <translation>Reflekt Transcode, mevcut dosyaları Premiere Pro dışa aktarıcısıyla aynı sahnelerle ve aynı motorla yeniden kodlar. GNU GPL v3 altında özgür yazılım. FFmpeg %1.</translation>
     </message>
@@ -844,95 +849,126 @@
     </message>
 </context>
 <context>
-    <name>UpdateBanner</name>
+    <name>UpdateButton</name>
     <message>
-        <location filename="../../ui/qml/UpdateBanner.qml" line="23"/>
-        <source>Downloading Reflekt %1… %2%</source>
-        <translation>Reflekt %1 indiriliyor… %%2</translation>
+        <location filename="../../ui/qml/UpdateButton.qml" line="22"/>
+        <source>Updating… %1%</source>
+        <translation>Güncelleniyor… %%1</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdateBanner.qml" line="24"/>
-        <source>Reflekt %1 is available.</source>
-        <translation>Reflekt %1 yayımlandı.</translation>
+        <location filename="../../ui/qml/UpdateButton.qml" line="23"/>
+        <source>Restart to update</source>
+        <translation>Güncellemek için yeniden başlat</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdateBanner.qml" line="26"/>
-        <source>What&apos;s new</source>
-        <translation>Yenilikler</translation>
+        <location filename="../../ui/qml/UpdateButton.qml" line="23"/>
+        <source>Update</source>
+        <translation>Güncelle</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdateBanner.qml" line="27"/>
-        <source>Install</source>
-        <translation>Kur</translation>
+        <location filename="../../ui/qml/UpdateButton.qml" line="38"/>
+        <source>Reflekt %1 is downloaded and installs when you close Reflekt. Click to install it now: the app closes, updates and reopens.</source>
+        <translation>Reflekt %1 indirildi; Reflekt&apos;i kapattığınızda kurulur. Şimdi kurmak için tıklayın: uygulama kapanır, güncellenir ve yeniden açılır.</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdateBanner.qml" line="28"/>
-        <source>Later</source>
-        <translation>Sonra</translation>
+        <location filename="../../ui/qml/UpdateButton.qml" line="39"/>
+        <source>Reflekt %1 is available. Click to install it: the app closes, updates and reopens.</source>
+        <translation>Reflekt %1 yayımlandı. Kurmak için tıklayın: uygulama kapanır, güncellenir ve yeniden açılır.</translation>
     </message>
 </context>
 <context>
     <name>UpdatesSection</name>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="12"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="14"/>
         <source>Updates</source>
         <translation>Güncellemeler</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="19"/>
-        <source>Version %1. This build has no update address, so it doesn&apos;t check for updates.</source>
-        <translation>Sürüm %1. Bu derlemede güncelleme adresi yok, bu yüzden güncelleme denetlemez.</translation>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="21"/>
+        <source>Version %1. This build has no update address or key, so it doesn&apos;t check for updates.</source>
+        <translation>Sürüm %1. Bu derlemenin güncelleme adresi ya da anahtarı yok, bu yüzden güncellemeleri denetlemiyor.</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="27"/>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="28"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="29"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="30"/>
         <source>Check for updates automatically</source>
         <translation>Güncellemeleri otomatik denetle</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="38"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="34"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="39"/>
+        <source>Install updates automatically</source>
+        <translation>Güncellemeleri otomatik kur</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="47"/>
+        <source>This copy runs from a build folder: it offers updates, but never installs them by itself.</source>
+        <translation>Bu kopya bir derleme klasöründen çalışıyor: güncellemeleri gösterir ama hiçbir zaman kendiliğinden kurmaz.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="48"/>
+        <source>Reflekt looks for new versions only when you click Check now.</source>
+        <translation>Reflekt yeni sürümlere yalnızca Şimdi denetle&apos;ye tıkladığınızda bakar.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="49"/>
+        <source>New versions download in the background and install when you close Reflekt.</source>
+        <translation>Yeni sürümler arka planda iner ve Reflekt&apos;i kapattığınızda kurulur.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="50"/>
+        <source>When a new version is out, an Update button appears at the top of the window.</source>
+        <translation>Yeni bir sürüm yayımlandığında pencerenin üstünde bir Güncelle düğmesi belirir.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="60"/>
         <source>Checking…</source>
         <translation>Denetleniyor…</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="39"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="61"/>
         <source>Reflekt %1 is up to date.</source>
         <translation>Reflekt %1 güncel.</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="40"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="62"/>
         <source>Reflekt %1 is available (you have %2).</source>
         <translation>Reflekt %1 yayımlandı (sizdeki: %2).</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="41"/>
-        <source>Downloading… %1%</source>
-        <translation>İndiriliyor… %%1</translation>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="63"/>
+        <source>Downloading Reflekt %1… %2%</source>
+        <translation>Reflekt %1 indiriliyor… %%2</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="44"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="64"/>
+        <source>Reflekt %1 is downloaded and installs when you close Reflekt.</source>
+        <translation>Reflekt %1 indirildi; Reflekt&apos;i kapattığınızda kurulur.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="65"/>
+        <source>Reflekt %1 is downloaded (you have %2).</source>
+        <translation>Reflekt %1 indirildi (sizdeki: %2).</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="88"/>
+        <source>Updates are signed: Reflekt installs only what its own key signed. Installing asks Windows for administrator rights once; your scenes and settings stay.</source>
+        <translation>Güncellemeler imzalıdır: Reflekt yalnızca kendi anahtarıyla imzalananları kurar. Kurulum Windows&apos;tan bir kez yönetici izni ister; sahneleriniz ve ayarlarınız kalır.</translation>
+    </message>
+    <message>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="68"/>
         <source>Version %1.</source>
         <translation>Sürüm %1.</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="44"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="68"/>
         <source>Last checked %1.</source>
         <translation>Son denetim: %1.</translation>
     </message>
     <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="47"/>
+        <location filename="../../ui/qml/UpdatesSection.qml" line="71"/>
         <source>Check now</source>
         <translation>Şimdi denetle</translation>
-    </message>
-    <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="48"/>
-        <source>Install</source>
-        <translation>Kur</translation>
-    </message>
-    <message>
-        <location filename="../../ui/qml/UpdatesSection.qml" line="64"/>
-        <source>Updates are signed; Reflekt installs only what its own key signed. Installing asks for administrator rights once and closes Studio and Transcode; your scenes and settings stay.</source>
-        <translation>Güncellemeler imzalıdır; Reflekt yalnızca kendi anahtarıyla imzalananları kurar. Kurulum bir kez yönetici izni ister ve Studio ile Transcode&apos;u kapatır; sahneleriniz ve ayarlarınız kalır.</translation>
     </message>
 </context>
 <context>
@@ -1328,19 +1364,24 @@
 <context>
     <name>studio::Updater</name>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="246"/>
+        <location filename="../../studio/src/Updater.cpp" line="315"/>
         <source>Close Premiere Pro and Media Encoder first: they keep the exporter file in use.</source>
         <translation>Önce Premiere Pro ve Media Encoder&apos;ı kapatın: dışa aktarıcı dosyasını kullanıyorlar.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="265"/>
+        <location filename="../../studio/src/Updater.cpp" line="317"/>
+        <source>Close %1 first: the update replaces its files.</source>
+        <translation>Önce şunu kapatın: %1. Güncelleme onun dosyalarını değiştirir.</translation>
+    </message>
+    <message>
+        <location filename="../../studio/src/Updater.cpp" line="354"/>
         <source>The download doesn&apos;t match the signed checksum; it was deleted.</source>
         <translation>İndirilen dosya imzalı sağlama toplamıyla eşleşmiyor; silindi.</translation>
     </message>
     <message>
-        <location filename="../../studio/src/Updater.cpp" line="281"/>
-        <source>The installer could not be started.</source>
-        <translation>Kurulum programı başlatılamadı.</translation>
+        <location filename="../../studio/src/Updater.cpp" line="357"/>
+        <source>Cannot write %1</source>
+        <translation>%1 yazılamıyor</translation>
     </message>
 </context>
 <context>

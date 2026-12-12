@@ -12,6 +12,8 @@ ApplicationWindow {
     visible: true
     title: (app.running && app.jobs.running > 0 ? qsTr("%1 running").arg(app.jobs.running) + " — " : "") + "Reflekt Transcode"
     color: Theme.bg  // solid: Mica is on the title bar only
+    // Updating closes Transcode: not while files encode.
+    readonly property string updateBlock: app.jobs.running > 0 ? qsTr("Wait until the running files finish, or pause the queue: updating closes Transcode.") : ""
     font.family: Theme.fontFamily
     font.pixelSize: Theme.body
 
@@ -69,6 +71,7 @@ ApplicationWindow {
                 }
             }
             Item { Layout.fillWidth: true }
+            UpdateButton { u: updater; busyReason: win.updateBlock }
             Text {
                 color: Theme.text2
                 text: app.jobs.count === 0 ? "" : qsTr("%1 waiting · %2 running · %3 done · %4 failed").arg(app.jobs.pending).arg(app.jobs.running).arg(app.jobs.done).arg(app.jobs.failed)
@@ -88,7 +91,6 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        UpdateBanner { Layout.fillWidth: true; u: updater; onOpenSettings: app.page = "settings" }
         Rectangle {
             Layout.fillWidth: true
             visible: !app.coreOk
@@ -102,7 +104,7 @@ ApplicationWindow {
             currentIndex: app.page === "watch" ? 1 : app.page === "settings" ? 2 : 0
             QueuePage { id: queuePage }
             WatchPage { }
-            SettingsPage { }
+            SettingsPage { updateBlock: win.updateBlock }
         }
     }
 

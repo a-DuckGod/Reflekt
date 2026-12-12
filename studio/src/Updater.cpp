@@ -5,7 +5,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QPointer>
+#include <QSessionManager>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QtConcurrent/QtConcurrent>
@@ -27,8 +29,38 @@ using Http = std::unique_ptr<void, HttpCloser>;
 
 QString winErr(const char* what) { return QString("%1 failed (Windows error %2)").arg(what).arg(GetLastError()); }
 
-// Settings shared by Studio and Transcode (one "check for updates" switch).
-QSettings shared() { return QSettings(QSettings::NativeFormat, QSettings::UserScope, REFLEKT_VENDOR, "Updates"); }
+// Settings shared by Studio and Transcode (one set of update switches). Tests use an INI file.
+QSettings shared() {
+    if (!Updater::settingsFile.isEmpty()) return QSettings(Updater::settingsFile, QSettings::IniFormat);
+    return QSettings(QSettings::NativeFormat, QSettings::UserScope, REFLEKT_VENDOR, "Updates");
+}
+
+// Where installers are downloaded; Studio and Transcode share it.
+QString updateDir() {
+    if (!Updater::downloadDir.isEmpty()) return Updater::downloadDir;
+    return QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/Reflekt-update";
+}
+
+// The other Reflekt programs that run now (the installer replaces their files), by display name.
+QStringList otherReflektApps() {
+    static const QList<QPair<QString, QString>> names = {{"reflektstudio.exe", "Reflekt Studio"},
+                                                         {"reflekttranscode.exe", "Reflekt Transcode"},
+                                                         {"reflekt-cli.exe", "reflekt-cli"},
+                                                         {"reflekt-encoder.exe", "reflekt-encoder"}};
+    QStringList found;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return found;
+    PROCESSENTRY32W pe{sizeof pe};
+    const DWORD self = GetCurrentProcessId();
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+        if (pe.th32ProcessID == self) continue;
+        const QString n = QString::fromWCharArray(pe.szExeFile).toLower();
+        for (const auto& [exe, label] : names)
+            if (n == exe && !found.contains(label)) found << label;
+    }
+    CloseHandle(snap);
+    return found;
+}
 
 }  // namespace
 
@@ -183,9 +215,17 @@ bool adobeHostRunning() {
     return found;
 }
 
+QString Updater::settingsFile, Updater::downloadDir;
+
 Updater::Updater(const QString& restartApp, QObject* parent, const QString& url, const QString& publicKey)
     : QObject(parent), restartApp_(restartApp), url_(url.isNull() ? QString(REFLEKT_UPDATE_URL) : url),
       key_(publicKey.isNull() ? QString(REFLEKT_UPDATE_PUBKEY) : publicKey), version_(REFLEKT_VERSION) {
+    // setup.exe puts its uninstaller next to bin\: a build folder has none.
+    installed_ = !QDir(QCoreApplication::applicationDirPath() + "/..").entryList({"unins*.exe"}, QDir::Files).isEmpty();
+    // Logging off, shutting down, or an installer closing us through the Restart Manager:
+    // no installer then (finish() also asks Windows).
+    if (auto* g = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        connect(g, &QGuiApplication::commitDataRequest, this, [this](QSessionManager&) { sessionEnding_ = true; });
     // Automatic checks: shortly after start, then daily while the app stays open.
     timer_.setSingleShot(true);
     connect(&timer_, &QTimer::timeout, this, [this] {
@@ -206,6 +246,13 @@ void Updater::setAutoCheck(bool on) {
     shared().setValue("autoCheck", on);
     emit changed();
 }
+bool Updater::autoInstall() const { return shared().value("autoInstall", true).toBool(); }
+void Updater::setAutoInstall(bool on) {
+    shared().setValue("autoInstall", on);
+    emit changed();
+    if (on && autoInstallActive() && state_ == "available") download();  // what's already found starts downloading
+}
+bool Updater::autoInstallActive() const { return installed_ && autoCheck() && autoInstall(); }
 QString Updater::lastChecked() const { return shared().value("lastChecked").toString(); }
 
 void Updater::setState(const QString& s, const QString& err) {
@@ -214,14 +261,28 @@ void Updater::setState(const QString& s, const QString& err) {
     emit changed();
 }
 
+void Updater::setPreview(const QString& state, const QString& version) {
+    manifest_ = UpdateManifest{};
+    manifest_.version = version;
+    manifest_.notes = "Preview of the update controls.";
+    setState(state);
+}
+
 void Updater::checkNow() {
     if (!configured() || state_ == "checking" || state_ == "downloading") return;
+    const QString before = state_;
     setState("checking");
     QPointer<Updater> self(this);
     const QUrl url(url_);
     const QByteArray key = key_.toLatin1();
     const QString current = version_;
-    work_ = QtConcurrent::run([self, url, key, current] {
+    work_ = QtConcurrent::run([self, url, key, current, before] {
+        // Installers of this version or older are done with (an update ran, or was superseded).
+        QDir dir(updateDir());
+        for (const QString& f : dir.entryList({"Reflekt-*-setup.exe"}, QDir::Files))
+            if (compareVersions(f.mid(8, f.size() - 8 - 10), current) <= 0) dir.remove(f);
+        for (const QFileInfo& f : dir.entryInfoList({"*.part"}, QDir::Files))  // left by a download that never ended
+            if (f.lastModified().secsTo(QDateTime::currentDateTime()) > 24 * 3600) QFile::remove(f.filePath());
         QString err;
         QByteArray manifest = httpGet(url, &err);
         QByteArray sig = manifest.isEmpty() ? QByteArray() : httpGet(QUrl(url.toString() + ".sig"), &err);
@@ -230,58 +291,114 @@ void Updater::checkNow() {
             m = parseManifest(manifest);
             if (!m.valid) err = m.error;
         }
-        QMetaObject::invokeMethod(qApp, [self, m, err, current] {
+        QMetaObject::invokeMethod(qApp, [self, m, err, current, before] {
             if (!self) return;
             shared().setValue("lastChecked", QDateTime::currentDateTime().toString(Qt::ISODate));
-            if (!m.valid) return self->setState("error", err);
+            const bool haveReady = before == "ready" && QFile::exists(self->downloaded_);
+            if (!m.valid) {
+                // Offline for a moment: an installer already downloaded and checked stays ready.
+                if (haveReady) return self->setState("ready");
+                return self->setState("error", err);
+            }
+            if (compareVersions(m.version, current) <= 0) return self->setState("upToDate");
+            if (haveReady && m.version == self->manifest_.version && m.sha256 == self->manifest_.sha256) return self->setState("ready");
             self->manifest_ = m;
-            self->setState(compareVersions(m.version, current) > 0 ? "available" : "upToDate");
+            self->downloaded_.clear();
+            if (self->installRequested_ || self->autoInstallActive()) return self->download();
+            self->setState("available");
         });
     });
 }
 
+QString Updater::blockedBy() const {
+    if (hostRunning ? hostRunning() : adobeHostRunning())
+        return tr("Close Premiere Pro and Media Encoder first: they keep the exporter file in use.");
+    const QStringList others = otherAppsRunning ? otherAppsRunning() : otherReflektApps();
+    if (!others.isEmpty()) return tr("Close %1 first: the update replaces its files.").arg(others.join(", "));
+    return {};
+}
+
 void Updater::install() {
-    if (state_ != "available") return;
-    if (hostRunning ? hostRunning() : adobeHostRunning()) {
-        setState("available", tr("Close Premiere Pro and Media Encoder first: they keep the exporter file in use."));
+    if (state_ != "available" && state_ != "ready" && state_ != "downloading") return;
+    if (const QString why = blockedBy(); !why.isEmpty()) {
+        error_ = why;  // state unchanged: the update still waits
+        emit changed();
         return;
     }
+    installRequested_ = true;
+    emit changed();
+    if (state_ == "ready") emit quitRequested();
+    else if (state_ == "available") download();
+    // downloading: quitRequested follows once the download is checked
+}
+
+void Updater::download() {
     setState("downloading");
     progress_ = 0;
     QPointer<Updater> self(this);
     const UpdateManifest m = manifest_;
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/Reflekt-update";
-    QDir().mkpath(dir);
-    const QString file = dir + "/Reflekt-" + m.version + "-setup.exe";
+    QDir().mkpath(updateDir());
+    const QString file = updateDir() + "/Reflekt-" + m.version + "-setup.exe";
     work_ = QtConcurrent::run([self, m, file, this] {
         QString err;
-        httpGet(m.url, &err, file, [&](qint64 got, qint64 total) {
-            const double p = total > 0 ? double(got) / total : (m.size > 0 ? double(got) / m.size : 0);
-            QMetaObject::invokeMethod(qApp, [self, p] { if (self) { self->progress_ = p; emit self->changed(); } });
-            return !cancel_.load();
-        });
-        if (err.isEmpty()) {
-            QByteArray h = sha256File(file, &err);
-            if (err.isEmpty() && h != m.sha256) err = tr("The download doesn't match the signed checksum; it was deleted.");
+        // Studio and Transcode may fetch the same update at once: each writes its own part file,
+        // and the first checked one becomes the installer.
+        if (sha256File(file, nullptr) != m.sha256) {
+            const QString part = file + "." + QString::number(GetCurrentProcessId()) + ".part";
+            httpGet(m.url, &err, part, [&](qint64 got, qint64 total) {
+                const double p = total > 0 ? double(got) / total : (m.size > 0 ? double(got) / m.size : 0);
+                QMetaObject::invokeMethod(qApp, [self, p] { if (self) { self->progress_ = p; emit self->changed(); } });
+                return !cancel_.load();
+            });
+            if (err.isEmpty() && sha256File(part, &err) != m.sha256 && err.isEmpty())
+                err = tr("The download doesn't match the signed checksum; it was deleted.");
+            if (err.isEmpty() && sha256File(file, nullptr) != m.sha256) {
+                QFile::remove(file);
+                if (!QFile::rename(part, file) && sha256File(file, nullptr) != m.sha256) err = tr("Cannot write %1").arg(file);
+            }
+            QFile::remove(part);
         }
-        if (!err.isEmpty()) QFile::remove(file);
         QMetaObject::invokeMethod(qApp, [self, file, err] {
             if (!self) return;
-            if (!err.isEmpty()) return self->setState("error", err);
-            self->downloaded_ = file;
-            if (self->launchHook) {
-                self->launchHook(file);
-                return self->setState("idle");
+            if (!err.isEmpty()) {
+                self->installRequested_ = false;
+                return self->setState("error", err);
             }
-            // Silent install with the previous choices; setup asks for elevation (one UAC prompt),
-            // closes the apps through the Restart Manager and reopens this one.
-            const QString args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPP=" + self->restartApp_;
-            HINSTANCE r = ShellExecuteW(nullptr, L"open", reinterpret_cast<const wchar_t*>(file.utf16()),
-                                        reinterpret_cast<const wchar_t*>(args.utf16()), nullptr, SW_SHOWNORMAL);
-            if (reinterpret_cast<INT_PTR>(r) <= 32) return self->setState("error", tr("The installer could not be started."));
+            self->downloaded_ = file;
+            if (!self->installRequested_) return self->setState("ready");
+            // Asked to install: Premiere may have opened meanwhile.
+            if (const QString why = self->blockedBy(); !why.isEmpty()) {
+                self->installRequested_ = false;
+                return self->setState("ready", why);
+            }
+            self->setState("ready");
             emit self->quitRequested();
         });
     });
+}
+
+bool Updater::finish() {
+    if (state_ != "ready" || downloaded_.isEmpty()) return false;
+    const bool asked = installRequested_;
+    if (!asked && !autoInstallActive()) return false;
+    if (sessionEnding_ || GetSystemMetrics(SM_SHUTTINGDOWN)) return false;
+    if (!blockedBy().isEmpty()) return false;  // installs on a later close
+    // It sat in %TEMP% while the app ran: check it again right before it runs elevated.
+    if (sha256File(downloaded_, nullptr) != manifest_.sha256) {
+        QFile::remove(downloaded_);
+        return false;
+    }
+    // Silent, with the previous choices; setup asks for elevation (one UAC prompt). Reopens the
+    // app only when the user asked for the update now.
+    QString args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS";
+    if (asked) args += " /RESTARTAPP=" + restartApp_;
+    if (launchHook) {
+        launchHook(downloaded_, args);
+        return true;
+    }
+    HINSTANCE r = ShellExecuteW(nullptr, L"open", reinterpret_cast<const wchar_t*>(downloaded_.utf16()),
+                                reinterpret_cast<const wchar_t*>(args.utf16()), nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(r) > 32;
 }
 
 }  // namespace studio
