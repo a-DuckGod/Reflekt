@@ -6,7 +6,8 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("reflekt-signing-" + [guid]::NewGui
 New-Item -ItemType Directory $tmp | Out-Null
 try {
     $key = Join-Path $tmp 'key.pem'
-    $pub = (& "$PSScriptRoot\new-signing-key.ps1" -KeyFile $key | Select-String 'REFLEKT_UPDATE_PUBKEY').ToString().Split(': ')[-1].Trim()
+    $pub = (& "$PSScriptRoot\new-signing-key.ps1" -KeyFile $key -PublicKeyFile (Join-Path $tmp 'key.pub') |
+        Select-String 'REFLEKT_UPDATE_PUBKEY').ToString().Split(': ')[-1].Trim()
     $setup = Join-Path $tmp 'Reflekt-9.9.9-setup.exe'
     [IO.File]::WriteAllBytes($setup, [byte[]](1..200))
     & "$PSScriptRoot\publish-update.ps1" -Setup $setup -DownloadUrl 'https://updates.example.com/reflekt/Reflekt-9.9.9-setup.exe' `

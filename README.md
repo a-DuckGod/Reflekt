@@ -95,7 +95,9 @@ The first installs the built plug-in and Reflekt Studio (close Premiere/AME/Stud
 scripts\build-installer.ps1
 ```
 
-This stages the build and creates `build\installer\Reflekt-<version>-setup.exe` with Inno Setup 6 (`winget install JRSoftware.InnoSetup`). For signed auto-updates (key, hosting, publishing) see [docs/updates.md](docs/updates.md).
+This stages the build and creates `build\installer\Reflekt-<version>-setup.exe` with Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
+
+Installed copies update themselves from this repository's GitHub releases: they download a signed update in the background and install it when Reflekt closes, or show an Update button if automatic installs are off. To publish a version, raise `REFLEKT_VERSION`, merge it into `main`, and run `scripts\release\release.ps1 -Notes "What changed"`. Signing key, release steps and details are in [docs/updates.md](docs/updates.md).
 
 ## Reflekt Studio
 Studio builds when Qt 6.8 is in `third_party/qt/6.8.3/msvc2022_64` (or pass `-DREFLEKT_QT_DIR=...`); `windeployqt` puts the Qt runtime next to it.
@@ -112,7 +114,7 @@ build\bin\ReflektStudio.exe --scene 6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11 --page 
 build\bin\ReflektStudio.exe --self-test build\shots
 ```
 
-The last one renders every page (42 screens, light and dark) to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
+The last one renders every page (44 screens, light and dark) to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
 
 ## Reflekt Transcode
 ```bash

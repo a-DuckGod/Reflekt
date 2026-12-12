@@ -128,6 +128,7 @@ ApplicationWindow {
         sidebarCollapsed: win.sidebarCollapsed
         onToggleSidebar: win.sidebarCollapsed = !win.sidebarCollapsed
         onOpenPalette: win.openPalette("")
+        u: updater
         anchors { left: parent.left; right: parent.right; top: parent.top }
     }
 
@@ -196,7 +197,6 @@ ApplicationWindow {
                     // ---- banners ----
                     // Inset rounded cards, not full-width strips: a square strip's corners
                     // poked out past the sheet's rounded corners (clip is rectangular).
-                    UpdateBanner { Layout.fillWidth: true; Layout.margins: Theme.s2; Layout.bottomMargin: 0; radius: Theme.radiusCard; u: updater; onOpenSettings: studio.page = "settings" }
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.margins: Theme.s2; Layout.bottomMargin: 0

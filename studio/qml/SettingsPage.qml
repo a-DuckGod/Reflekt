@@ -15,6 +15,7 @@ Item {
 
     ScrollView {
         id: sv
+        objectName: "settingsScroll"
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true

@@ -137,8 +137,9 @@ int main(int argc, char* argv[]) {
     qmlRegisterUncreatableType<SceneDoc>("Reflekt.Studio.Backend", 1, 0, "SceneDoc", "from studio");
     qmlRegisterUncreatableType<SceneTest>("Reflekt.Studio.Backend", 1, 0, "SceneTest", "from studio");
     studio::Updater updater("studio");
+    if (selfTest) updater.stopAutomaticChecks();  // screenshots and measuring: no network
     engine.rootContext()->setContextProperty("updater", &updater);
-    // The installer replaces our files: close (it reopens us when done).
+    // Update now: close, so the installer can replace our files (finish() starts it; it reopens us).
     QObject::connect(&updater, &studio::Updater::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
     studio::InputMode inputMode;
     engine.rootContext()->setContextProperty("inputMode", &inputMode);
@@ -340,7 +341,10 @@ int main(int argc, char* argv[]) {
                              {"home", "dark", "39-assistant-draft-more-dark", "!assistant:done+more"},
                              {"quick", "light", "40-new-menu-light", "!menu"},
                              {"quick", "light", "41-quick-more-options-light", "!more"},
-                             {"quick", "dark", "42-quick-more-options-dark", "!more"}};
+                             {"quick", "dark", "42-quick-more-options-dark", "!more"},
+                             // last: the update controls stay up once shown
+                             {"settings", "light", "43-settings-update-available-light", "!update:available"},
+                             {"quick", "dark", "44-update-ready-dark", "!update:ready"}};
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -374,6 +378,16 @@ int main(int argc, char* argv[]) {
                 QTimer::singleShot(150, window, [window] { QMetaObject::invokeMethod(window, "openNewMenu"); });
             }
             if (node == "!details") node.clear();
+            if (node.startsWith("!update")) {  // as when a new version waits, without a check
+                updater.setPreview(node.section(':', 1), "9.9.9");
+                node.clear();
+                if (s.page == "settings")  // down to the Updates section
+                    QTimer::singleShot(400, window, [window] {
+                        if (auto* sv = window->findChild<QObject*>("settingsScroll"))
+                            if (auto* f = sv->property("contentItem").value<QObject*>())
+                                f->setProperty("contentY", qMax(0.0, f->property("contentHeight").toDouble() - f->property("height").toDouble()));
+                    });
+            }
             if (node.startsWith("!welcome")) {  // the first-run introduction at a step
                 const int step = node.section(':', 1).toInt();
                 node.clear();
@@ -431,5 +445,7 @@ int main(int argc, char* argv[]) {
     const int rc = app.exec();
     studio.sceneTest()->cancel();
     enginePtr.reset();
+    // An update the user asked for, or one that installs when Reflekt closes (Settings).
+    if (!selfTest) updater.finish();
     return rc;
 }

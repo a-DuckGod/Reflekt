@@ -22,7 +22,7 @@ qt_add_qml_module(reflekt_ui
     qml/FocusOverlay.qml
     qml/BoundComboBox.qml
     qml/UpdatesSection.qml
-    qml/UpdateBanner.qml
+    qml/UpdateButton.qml
     qml/ToggleSwitch.qml
     qml/SegmentedControl.qml
     qml/PopupSurface.qml)

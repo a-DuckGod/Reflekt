@@ -99,8 +99,9 @@ int main(int argc, char* argv[]) {
     qmlRegisterUncreatableType<JobModel>("Reflekt.Transcode.Backend", 1, 0, "JobModel", "from app");
     qmlRegisterUncreatableType<WatchFolders>("Reflekt.Transcode.Backend", 1, 0, "WatchFolders", "from app");
     studio::Updater updater("transcode");
+    if (selfTest) updater.stopAutomaticChecks();  // screenshots: no network
     engine.rootContext()->setContextProperty("updater", &updater);
-    // The installer replaces our files: close (it reopens us when done).
+    // Update now: close, so the installer can replace our files (finish() starts it; it reopens us).
     QObject::connect(&updater, &studio::Updater::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
     studio::InputMode inputMode;
     engine.rootContext()->setContextProperty("inputMode", &inputMode);
@@ -158,7 +159,8 @@ int main(int argc, char* argv[]) {
         QList<Shot> shots = {{"queue", "light", "01-queue-pending-light"}, {"queue", "light", "02-queue-running-light"},
                              {"queue", "light", "03-queue-done-light"},    {"watch", "light", "04-watch-light"},
                              {"settings", "light", "05-settings-light"},   {"queue", "dark", "06-queue-done-dark"},
-                             {"watch", "dark", "07-watch-dark"},           {"queue", "light", "08-queue-tr", "tr"}};
+                             {"watch", "dark", "07-watch-dark"},           {"queue", "light", "08-queue-tr", "tr"},
+                             {"queue", "light", "09-update-ready-light"}};  // last: the update button stays up
         auto* index = new int(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
@@ -185,6 +187,7 @@ int main(int argc, char* argv[]) {
             appCtl.setPage(s.page);
             if (i == 1) appCtl.setRunning(true);
             if (i == 3 && appCtl.watch()->entries().isEmpty()) appCtl.watch()->add(QDir::tempPath() + "/Reflekt watch demo");
+            if (s.file.contains("update")) updater.setPreview("ready", "9.9.9");  // as when a new version waits
             ++*index;
         });
         timer->start();
@@ -192,5 +195,7 @@ int main(int argc, char* argv[]) {
 
     const int rc = app.exec();
     enginePtr.reset();
+    // An update the user asked for, or one that installs when Reflekt closes (Settings).
+    if (!selfTest) updater.finish();
     return rc;
 }
