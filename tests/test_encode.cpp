@@ -702,14 +702,14 @@ TEST_CASE("bad host settings give a readable reason (not an empty error)") {
 namespace {
 // A library preset with its scale filters brought down to 360 lines: the encoder settings are
 // what is under test here, and 4K frames would only make CI slow.
-json small(json s) {
+json at_360p(json s) {
     for (auto& n : s["nodes"])
         if (n["type"] == "filter" && n["data"]["filter"] == "scale") n["data"]["options"] = {{"w", "-2"}, {"h", "360"}};
     return s;
 }
 json check_encodes(const std::string& file, const std::string& codec, const std::string& pix_fmt, const std::string& audio = "stereo") {
     CAPTURE(file);
-    auto s = small(library_scene(file));
+    auto s = at_360p(library_scene(file));
     std::string ext = file.find("gameplay") != std::string::npos ? ".mkv" : ".mp4";
     auto out = out_path("lib-" + file.substr(0, file.size() - 5) + ext);
     EncodeOpts o;
