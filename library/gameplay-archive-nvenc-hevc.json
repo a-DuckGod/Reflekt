@@ -1,16 +1,17 @@
 {
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000009",
-  "name": "High-quality gameplay archive · NVENC HEVC",
-  "description": "Near-transparent quality for fast-moving game footage: HEVC 10-bit CQ 16, p7 with lookahead and adaptive quantisation, no bitrate cap. MKV so an interrupted export is still playable.",
+  "name": "High-quality gameplay archive · HEVC",
+  "description": "Near-transparent quality for fast-moving game footage: HEVC 10-bit CQ 16, p7 with lookahead and adaptive quantisation, no bitrate cap. MKV so an interrupted export is still playable. Without an NVIDIA card, Reflekt makes the same HEVC with AMD AMF, Intel Quick Sync or x265 on the processor, set to match.",
   "tags": [
     "gameplay",
     "archive",
-    "nvenc"
+    "nvenc",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "gameplay-archive",

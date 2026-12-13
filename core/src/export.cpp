@@ -1,5 +1,6 @@
 #include "export.h"
 
+#include "fallback.h"
 #include "frames.h"
 #include "postprocess.h"
 #include "store.h"
@@ -1181,6 +1182,10 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                  ex->scene.schemaVersion, ex->host_path);
     ctx->log.log(RK_LOG_INFO, "system {}", system_info_json(ctx));
 
+    // A hardware encoder that can't run on this PC gives way to the same codec on another
+    // (fallback.h); the export then runs, and is checked, with the encoder that takes its place.
+    for (const auto& sub : apply_encoder_fallbacks(ctx, ex->scene))
+        ctx->log.log(RK_LOG_WARN, "[I_ENCODER_FALLBACK] {}: {}", sub.nodeId, encoder_fallback_message(sub));
     auto findings = validate_scene(ctx, ex->scene, ex->has_video ? &ex->video : nullptr, d->audio_count ? d->audio : nullptr);
     std::string errors;
     for (auto& f : findings) {

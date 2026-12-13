@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-000000000012",
+  "name": "YouTube 1080p60 · AV1 (graphics card)",
+  "description": "AV1 10-bit on the graphics card at constant quality (CQ 26) with peaks capped at 12 Mb/s, YouTube's recommended upload rate for 1080p60. AAC 320 kb/s stereo, MP4 with faststart. Needs an AV1 graphics card encoder: NVIDIA RTX 40 or newer (NVENC), AMD RX 7000 or newer (AMF), or Intel Arc / Core Ultra (Quick Sync). On other PCs Reflekt uses SVT-AV1 on the processor instead, which is much slower.",
+  "tags": [
+    "youtube",
+    "1080p60",
+    "av1",
+    "nvenc",
+    "gpu"
+  ],
+  "revision": 1,
+  "createdAt": "2026-12-13T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "youtube",
+    "quality": 80,
+    "speedVsSize": 70,
+    "hdr": "off",
+    "preferHardware": true,
+    "codec": "av1",
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "av1_nvenc",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "encoder": "av1_nvenc",
+        "media": "video",
+        "pixelFormat": "p010le",
+        "global": {
+          "g": 120,
+          "maxrate": "12M",
+          "bufsize": "24M"
+        },
+        "options": {
+          "preset": "p6",
+          "tune": "hq",
+          "rc": "vbr",
+          "cq": "26",
+          "spatial-aq": "1",
+          "temporal-aq": "1",
+          "rc-lookahead": "32"
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "320k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

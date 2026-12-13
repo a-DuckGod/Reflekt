@@ -1,17 +1,18 @@
 {
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000001",
-  "name": "YouTube 1080p60 · NVENC HEVC · 5.1",
-  "description": "Same video as the 1080p60 SDR scene, with 5.1 surround: AAC 5.1 at 512 kb/s. Set Channels to 5.1 in the export settings; a stereo sequence is upmixed by Premiere.",
+  "name": "YouTube 1080p60 · HEVC · 5.1",
+  "description": "Same video as the 1080p60 SDR scene, with 5.1 surround: AAC 5.1 at 512 kb/s. Set Channels to 5.1 in the export settings; a stereo sequence is upmixed by Premiere. Without an NVIDIA card, Reflekt makes the same HEVC with AMD AMF, Intel Quick Sync or x265 on the processor, set to match.",
   "tags": [
     "youtube",
     "1080p60",
     "nvenc",
-    "5.1"
+    "5.1",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "youtube",

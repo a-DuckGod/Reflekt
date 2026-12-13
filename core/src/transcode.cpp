@@ -1,6 +1,7 @@
 #include "transcode.h"
 
 #include "export.h"
+#include "fallback.h"
 #include "util.h"
 
 #include <filesystem>
@@ -775,6 +776,10 @@ rk_result transcode_start(rk_context* ctx, const rk_transcode_desc* d, rk_transc
     auto t = std::make_unique<rk_transcode>();
     t->ctx = ctx;
     t->scene = *d->scene;
+    // Swapped here rather than in each pass's export, so the two-pass choice and the decoder
+    // see the encoder that will run (fallback.h).
+    for (const auto& sub : apply_encoder_fallbacks(ctx, t->scene.scene))
+        ctx->log.log(RK_LOG_WARN, "[I_ENCODER_FALLBACK] {}: {}", sub.nodeId, encoder_fallback_message(sub));
     t->input = d->input_path;
     t->output = d->output_path ? d->output_path : "";
     t->flags = d->flags;

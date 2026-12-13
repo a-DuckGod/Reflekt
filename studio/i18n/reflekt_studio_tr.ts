@@ -1661,17 +1661,22 @@
         <translation>gerekli: %1</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="91"/>
+        <location filename="../qml/LibraryPage.qml" line="88"/>
+        <source>uses %1 here</source>
+        <translation>burada %1 kullanılır</translation>
+    </message>
+    <message>
+        <location filename="../qml/LibraryPage.qml" line="93"/>
         <source>Use</source>
         <translation>Kullan</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="91"/>
+        <location filename="../qml/LibraryPage.qml" line="93"/>
         <source>Use %1</source>
         <translation>Kullan: %1</translation>
     </message>
     <message>
-        <location filename="../qml/LibraryPage.qml" line="97"/>
+        <location filename="../qml/LibraryPage.qml" line="99"/>
         <source>No presets match.</source>
         <translation>Eşleşen hazır ayar yok.</translation>
     </message>

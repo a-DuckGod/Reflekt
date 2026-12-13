@@ -22,6 +22,7 @@ struct Finding {
     std::string message;
     bool overridable = false;
     bool overridden = false;
+    std::string replacement;  // I_ENCODER_FALLBACK: the encoder that runs instead
 };
 
 json findings_to_json(const std::vector<Finding>& f);

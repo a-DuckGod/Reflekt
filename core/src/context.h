@@ -46,7 +46,9 @@ bool can_aim_at_bitrate(const AVCodec* codec);
 std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_stream_info* video,
                                     const rk_audio_info* audio);
 
-std::string scene_summary(const Scene& s);
+struct EncoderSubstitution;
+// subs (from apply_encoder_fallbacks) marks a swapped encoder: "hevc_amf (instead of hevc_nvenc) ...".
+std::string scene_summary(const Scene& s, const std::vector<EncoderSubstitution>* subs = nullptr);
 std::string scene_primary_extension(const Scene& s);
 std::string scene_host_hints(const Scene& s);
 

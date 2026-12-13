@@ -1,18 +1,19 @@
 {
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000004",
-  "name": "YouTube 4K60 HDR10 (PQ) · NVENC HEVC",
-  "description": "HDR10 for YouTube: Rec.2100 PQ, BT.2020, HEVC Main 10 with mastering-display metadata (P3-D65, 1000 nits) and MaxCLL 1000 / MaxFALL 400. Use with a sequence set to Rec. 2100 PQ; Reflekt asks Premiere to render in BT.2100 PQ. Adjust MaxCLL/MaxFALL to your grade.",
+  "name": "YouTube 4K60 HDR10 (PQ) · HEVC",
+  "description": "HDR10 for YouTube: Rec.2100 PQ, BT.2020, HEVC Main 10 with mastering-display metadata (P3-D65, 1000 nits) and MaxCLL 1000 / MaxFALL 400. Use with a sequence set to Rec. 2100 PQ; Reflekt asks Premiere to render in BT.2100 PQ. Adjust MaxCLL/MaxFALL to your grade. Without an NVIDIA card, Reflekt makes the same HEVC with AMD AMF, Intel Quick Sync or x265 on the processor, set to match.",
   "tags": [
     "youtube",
     "4k60",
     "hdr",
     "pq",
-    "nvenc"
+    "nvenc",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "youtube",
