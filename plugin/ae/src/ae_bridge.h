@@ -64,6 +64,10 @@ size_t bytes_per_pixel(Depth d);
 Depth depth_from_bits(int bits_per_pixel);
 // The output-module depth (bits per pixel) to ask AE for, for a scene's needs.
 int output_depth_bits(bool deep, bool alpha);
+// What to tell the user when the output module's Depth (bits per pixel, as AE reports it:
+// 24/32 8-bit, 48/64 16-bit, 96/128 float; 32/64/128 with alpha) doesn't fit the scene:
+// "" when it fits or AE gave no depth (0). Shown under the output module in the render queue.
+std::string depth_advice(int depth_bits, bool deep, bool alpha);
 
 // Converts one AE ARGB world to BGRA at `dst_depth`, top-down.
 //  keep_alpha: the scene writes alpha, so the result carries straight alpha;

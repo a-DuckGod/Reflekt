@@ -105,8 +105,10 @@ SceneInfo inspect_cached(const std::string& json) {
 }
 
 void report(AEGP_SuiteHandler& s, const std::string& msg) {
-    const std::string text = "Reflekt: " + msg;
-    s.UtilitySuite()->AEGP_ReportInfo(g_plugin_id, text.c_str());
+    // The Unicode call (UtilitySuite6, AE CC 12.0 and later): messages carry file paths and
+    // scene names, and AEGP_ReportInfo's A_char text would show "Masaüstü" as mojibake.
+    const std::wstring text = widen("Reflekt: " + msg);
+    s.UtilitySuite()->AEGP_ReportInfoUnicode(g_plugin_id, reinterpret_cast<const A_UTF16Char*>(text.c_str()));
     if (core().ok()) core().log(RK_LOG_ERROR, msg);
 }
 
@@ -130,10 +132,14 @@ struct Job {
     double sample_rate = 48000;
     int64_t first_frame = -1;  // AE's first frame index: frame 0 of the file
     std::string path;
+    bool reported = false;     // an error was shown already: EndAdding doesn't show it again
 };
 
 std::mutex g_jobs_mu;
-std::map<AEIO_OutSpecH, std::shared_ptr<Job>> g_jobs;
+// Never destroyed: a job left at exit (AE never sent EndAdding) must not call into
+// reflekt_core.dll from this DLL's static destructors, which run when the core may already
+// be unloaded. The death hook below ends such jobs while AE is still running.
+auto& g_jobs = *new std::map<AEIO_OutSpecH, std::shared_ptr<Job>>;
 
 std::shared_ptr<Job> job_for(AEIO_OutSpecH outH) {
     std::lock_guard lk(g_jobs_mu);
@@ -169,6 +175,14 @@ std::string out_path(AEGP_SuiteHandler& s, AEIO_OutSpecH outH) {
     return path;
 }
 
+// The output module's depth (AE renders at it) to what the scene needs.
+void set_depth_for_scene(AEGP_SuiteHandler& s, AEIO_OutSpecH outH, const SceneInfo& si) {
+    if (!si.valid) return;
+    const A_short want = (A_short)output_depth_bits(si.deep() || si.hdr() != "none", si.alpha());
+    A_short now = 0;
+    if (!s.IOOutSuite()->AEGP_GetOutSpecDepth(outH, &now) && now != want) s.IOOutSuite()->AEGP_SetOutSpecDepth(outH, want);
+}
+
 // ---------------------------------------------------------------- output callbacks
 
 A_Err InitOutputSpec(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_Boolean* user_interacted) {
@@ -184,11 +198,15 @@ A_Err InitOutputSpec(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_Boolean* user_int
         o = read_options(s, static_cast<AEIO_Handle>(old));
         s.MemorySuite()->AEGP_FreeMemHandle(static_cast<AEIO_Handle>(old));
     }
-    if (o.scene_id.empty()) {  // a new output module: the first scene in the store
+    const bool fresh_module = o.scene_id.empty();
+    if (fresh_module) {  // a new output module: the first scene in the store
         auto list = scenes();
         if (!list.empty()) o = Options{list[0].id, read_scene_json(list[0].id)};
     }
     set_spec_options(s, outH, o);
+    // A new module renders at the depth its scene needs, as after Format Options' OK. A saved
+    // module keeps the depth the user chose.
+    if (fresh_module) set_depth_for_scene(s, outH, inspect(o.scene_json));
     return A_Err_NONE;
 }
 
@@ -215,12 +233,7 @@ A_Err UserOptionsDialog(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto /*const PF_
     if (!options_dialog(main, o)) return A_Err_NONE;
     set_spec_options(s, outH, o);
     // The output module's depth to what the scene needs: AE renders at it.
-    SceneInfo si = inspect(o.scene_json);
-    if (si.valid) {
-        const A_short want = (A_short)output_depth_bits(si.deep() || si.hdr() != "none", si.alpha());
-        A_short now = 0;
-        if (!s.IOOutSuite()->AEGP_GetOutSpecDepth(outH, &now) && now != want) s.IOOutSuite()->AEGP_SetOutSpecDepth(outH, want);
-    }
+    set_depth_for_scene(s, outH, inspect(o.scene_json));
     *user_interacted = TRUE;
     return A_Err_NONE;
 }
@@ -243,6 +256,10 @@ A_Err GetOutputInfo(AEIO_BasicData* bd, AEIO_OutSpecH outH, AEIO_Verbiage* v) {
     }
     std::string sub = "Scene: " + (si.name.empty() ? o.scene_id : si.name) + "\n" + si.summary + "\nWrites ." + si.extension;
     if (si.errors) sub += "\nProblem: " + si.firstError;
+    A_short depth = 0;
+    if (!s.IOOutSuite()->AEGP_GetOutSpecDepth(outH, &depth))
+        if (const std::string advice = depth_advice(depth, si.deep() || si.hdr() != "none", si.alpha()); !advice.empty())
+            sub += "\n" + advice;
     copy_str(v->sub_type, sizeof v->sub_type, sub);
     return A_Err_NONE;
 }
@@ -353,7 +370,8 @@ A_Err AddFrame(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long frame_index, A_lon
     rk_result r = job->ex.add_frame(frame_index - job->first_frame, frames, wP->data, wP->rowbytes, (int)wP->width,
                                     (int)wP->height, d, mode);
     if (r != RK_OK) {
-        report(s, job->ex.error());
+        if (!job->reported) report(s, job->ex.error());
+        job->reported = true;
         return r == RK_E_IO ? AEIO_Err_DISK_FULL : AEIO_Err_INAPPROPRIATE_ACTION;
     }
     return A_Err_NONE;
@@ -366,7 +384,8 @@ A_Err AddSoundChunk(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto start, A_u_long
     const int64_t at = start ? sample_at(start->value, start->scale, job->sample_rate) : 0;
     rk_result r = job->ex.add_audio(at, data, job->sample_format, num_samples);
     if (r != RK_OK) {
-        report(s, job->ex.error());
+        if (!job->reported) report(s, job->ex.error());
+        job->reported = true;
         return AEIO_Err_INAPPROPRIATE_ACTION;
     }
     return A_Err_NONE;
@@ -385,7 +404,8 @@ A_Err EndAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) {
     // A stopped render ends here too: like AE's own formats, the frames so far are kept.
     rk_result r = job->ex.finish();
     if (r != RK_OK) {
-        report(s, job->ex.error());
+        // After a failed frame or sound chunk the error was shown already, once is enough.
+        if (!job->reported) report(s, job->ex.error());
         return AEIO_Err_INAPPROPRIATE_ACTION;
     }
     core().log(RK_LOG_INFO, "After Effects render finished: " + std::to_string(job->ex.frames_sent()) + " frame(s) to " +
@@ -493,9 +513,21 @@ extern "C" __declspec(dllexport) A_Err EntryPointFunc(struct SPBasicSuite* pica_
     f.AEIO_SetUserData = nothing;
     f.AEIO_AddMarker = nothing;  // chapters from comp markers: a later step
     f.AEIO_UserAudioOptionsDialog = UserAudioOptionsDialog;
-    f.AEIO_AddMarker2 = nullptr;
-    f.AEIO_AddMarker3 = nullptr;
-    f.AEIO_GetMimeType = nullptr;
+    // AEIO_AddMarker3 and AEIO_GetMimeType stay null from the memset (no AEIO_MFlag2_CAN_DO_MARKERS_3,
+    // no XMP). Not named here: the members after UserAudioOptionsDialog differ between SDK
+    // versions, and naming one an SDK lacks stops the build.
 
-    return s.RegisterSuite()->AEGP_RegisterIO(plugin_id, 0, &info, &f);
+    A_Err err = s.RegisterSuite()->AEGP_RegisterIO(plugin_id, 0, &info, &f);
+    // When AE quits, end any render AE never sent EndAdding for, while reflekt_core.dll is
+    // still loaded: it closes the encoder and removes the unfinished file.
+    if (!err)
+        s.RegisterSuite()->AEGP_RegisterDeathHook(plugin_id, [](auto, auto) -> A_Err {
+            std::map<AEIO_OutSpecH, std::shared_ptr<Job>> left;
+            {
+                std::lock_guard lk(g_jobs_mu);
+                left.swap(g_jobs);
+            }
+            return A_Err_NONE;  // `left` goes here: each Export cancels and removes its partial file
+        }, nullptr);
+    return err;
 }

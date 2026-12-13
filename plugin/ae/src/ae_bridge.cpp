@@ -564,6 +564,17 @@ rk_result Export::finish() {
     return r;
 }
 
+std::string depth_advice(int bits, bool deep, bool alpha) {
+    if (bits <= 0) return {};
+    const bool has_alpha = bits == 32 || bits == 64 || bits == 128;
+    const bool is_deep = bits >= 48;
+    std::string want;
+    if (alpha && !has_alpha) want = "an alpha channel (\"+\")";
+    if (deep && !is_deep) want += std::string(want.empty() ? "" : " and ") + "Trillions of Colors";
+    if (want.empty()) return {};
+    return "The scene needs " + want + ": set it in Depth, or press OK in Format Options.";
+}
+
 void Export::cancel() {
     // Not under mu_: a push may be blocked waiting for queue room, and cancel releases it.
     if (ex_ && f_.cancel) f_.cancel(ex_);
