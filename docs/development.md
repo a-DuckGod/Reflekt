@@ -31,6 +31,7 @@ Since M5:
 - **Even out loudness:** Quick mode's **Loudness** row brings the sound to YouTube (−14 LUFS), podcast (−16) or TV (−23, EBU R128) loudness; the assistant understands "normalize the audio".
 - **CI:** GitHub Actions builds everything on Windows and runs the core tests (sharded, plus an AddressSanitizer build; the streaming tests publish to a real RTMP/SRT server, [MediaMTX](../tests/streaming/mediamtx.py), and check what it received), the Studio and Transcode tests, Studio's self-test and the soak test. The core and its tests also build on Linux with Clang, where they run under ThreadSanitizer and AddressSanitizer with leak checking ([ci.yml](../.github/workflows/ci.yml)).
 - **Benchmarks on GitHub:** engine overhead against the ffmpeg command line, Reflekt's per-frame work for each Premiere frame format, the size limit's accuracy, and the AAC encoder's speed and quality ([tests/bench](../tests/bench/README.md)). Results and recommendations: [benchmarks-2026-12](benchmarks-2026-12.md).
+- **Encoding in a separate process:** `REFLEKT_PR_OUT_OF_PROCESS=1` makes the plug-in hand frames to `reflekt-encoder.exe` instead of encoding inside Premiere or Media Encoder. It was timed as the way to keep x264/x265 out of the host and ship an LGPL FFmpeg there; a 4K export in Media Encoder came out 7 to 21% slower, so x264/x265 stay inside and Reflekt keeps one GPL build ([measurements and decision](benchmarks-encoder-process.md)).
 
 Earlier milestones:
 - [M4](M4-report.md): network outputs, post-processing, Reflekt Transcode, installer, signed updates.
