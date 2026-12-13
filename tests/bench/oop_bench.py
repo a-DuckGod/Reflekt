@@ -192,6 +192,7 @@ def main():
     ap.add_argument("--frames", type=int, default=0, help="frames per case instead of each case's own count")
     ap.add_argument("--verify-frames", type=int, default=0, help="before timing x264/x265, check the separate process writes the same file (this many frames)")
     ap.add_argument("--oop-variants", default="", help='experiments: "name:VAR=1,VAR2=2;name2:VAR=3" extra separate-process runs with these environment variables')
+    ap.add_argument("--source-ring", type=int, default=0, help="time the x264/x265 cases with N frames rendered up front and cycled (cheap source)")
     ap.add_argument("--shard", default="1/1", help="k/n: run only every n-th selected case, starting at the k-th")
     a = ap.parse_args()
     variants = {}
@@ -242,7 +243,8 @@ def main():
         frames = 10 if a.smoke else a.frames or frames
         print(f"worst {cid}: {title}", flush=True)
         scene = worst_scene(work, cid, enc, preset, crf, out_pix)
-        row = measure(cli, scene, ["--pix", pix, "--size", size, "--audio", "none"], frames, 1 if a.smoke else a.runs, work, cid, variants)
+        ring = ["--source-ring", a.source_ring] if a.source_ring else []
+        row = measure(cli, scene, ["--pix", pix, "--size", size, "--audio", "none"] + ring, frames, 1 if a.smoke else a.runs, work, cid, variants)
         row["title"] = title
         res["worst"][cid] = row
         print("  " + json.dumps({k: v for k, v in row.items() if k != "title"}), flush=True)

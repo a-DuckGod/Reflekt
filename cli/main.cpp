@@ -48,6 +48,7 @@ const char* kUsage = R"(usage:
       --null                encode but discard output (Scene Test)
       --cancel-after N      cancel after N frames (tests partial-file cleanup)
       --static-source       repeat frame 0 (measures engine throughput without pattern generation)
+      --source-ring N       render N frames up front and cycle them (moving picture, cheap source)
       --out-of-process      encode in reflekt-encoder.exe, as the plug-in does with REFLEKT_PR_OUT_OF_PROCESS=1
                             (one audio track, no chapters; for benchmarks)
       --ffmpeg-dir DIR      load FFmpeg from DIR
@@ -88,6 +89,7 @@ struct Args {
     rk_field_order field = RK_FIELD_PROGRESSIVE;
     std::string audio = "stereo", range, matrix, primaries, trc;
     bool null_out = false, log_file = false, reprobe = false, static_source = false, oop = false;
+    int source_ring = 0;
 };
 
 int color_value(const std::string& kind, const std::string& name) {
@@ -147,6 +149,7 @@ Args parse(int argc, char** argv) {
         else if (s == "--log-file") a.log_file = true;
         else if (s == "--reprobe") a.reprobe = true;
         else if (s == "--static-source") a.static_source = true;
+        else if (s == "--source-ring") a.source_ring = std::stoi(next());
         else if (s == "--out-of-process") a.oop = true;
         else if (s == "-v") g_verbose = true;
         else if (s == "--help" || s == "-h") { fputs(kUsage, stdout); exit(0); }
@@ -174,6 +177,33 @@ double thread_cpu_s() {
     return v(k) + v(u);
 }
 
+// Frame n of the synthetic source: rendered now, or taken from frames rendered up front (--source-ring).
+void source_frame(const Args& a, const rk_stream_info& vi, int64_t n, synth::VideoBuffer& vb, std::vector<synth::VideoBuffer>& ring,
+                  rk_video_frame& vf) {
+    const int64_t pts = n * ((int64_t)vi.fps_den * vi.timebase_den) / ((int64_t)vi.fps_num * vi.timebase_num);
+    if (a.source_ring > 0) {
+        const auto& b = ring[(size_t)(n % a.source_ring)];
+        memset(&vf, 0, sizeof vf);
+        vf.struct_size = sizeof vf;
+        vf.pts = pts;
+        for (int p = 0; p < 3; ++p) {
+            vf.planes[p] = b.planes[p].empty() ? nullptr : b.planes[p].data();
+            vf.strides[p] = b.strides[p];
+        }
+    } else if (!a.static_source || n == 0) {
+        synth::make_video_frame(vi, n, vb, vf);
+    } else {
+        vf.pts = pts;
+    }
+}
+
+std::vector<synth::VideoBuffer> make_ring(const Args& a, const rk_stream_info& vi) {
+    std::vector<synth::VideoBuffer> ring(a.source_ring > 0 ? a.source_ring : 0);
+    rk_video_frame t;
+    for (int i = 0; i < a.source_ring; ++i) synth::make_video_frame(vi, i, ring[i], t);
+    return ring;
+}
+
 int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& vi, const std::vector<rk_audio_info>& ai, const std::string& scene_text) {
     if (ai.size() > 1 || a.chapters > 0 || a.cancel_after >= 0) {
         fputs("--out-of-process takes one audio track, no chapters and no --cancel-after\n", stderr);
@@ -184,6 +214,7 @@ int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& 
     const std::u8string dir8 = std::filesystem::path(self).parent_path().u8string();
     const std::string dir(dir8.begin(), dir8.end());
     using clk = std::chrono::steady_clock;
+    auto ring = make_ring(a, vi);
     const auto t0 = clk::now();
     OopClient c;
     rk_result r = c.begin(dir, rk_store_dir(ctx), scene_text, a.out, a.frames > 0 ? &vi : nullptr, ai.empty() ? nullptr : &ai[0], a.null_out);
@@ -201,8 +232,7 @@ int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& 
     const double cpu0 = thread_cpu_s();
     for (int64_t n = 0; n < a.frames && r == RK_OK; ++n) {
         auto s0 = clk::now();
-        if (!a.static_source || n == 0) synth::make_video_frame(vi, n, vb, vf);
-        else vf.pts = n * ((int64_t)vi.fps_den * vi.timebase_den) / ((int64_t)vi.fps_num * vi.timebase_num);
+        source_frame(a, vi, n, vb, ring, vf);
         auto s1 = clk::now();
         r = c.push_video(vf);
         t_synth += std::chrono::duration<double>(s1 - s0).count();
@@ -288,6 +318,7 @@ int encode(rk_context* ctx, const Args& a) {
 
     if (a.oop) return encode_out_of_process(ctx, a, vi, ai, read_file(a.scene));
 
+    auto ring = make_ring(a, vi);
     auto t0 = std::chrono::steady_clock::now();
     rk_export* ex = nullptr;
     rk_result r = rk_export_begin(ctx, &d, &ex);
@@ -313,8 +344,7 @@ int encode(rk_context* ctx, const Args& a) {
             break;
         }
         auto s0 = clk::now();
-        if (!a.static_source || n == 0) synth::make_video_frame(vi, n, vb, vf);
-        else vf.pts = n * ((int64_t)vi.fps_den * vi.timebase_den) / ((int64_t)vi.fps_num * vi.timebase_num);
+        source_frame(a, vi, n, vb, ring, vf);
         auto s1 = clk::now();
         r = rk_export_push_video(ex, &vf);
         t_synth += std::chrono::duration<double>(s1 - s0).count();
