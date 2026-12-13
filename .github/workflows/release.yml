@@ -321,7 +321,9 @@ jobs:
           $files = @("Reflekt-$env:VERSION-setup.exe", 'latest.json', 'latest.json.sig') | ForEach-Object { Join-Path build/publish $_ }
           # A draft first, published once all three files are up, so no installed copy ever reads a
           # manifest whose installer isn't there yet.
-          gh release create $env:TAG --repo $repo --target $env:GITHUB_SHA --title "Reflekt $env:VERSION" --notes $env:NOTES --draft @files
+          # Every release page links the code signing policy (SignPath Foundation asks for it on release pages).
+          $body = "$env:NOTES`n`n[Code signing policy](https://github.com/$repo/blob/main/docs/code-signing-policy.md)"
+          gh release create $env:TAG --repo $repo --target $env:GITHUB_SHA --title "Reflekt $env:VERSION" --notes $body --draft @files
           if ($LASTEXITCODE) { throw "gh release create failed. If a draft was left: gh release delete $env:TAG --repo $repo --yes" }
           gh release edit $env:TAG --repo $repo --draft=false --latest
           if ($LASTEXITCODE) { throw "Publishing the draft failed. Finish it under Releases on GitHub." }

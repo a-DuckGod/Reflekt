@@ -124,7 +124,9 @@ try {
 
     # ---- 4. publish ----
     Step "GitHub release $tag"
-    gh release create $tag --repo $repo --target $head --title "Reflekt $version" --notes $Notes --draft @files
+    # The release page links the code signing policy; the notes in latest.json stay as written.
+    $body = "$Notes`n`n[Code signing policy](https://github.com/$repo/blob/main/docs/code-signing-policy.md)"
+    gh release create $tag --repo $repo --target $head --title "Reflekt $version" --notes $body --draft @files
     if ($LASTEXITCODE) { throw "gh release create failed. If a draft was left: gh release delete $tag --repo $repo --yes" }
     gh release edit $tag --repo $repo --draft=false --latest
     if ($LASTEXITCODE) { throw "Publishing the draft failed. Finish it on GitHub (Releases) or: gh release edit $tag --repo $repo --draft=false --latest" }

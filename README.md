@@ -59,7 +59,7 @@ It's a free, open-source alternative to paid FFmpeg exporters such as Voukoder P
 2. **Close** Premiere Pro and Media Encoder.
 3. **Run the installer.** It finds your Adobe apps and puts the exporter where Premiere Pro and Media Encoder both see it.
 
-Windows may say it protected your PC, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
+Windows may say it protected your PC, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**. Reflekt has applied to the SignPath Foundation for free code signing; see the [code signing policy](docs/code-signing-policy.md).
 
 **You need:** Windows 10 (version 2004) or Windows 11, 64-bit, and Premiere Pro or Media Encoder 2026 or newer.
 
@@ -80,4 +80,4 @@ Reflekt builds with Visual Studio 2022, CMake, Qt 6.8 and a shared FFmpeg 8.1 bu
 
 ## Licence
 
-Reflekt is free software under the [GNU GPL version 3](LICENSE). It ships FFmpeg (GPL) and Qt (LGPL); see [NOTICE.md](NOTICE.md) for the third-party licences and where their source is. Reflekt is not made by or affiliated with Adobe. Premiere Pro, Media Encoder and After Effects are trademarks of Adobe.
+Reflekt is free software under the [GNU GPL version 3](LICENSE). It ships FFmpeg (GPL) and Qt (LGPL); see [NOTICE.md](NOTICE.md) for the third-party licences and where their source is. Reflekt is not made by or affiliated with Adobe. Premiere Pro, Media Encoder and After Effects are trademarks of Adobe. How releases are built and signed, and what Reflekt sends over the network: [code signing policy](docs/code-signing-policy.md).
