@@ -176,7 +176,7 @@ std::optional<Scene> parse_scene_unchecked(const std::string& utf8, std::string&
     s.id = doc["id"];
     s.name = doc["name"];
     s.description = doc.value("description", "");
-    s.revision = doc.value("revision", 1LL);
+    s.revision = whole_or(doc, "revision", 1);
 
     if (!doc.contains("nodes") || !doc["nodes"].is_array() || !doc.contains("links") || !doc["links"].is_array()) {
         err = "'nodes' and 'links' must be arrays";

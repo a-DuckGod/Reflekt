@@ -43,15 +43,6 @@ std::map<std::string, std::string> token_values(const TokenContext& c) {
     return v;
 }
 
-// A value placed where it'll end with a quote: its trailing backslashes are doubled, or the
-// command line parser would read the last one as escaping that quote.
-std::string escape_before_quote(std::string s) {
-    const size_t last = s.find_last_not_of('\\');
-    const size_t trailing = last == std::string::npos ? s.size() : s.size() - 1 - last;
-    s.append(trailing, '\\');
-    return s;
-}
-
 bool needs_quotes(const std::string& s) {
     return s.empty() || s.find_first_of(" \t&|<>^()%!,;=") != std::string::npos;
 }
@@ -78,10 +69,27 @@ std::string expand_tokens(const std::string& pattern, const TokenContext& c) {
 }
 
 std::string expand_command_tokens(const std::string& pattern, const TokenContext& c) {
+    // Windows reads backslashes literally unless they come right before a quote; there, 2n of
+    // them stand for n. So any backslash meant literally (from a value, or the template's own
+    // before a value) is doubled once a real quote follows it. And no quote Reflekt adds may
+    // touch another quote, or "" would read as a literal quote: next to one, Reflekt carries on
+    // inside the quotes that are already there instead.
     const auto v = token_values(c);
     std::string out;
-    bool in_quotes = false;   // inside a "..." the template opened
-    size_t backslashes = 0;   // run of backslashes just before the current template character
+    bool in_quotes = false;     // inside a "..." the template opened
+    size_t backslashes = 0;     // the template's own backslashes just written, after `literal`
+    size_t literal = 0;         // backslashes meant literally, right before those
+    bool closed_here = false;   // `out` ends with a quote that closed a quoted stretch
+    bool skip_quote = false;    // the template's next character is a quote Reflekt already wrote
+    auto trailing = [](const std::string& s) {
+        const size_t last = s.find_last_not_of('\\');
+        return last == std::string::npos ? s.size() : s.size() - 1 - last;
+    };
+    auto add_value = [&](const std::string& val) {
+        out += val;
+        literal = trailing(val) == val.size() ? literal + val.size() : trailing(val);
+        closed_here = closed_here && val.empty();
+    };
     for (size_t i = 0; i < pattern.size();) {
         const char ch = pattern[i];
         if (ch == '{') {
@@ -93,26 +101,62 @@ std::string expand_command_tokens(const std::string& pattern, const TokenContext
                     // add arguments (a scene named  x" --other "y ). Paths can't contain them.
                     std::string val = it->second;
                     std::replace(val.begin(), val.end(), '"', '\'');
-                    const bool quote_next = j + 1 < pattern.size() && pattern[j + 1] == '"';
-                    if (in_quotes) {
-                        out += quote_next ? escape_before_quote(val) : val;
-                    } else if (needs_quotes(val)) {
-                        // Unquoted in the template but has spaces or shell characters: one argument.
-                        out += '"' + escape_before_quote(val) + '"';
-                    } else {
-                        out += quote_next ? escape_before_quote(val) : val;
-                    }
+                    literal += backslashes;  // the template's backslashes before a value aren't before a quote
                     backslashes = 0;
+                    if (!in_quotes && needs_quotes(val)) {
+                        // Unquoted in the template but empty or has spaces or shell characters:
+                        // quote it so it stays one argument.
+                        if (closed_here) {
+                            // Reopen the quotes that just closed: the backslashes before that
+                            // quote were doubled for it, so halve them again.
+                            out.pop_back();
+                            const size_t t = trailing(out);
+                            out.resize(out.size() - t / 2);
+                            literal = t / 2;
+                        } else {
+                            out.append(literal, '\\');
+                            out += '"';
+                            literal = 0;
+                        }
+                        closed_here = false;
+                        add_value(val);
+                        if (j + 1 < pattern.size() && pattern[j + 1] == '"') {
+                            // The template opens a quote right here: carry on inside ours.
+                            in_quotes = true;
+                            skip_quote = true;
+                        } else {
+                            out.append(literal, '\\');
+                            out += '"';
+                            literal = 0;
+                            closed_here = true;
+                        }
+                    } else {
+                        add_value(val);
+                    }
                     i = j + 1;
                     continue;
                 }
             }
         }
+        if (ch == '"' && skip_quote) {
+            skip_quote = false;
+            ++i;
+            continue;
+        }
+        skip_quote = false;
+        closed_here = false;
         if (ch == '\\') {
             ++backslashes;
         } else {
-            if (ch == '"' && backslashes % 2 == 0) in_quotes = !in_quotes;
+            if (ch == '"') {
+                out.insert(out.size() - backslashes, literal, '\\');
+                if (backslashes % 2 == 0) {
+                    in_quotes = !in_quotes;
+                    closed_here = !in_quotes;
+                }
+            }
             backslashes = 0;
+            literal = 0;
         }
         out += ch;
         ++i;
