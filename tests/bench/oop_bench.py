@@ -39,6 +39,34 @@ CEILING = [
     ("raw-1080-10", "1080p 10-bit P010 frames", "p010", "p010le", "1920x1080", 1800),
     ("raw-4k-10", "4K 10-bit P010 frames", "p010", "p010le", "3840x2160", 600),
 ]
+# x264/x265 where the hand-over costs the most next to the encode: the fastest presets, 4K, 10-bit
+# input and the 16 bytes/pixel float VUYA frames Premiere hands to 4:2:2 and 4:4:4 scenes, with a
+# usual preset beside them. Moving picture, no audio, output discarded.
+WORST = [
+    # id, title, encoder, preset, crf, --pix, output pixel format, size, frames
+    ("x264-uf-1080-8", "x264 ultrafast, 1080p, 8-bit 4:2:0", "libx264", "ultrafast", 23, "yuv420p", "yuv420p", "1920x1080", 3000),
+    ("x264-uf-1080-10", "x264 ultrafast, 1080p, 10-bit 4:2:0 (P010 in)", "libx264", "ultrafast", 23, "p010", "yuv420p10le", "1920x1080", 3000),
+    ("x264-uf-1080-422", "x264 ultrafast, 1080p, 10-bit 4:2:2 (float in)", "libx264", "ultrafast", 23, "vuya32f", "yuv422p10le", "1920x1080", 1800),
+    ("x264-uf-1080-444", "x264 ultrafast, 1080p, 10-bit 4:4:4 (float in)", "libx264", "ultrafast", 23, "vuya32f", "yuv444p10le", "1920x1080", 1800),
+    ("x264-uf-4k-8", "x264 ultrafast, 4K, 8-bit 4:2:0", "libx264", "ultrafast", 23, "yuv420p", "yuv420p", "3840x2160", 900),
+    ("x264-uf-4k-10", "x264 ultrafast, 4K, 10-bit 4:2:0 (P010 in)", "libx264", "ultrafast", 23, "p010", "yuv420p10le", "3840x2160", 900),
+    ("x264-uf-4k-422", "x264 ultrafast, 4K, 10-bit 4:2:2 (float in)", "libx264", "ultrafast", 23, "vuya32f", "yuv422p10le", "3840x2160", 600),
+    ("x264-uf-4k-444", "x264 ultrafast, 4K, 10-bit 4:4:4 (float in)", "libx264", "ultrafast", 23, "vuya32f", "yuv444p10le", "3840x2160", 600),
+    ("x264-sf-1080-8", "x264 superfast, 1080p, 8-bit 4:2:0", "libx264", "superfast", 23, "yuv420p", "yuv420p", "1920x1080", 2000),
+    ("x264-sf-4k-10", "x264 superfast, 4K, 10-bit 4:2:0 (P010 in)", "libx264", "superfast", 23, "p010", "yuv420p10le", "3840x2160", 600),
+    ("x264-sf-4k-422", "x264 superfast, 4K, 10-bit 4:2:2 (float in)", "libx264", "superfast", 23, "vuya32f", "yuv422p10le", "3840x2160", 400),
+    ("x264-med-1080-8", "x264 medium, 1080p, 8-bit 4:2:0", "libx264", "medium", 18, "yuv420p", "yuv420p", "1920x1080", 600),
+    ("x264-med-4k-10", "x264 medium, 4K, 10-bit 4:2:0 (P010 in)", "libx264", "medium", 18, "p010", "yuv420p10le", "3840x2160", 150),
+    ("x264-med-4k-422", "x264 medium, 4K, 10-bit 4:2:2 (float in)", "libx264", "medium", 18, "vuya32f", "yuv422p10le", "3840x2160", 120),
+    ("x265-uf-1080-10", "x265 ultrafast, 1080p, 10-bit 4:2:0 (P010 in)", "libx265", "ultrafast", 23, "p010", "yuv420p10le", "1920x1080", 1200),
+    ("x265-uf-1080-422", "x265 ultrafast, 1080p, 10-bit 4:2:2 (float in)", "libx265", "ultrafast", 23, "vuya32f", "yuv422p10le", "1920x1080", 900),
+    ("x265-uf-1080-444", "x265 ultrafast, 1080p, 10-bit 4:4:4 (float in)", "libx265", "ultrafast", 23, "vuya32f", "yuv444p10le", "1920x1080", 900),
+    ("x265-uf-4k-10", "x265 ultrafast, 4K, 10-bit 4:2:0 (P010 in)", "libx265", "ultrafast", 23, "p010", "yuv420p10le", "3840x2160", 300),
+    ("x265-uf-4k-422", "x265 ultrafast, 4K, 10-bit 4:2:2 (float in)", "libx265", "ultrafast", 23, "vuya32f", "yuv422p10le", "3840x2160", 300),
+    ("x265-uf-4k-444", "x265 ultrafast, 4K, 10-bit 4:4:4 (float in)", "libx265", "ultrafast", 23, "vuya32f", "yuv444p10le", "3840x2160", 300),
+    ("x265-med-1080-10", "x265 medium, 1080p, 10-bit 4:2:0 (P010 in)", "libx265", "medium", 18, "p010", "yuv420p10le", "1920x1080", 240),
+    ("x265-med-4k-422", "x265 medium, 4K, 10-bit 4:2:2 (float in)", "libx265", "medium", 18, "vuya32f", "yuv422p10le", "3840x2160", 60),
+]
 WALL = re.compile(r"wall=([\d.]+)s")
 STARTUP = re.compile(r"start-up ([\d.]+)s")
 COPY = re.compile(r"copy to shared memory ([\d.]+)s")
@@ -49,26 +77,38 @@ def run(cmd):
     return p.returncode, p.stdout, p.stderr
 
 
-def ceiling_scene(work, cid, out_pix):
+def video_only_scene(work, name, num, venc, mux):
     s = json.loads((ROOT / "tests/bench/scenes/bench-b3.json").read_text(encoding="utf-8"))
-    s["id"] = "7e000000-0000-4000-8000-0000000c0" + f"{[c[0] for c in CEILING].index(cid):03d}"
-    s["name"] = "OOP bench · rawvideo"
+    s["id"] = "7e000000-0000-4000-8000-0000000c" + f"{num:04d}"
+    s["name"] = "OOP bench · " + name
     s.pop("quick", None)
     nodes = []
     for n in s["nodes"]:
         if n["id"] in ("aenc", "ain"):
             continue
         if n["id"] == "venc":
-            n["data"] = {"encoder": "rawvideo", "media": "video", "pixelFormat": out_pix}
+            n["data"] = venc
         elif n["id"] == "mux":
-            n["data"] = {"format": "nut"}
+            n["data"] = mux
         nodes.append(n)
     ids = {n["id"] for n in nodes}
     s["nodes"] = nodes
     s["links"] = [l for l in s["links"] if l["from"]["node"] in ids and l["to"]["node"] in ids]
-    path = work / f"ceiling-{cid}.json"
+    path = work / f"{name}.json"
     path.write_text(json.dumps(s, indent=1), encoding="utf-8")
     return path
+
+
+def ceiling_scene(work, cid, out_pix):
+    return video_only_scene(work, f"ceiling-{cid}", [c[0] for c in CEILING].index(cid),
+                            {"encoder": "rawvideo", "media": "video", "pixelFormat": out_pix}, {"format": "nut"})
+
+
+def worst_scene(work, cid, enc, preset, crf, out_pix):
+    return video_only_scene(work, f"worst-{cid}", 100 + [c[0] for c in WORST].index(cid),
+                            {"encoder": enc, "media": "video", "pixelFormat": out_pix,
+                             "global": {"g": 60}, "options": {"preset": preset, "crf": str(crf)}},
+                            {"format": "matroska"})
 
 
 def measure(cli, scene, base_args, frames, runs, work, cid):
@@ -108,14 +148,24 @@ def main():
     ap.add_argument("--smoke", action="store_true", help="a few frames per case, to check the script")
     ap.add_argument("--cases", default="", help="comma-separated case ids to run (default: all)")
     ap.add_argument("--frames", type=int, default=0, help="frames per case instead of each case's own count")
+    ap.add_argument("--shard", default="1/1", help="k/n: run only every n-th selected case, starting at the k-th")
     a = ap.parse_args()
     cli = (ROOT / a.build / "bin" / f"reflekt-cli{EXE}").resolve()
     work = (ROOT / a.out).resolve()
     work.mkdir(parents=True, exist_ok=True)
-    res = {"encode": {}, "ceiling": {}, "cpus": os.cpu_count()}
+    res = {"encode": {}, "ceiling": {}, "worst": {}, "cpus": os.cpu_count()}
     only = {c for c in a.cases.split(",") if c}
+    groups = {"encode": [c[0] for c in ENCODE], "ceiling": [c[0] for c in CEILING], "worst": [c[0] for c in WORST]}
+    for g, ids in groups.items():
+        if g in only:
+            only |= set(ids)
+    if not only:
+        only = set(groups["encode"] + groups["ceiling"])
+    picked = [c for ids in groups.values() for c in ids if c in only]
+    k, n = (int(x) for x in a.shard.split("/"))
+    only = set(picked[k - 1::n])
     for cid, title, scene, pix, frames in ENCODE:
-        if only and cid not in only:
+        if cid not in only:
             continue
         frames = 10 if a.smoke else a.frames or frames
         print(f"encode {cid}: {title}", flush=True)
@@ -124,7 +174,7 @@ def main():
         res["encode"][cid] = row
         print("  " + json.dumps({k: v for k, v in row.items() if k != "title"}), flush=True)
     for cid, title, pix, out_pix, size, frames in CEILING:
-        if only and cid not in only:
+        if cid not in only:
             continue
         frames = 10 if a.smoke else a.frames or frames
         print(f"ceiling {cid}: {title}", flush=True)
@@ -133,16 +183,32 @@ def main():
         row["title"] = title
         res["ceiling"][cid] = row
         print("  " + json.dumps({k: v for k, v in row.items() if k != "title"}), flush=True)
+    for cid, title, enc, preset, crf, pix, out_pix, size, frames in WORST:
+        if cid not in only:
+            continue
+        frames = 10 if a.smoke else a.frames or frames
+        print(f"worst {cid}: {title}", flush=True)
+        scene = worst_scene(work, cid, enc, preset, crf, out_pix)
+        row = measure(cli, scene, ["--pix", pix, "--size", size, "--audio", "none"], frames, 1 if a.smoke else a.runs, work, cid)
+        row["title"] = title
+        res["worst"][cid] = row
+        print("  " + json.dumps({k: v for k, v in row.items() if k != "title"}), flush=True)
     (work / "results.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
 
     def f(v, d=1):
         return "–" if v is None else f"{v:.{d}f}"
 
-    md = [f"## Inside the host against the separate encoder process ({res['cpus']} CPUs, median of {a.runs} runs each, in turns)", "",
-          "### Real presets (moving picture, stereo audio)", "",
-          "| Case | Frames | Inside: s (fps) | Separate process: s (fps) | Separate ÷ inside | Start-up | Copy per frame |", "|---|---|---|---|---|---|---|"]
+    md = [f"## Inside the host against the separate encoder process ({res['cpus']} CPUs, median of {a.runs} runs each, in turns, shard {a.shard})"]
     notices = []
-    for group, rows in (("encode", res["encode"]), ("ceiling", res["ceiling"])):
+    for group, rows in (("encode", res["encode"]), ("ceiling", res["ceiling"]), ("worst", res["worst"])):
+        if not rows:
+            continue
+        if group == "encode":
+            md += ["", "### Real presets (moving picture, stereo audio)", "",
+                   "| Case | Frames | Inside: s (fps) | Separate process: s (fps) | Separate ÷ inside | Start-up | Copy per frame |", "|---|---|---|---|---|---|---|"]
+        if group == "worst":
+            md += ["", "### x264 and x265 at the settings where the hand-over costs the most", "",
+                   "| Case | Frames | Inside: s (fps) | Separate process: s (fps) | Separate ÷ inside | Start-up | Copy per frame |", "|---|---|---|---|---|---|---|"]
         if group == "ceiling":
             md += ["", "### Most frames per second the host can hand over (rawvideo, nothing encoded)", "",
                    "| Frames | Count | Inside: s (fps) | Separate process: s (fps) | Separate ÷ inside | Start-up | Copy per frame |", "|---|---|---|---|---|---|---|"]
@@ -160,7 +226,7 @@ def main():
     if os.environ.get("GITHUB_ACTIONS"):
         for n in notices:
             print(f"::notice title=oop-bench::{n}")
-    failed = any(r["errors"] for g in (res["encode"], res["ceiling"]) for r in g.values())
+    failed = any(r["errors"] for g in (res["encode"], res["ceiling"], res["worst"]) for r in g.values())
     return 1 if failed else 0
 
 

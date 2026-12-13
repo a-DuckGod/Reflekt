@@ -17,9 +17,15 @@ permissions:
 
 jobs:
   bench:
-    name: Inside the host vs separate process (Windows)
+    name: Inside the host vs separate process (Windows, part ${{ matrix.shard }})
     runs-on: windows-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # The cases are dealt round-robin over these parts, each on its own runner; the two sides
+        # of a case always run on the same machine.
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
 
@@ -40,7 +46,7 @@ jobs:
 
       - name: Smoke test
         shell: pwsh
-        run: python tests/bench/oop_bench.py --build build --out build/oop-smoke --smoke
+        run: python tests/bench/oop_bench.py --build build --out build/oop-smoke --smoke --cases encode,ceiling,worst --shard ${{ matrix.shard }}/4
 
       - name: Measure
         shell: pwsh
@@ -55,13 +61,13 @@ jobs:
             if ($m.Groups[2].Success) { $extra += @('--frames', $m.Groups[2].Value) }
           }
           $runs = if ($m.Success -and $m.Groups[3].Success) { $m.Groups[3].Value } else { '3' }
-          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs $runs @extra
+          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs $runs --shard ${{ matrix.shard }}/4 @extra
           $rc = $LASTEXITCODE
           if (Test-Path build/oop-bench/summary.md) { Get-Content build/oop-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY }
           exit $rc
 
       - name: What an LGPL FFmpeg build can encode
-        if: always()
+        if: always() && matrix.shard == 1
         continue-on-error: true
         shell: pwsh
         run: |
@@ -84,7 +90,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: oop-bench
+          name: oop-bench-${{ matrix.shard }}
           path: |
             build/oop-bench/results.json
             build/oop-bench/summary.md
