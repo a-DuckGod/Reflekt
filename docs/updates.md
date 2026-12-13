@@ -37,7 +37,9 @@ Anyone who took over the GitHub account or the download path could otherwise pus
 Reflekt install. So:
 - Reflekt accepts a manifest only if it carries a valid ECDSA P-256 signature from **your** key. The public half is
   built into Reflekt (`scripts/release/update-public-key.txt`).
-- The private key never leaves your PC.
+- The private key stays on your PC, unless you choose to release from GitHub
+  ([release-on-github.md](release-on-github.md)): then a copy lives only in an encrypted secret of a protected
+  GitHub environment, which only the release job can read.
 - The installer is accepted only if its SHA-256 matches the signed manifest. It's checked after the download,
   and again right before it runs.
 - Only HTTPS addresses are accepted. Plain HTTP works only for `localhost`, for tests.
@@ -57,6 +59,10 @@ Reflekt install. So:
    built before the key existed never check, so people on them install this one manually, once.
 
 ## Publishing a release
+
+You can publish from GitHub's runners instead of your PC: the **Reflekt release** workflow does the same steps and
+can code-sign the installer. See [release-on-github.md](release-on-github.md). The script below keeps working either
+way.
 
 1. Raise `REFLEKT_VERSION` in `cmake/Product.cmake`. Commit it, push it, and merge it into `main`.
 2. Run:

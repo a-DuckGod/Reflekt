@@ -1,0 +1,341 @@
+name: Reflekt release
+
+# Builds, tests, code-signs and publishes a Reflekt release on GitHub's runners: what
+# scripts\release\release.ps1 does on the PC, without the PC. See docs/release-on-github.md.
+#
+#   Actions > Reflekt release > Run workflow (on main): notes, and "Dry run" unticked to publish.
+#   gh workflow run release.yml -f notes="What changed" -f dry_run=false
+#
+# A dry run (the default) builds, tests, packages and signs latest.json with a throwaway key,
+# and uploads the result as a workflow artifact; it publishes nothing and uses no release
+# secrets. Pull requests that touch the release path get a dry run too, without the Premiere
+# SDK (a placeholder exporter), so nothing private is exposed to pull-request code.
+#
+# A real release needs (Settings > Secrets and variables > Actions, and Settings > Environments):
+#   environment "release" with secret REFLEKT_UPDATE_KEY   the update-signing private key (PEM)
+#                         optional CERTUM_EMAIL, CERTUM_OTP  Authenticode signing (Certum SimplySign)
+#                         variable REFLEKT_CODESIGN=certum   turns that signing on
+#   repository variable PREMIERE_SDK_REPO (owner/name of a PRIVATE repo holding the Premiere SDK)
+#   repository secret   PREMIERE_SDK_TOKEN (read-only token for that repo)
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Release notes (what changed)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run: build, test and package, publish nothing'
+        required: false
+        default: true
+        type: boolean
+      skip_ci_check:
+        description: 'Release even if "Reflekt CI" has not passed on this commit'
+        required: false
+        default: false
+        type: boolean
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release/**'
+      - 'scripts/build-installer.ps1'
+      - 'scripts/stage-release.ps1'
+      - 'installer/**'
+      - 'cmake/Product.cmake'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reflekt-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check version and commit
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      repo: ${{ steps.v.outputs.repo }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version and decide what this run does
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SKIP_CI_CHECK: ${{ inputs.skip_ci_check }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^set(REFLEKT_VERSION *"\([0-9]*\.[0-9]*\.[0-9]*\)").*/\1/p' cmake/Product.cmake)
+          repo=$(sed -n 's/^set(REFLEKT_RELEASES_REPO *"\([^"]*\)").*/\1/p' cmake/Product.cmake)
+          [ -n "$version" ] && [ -n "$repo" ] || { echo "::error::Can't read REFLEKT_VERSION and REFLEKT_RELEASES_REPO from cmake/Product.cmake"; exit 1; }
+          publish=false
+          if [ "$EVENT" = workflow_dispatch ] && [ "$DRY_RUN" = false ]; then publish=true; fi
+          {
+            echo "version=$version"; echo "tag=v$version"; echo "repo=$repo"; echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "Reflekt $version for github.com/$repo, publish=$publish"
+          [ -s scripts/release/update-public-key.txt ] || { echo "::error::scripts/release/update-public-key.txt is missing or empty"; exit 1; }
+
+          # The checks release.ps1 makes; on a dry run they only warn.
+          fail() { if [ "$publish" = true ]; then echo "::error::$1"; exit 1; else echo "::warning::$1"; fi; }
+          [ "$GITHUB_REPOSITORY" = "$repo" ] || fail "This repository is $GITHUB_REPOSITORY, but Product.cmake publishes from $repo."
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "Releases are made from main; this run is on $GITHUB_REF."
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            fail "v$version is already released. Raise REFLEKT_VERSION in cmake/Product.cmake first."
+          fi
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
+          latest=${latest#v}
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n 1)" != "$version" -o "$latest" = "$version" ]; then
+            fail "The latest release is $latest; $version must be newer."
+          fi
+          # The full test suites run in "Reflekt CI" on every push; a release needs them green here.
+          if [ "$publish" = true ] && [ "$SKIP_CI_CHECK" != true ]; then
+            ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" -q '.total_count')
+            [ "${ok:-0}" -gt 0 ] || fail "\"Reflekt CI\" hasn't passed on $GITHUB_SHA yet. Wait for it, or tick \"skip_ci_check\"."
+          fi
+
+  build:
+    name: Build and test (Windows x64)
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      # The Premiere SDK isn't redistributable, so it lives in a private repository. Only runs
+      # started by hand get it; pull-request dry runs build without the exporter.
+      - name: Fetch the Premiere SDK (private repository)
+        if: github.event_name == 'workflow_dispatch' && vars.PREMIERE_SDK_REPO != ''
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.PREMIERE_SDK_REPO }}
+          token: ${{ secrets.PREMIERE_SDK_TOKEN }}
+          path: third_party/premiere-sdk-private
+          persist-credentials: false
+
+      - name: Configure and build
+        id: build
+        shell: pwsh
+        env:
+          PUBLISH: ${{ needs.check.outputs.publish }}
+          REPO: ${{ needs.check.outputs.repo }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdkArgs = @()
+          $header = Get-ChildItem third_party/premiere-sdk-private -Recurse -Filter PrSDKExport.h -ErrorAction SilentlyContinue |
+              Where-Object { $_.Directory.Name -eq 'Headers' -and $_.Directory.Parent.Name -eq 'Examples' } | Select-Object -First 1
+          if ($header) {
+            $sdk = $header.Directory.Parent.Parent.FullName
+            $sdkArgs = @("-DREFLEKT_PREMIERE_SDK=$sdk")
+            Write-Host "Premiere SDK: $sdk"
+          } elseif ($env:PUBLISH -eq 'true') {
+            throw "A release needs the Premiere exporter, but no Premiere SDK was found. Set the PREMIERE_SDK_REPO variable and PREMIERE_SDK_TOKEN secret (docs/release-on-github.md)."
+          } else {
+            Write-Warning "No Premiere SDK: this test build has no exporter, and its installer gets a placeholder."
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DREFLEKT_QT_DIR=$env:QT_ROOT_DIR" @sdkArgs
+          if ($LASTEXITCODE) { throw "CMake configure failed." }
+          cmake --build build
+          if ($LASTEXITCODE) { throw "The build failed." }
+
+          # Like release.ps1: the build must check this repository's feed with the committed key.
+          $feed = "https://github.com/$env:REPO/releases/latest/download/latest.json"
+          $pub = (Get-Content scripts/release/update-public-key.txt -Raw).Trim()
+          $cfg = Get-Content build/generated/reflekt/product_config.h -Raw
+          if (-not $cfg.Contains("`"$feed`"") -or -not $cfg.Contains("`"$pub`"")) { throw "This build doesn't check $feed with the committed update key." }
+          $hasPlugin = Test-Path build/bin/Reflekt.prm
+          if ($env:PUBLISH -eq 'true' -and -not $hasPlugin) { throw "The Premiere exporter (Reflekt.prm) wasn't built." }
+          "plugin=$($hasPlugin.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Run studio-tests, transcode-tests and the update-signing check
+        shell: pwsh
+        env:
+          REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qtBin = Join-Path $env:QT_ROOT_DIR 'bin'
+          $env:PATH = "$qtBin;$env:PATH"
+          Push-Location build/bin
+          try {
+            foreach ($t in 'studio-tests', 'transcode-tests') {
+              $log = Join-Path $env:RUNNER_TEMP "$t.log"
+              & ".\$t.exe" -o "$log,txt"
+              $rc = $LASTEXITCODE
+              if ($rc) { Get-Content $log -Tail 40; throw "$t failed." }
+              Write-Host "$t passed"
+            }
+          } finally { Pop-Location }
+          # A manifest signed by the release scripts must verify in Reflekt's own updater code.
+          & scripts/release/test-signing.ps1 -Build build -QtBin $qtBin
+          if ($LASTEXITCODE) { throw "The update-signing check failed." }
+
+      - name: Stage the release files
+        shell: pwsh
+        env:
+          HAS_PLUGIN: ${{ steps.build.outputs.plugin }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:HAS_PLUGIN -eq 'true') { & scripts/stage-release.ps1 -Build build }
+          else { & scripts/stage-release.ps1 -Build build -PluginPlaceholder }
+
+      - name: Upload the staged files
+        uses: actions/upload-artifact@v7
+        with:
+          name: reflekt-stage
+          path: build/stage
+          retention-days: 3
+
+  # Dry run: same packaging, with a throwaway update key, no code signing and no upload to Releases.
+  package-dry-run:
+    name: Package (dry run)
+    needs: [check, build]
+    if: needs.check.outputs.publish != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: reflekt-stage
+          path: build/stage
+
+      - name: Make sure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+
+      - name: Build setup.exe and sign latest.json with a throwaway key
+        shell: pwsh
+        env:
+          NOTES: ${{ inputs.notes || 'Dry run' }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+          REPO: ${{ needs.check.outputs.repo }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = Join-Path $env:RUNNER_TEMP 'throwaway-key.pem'
+          & scripts/release/new-signing-key.ps1 -KeyFile $key -PublicKeyFile (Join-Path $env:RUNNER_TEMP 'throwaway-key.pub') | Out-Null
+          & scripts/release/ci-package.ps1 -Build build -KeyFile $key -Notes $env:NOTES `
+            -DownloadUrl "https://github.com/$env:REPO/releases/download/$env:TAG/Reflekt-$env:VERSION-setup.exe"
+          "### Dry run: Reflekt $env:VERSION`nBuilt, tested and packaged. Nothing was published; the files are in the **reflekt-dry-run** artifact (latest.json is signed with a throwaway key)." >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reflekt-dry-run
+          path: build/publish
+          retention-days: 3
+
+  # The real release. The "release" environment holds the signing secrets; protect it with
+  # yourself as required reviewer and main as the only deployment branch.
+  publish:
+    name: Sign and publish
+    needs: [check, build]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: reflekt-stage
+          path: build/stage
+
+      - name: Make sure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+
+      - name: Install ssign (Certum cloud code signing)
+        if: vars.REFLEKT_CODESIGN == 'certum'
+        shell: pwsh
+        run: |
+          cargo install ssign --version 0.1.12 --locked
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Code-sign, build setup.exe and sign latest.json
+        shell: pwsh
+        env:
+          REFLEKT_UPDATE_KEY: ${{ secrets.REFLEKT_UPDATE_KEY }}
+          REFLEKT_CODESIGN: ${{ vars.REFLEKT_CODESIGN }}
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+          REPO: ${{ needs.check.outputs.repo }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:REFLEKT_UPDATE_KEY) { throw "The REFLEKT_UPDATE_KEY secret isn't set in the release environment." }
+          $key = Join-Path $env:RUNNER_TEMP 'update-key.pem'
+          try {
+            Set-Content -Path $key -Value $env:REFLEKT_UPDATE_KEY -NoNewline
+            $ec = [System.Security.Cryptography.ECDsa]::Create()
+            $ec.ImportFromPem((Get-Content $key -Raw))
+            $q = $ec.ExportParameters($false).Q
+            if ([Convert]::ToBase64String([byte[]]($q.X + $q.Y)) -ne (Get-Content scripts/release/update-public-key.txt -Raw).Trim()) {
+              throw "REFLEKT_UPDATE_KEY doesn't match scripts/release/update-public-key.txt: installed copies would reject this release."
+            }
+            & scripts/release/ci-package.ps1 -Build build -KeyFile $key -Notes $env:NOTES `
+              -DownloadUrl "https://github.com/$env:REPO/releases/download/$env:TAG/Reflekt-$env:VERSION-setup.exe"
+          } finally {
+            Remove-Item $key -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $files = @("Reflekt-$env:VERSION-setup.exe", 'latest.json', 'latest.json.sig') | ForEach-Object { Join-Path build/publish $_ }
+          # A draft first, published once all three files are up, so no installed copy ever reads a
+          # manifest whose installer isn't there yet.
+          gh release create $env:TAG --repo $repo --target $env:GITHUB_SHA --title "Reflekt $env:VERSION" --notes $env:NOTES --draft @files
+          if ($LASTEXITCODE) { throw "gh release create failed. If a draft was left: gh release delete $env:TAG --repo $repo --yes" }
+          gh release edit $env:TAG --repo $repo --draft=false --latest
+          if ($LASTEXITCODE) { throw "Publishing the draft failed. Finish it under Releases on GitHub." }
+
+          $feed = "https://github.com/$repo/releases/latest/download/latest.json"
+          $expected = (Get-FileHash build/publish/latest.json).Hash
+          $tmp = New-TemporaryFile
+          $ok = $false
+          foreach ($try in 1..12) {
+            try {
+              Invoke-WebRequest $feed -OutFile $tmp -UseBasicParsing
+              if ((Get-FileHash $tmp).Hash -eq $expected) { $ok = $true; break }
+            } catch { }
+            Start-Sleep -Seconds 5
+          }
+          if ($ok) { "### Published Reflekt $env:VERSION`nInstalled copies pick it up within a day (or Settings > Updates > Check now)." >> $env:GITHUB_STEP_SUMMARY }
+          else { Write-Warning "Published, but $feed doesn't serve the new latest.json yet. Check the release page." }
