@@ -106,20 +106,27 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--out", default="build/oop-bench")
     ap.add_argument("--smoke", action="store_true", help="a few frames per case, to check the script")
+    ap.add_argument("--cases", default="", help="comma-separated case ids to run (default: all)")
+    ap.add_argument("--frames", type=int, default=0, help="frames per case instead of each case's own count")
     a = ap.parse_args()
     cli = (ROOT / a.build / "bin" / f"reflekt-cli{EXE}").resolve()
     work = (ROOT / a.out).resolve()
     work.mkdir(parents=True, exist_ok=True)
     res = {"encode": {}, "ceiling": {}, "cpus": os.cpu_count()}
+    only = {c for c in a.cases.split(",") if c}
     for cid, title, scene, pix, frames in ENCODE:
-        frames = 10 if a.smoke else frames
+        if only and cid not in only:
+            continue
+        frames = 10 if a.smoke else a.frames or frames
         print(f"encode {cid}: {title}", flush=True)
         row = measure(cli, ROOT / scene, ["--pix", pix, "--size", "1920x1080", "--audio", "stereo"], frames, 1 if a.smoke else a.runs, work, cid)
         row["title"] = title
         res["encode"][cid] = row
         print("  " + json.dumps({k: v for k, v in row.items() if k != "title"}), flush=True)
     for cid, title, pix, out_pix, size, frames in CEILING:
-        frames = 10 if a.smoke else frames
+        if only and cid not in only:
+            continue
+        frames = 10 if a.smoke else a.frames or frames
         print(f"ceiling {cid}: {title}", flush=True)
         scene = ceiling_scene(work, cid, out_pix)
         row = measure(cli, scene, ["--pix", pix, "--size", size, "--audio", "none", "--static-source"], frames, 1 if a.smoke else a.runs, work, cid)

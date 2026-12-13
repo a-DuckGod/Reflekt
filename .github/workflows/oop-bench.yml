@@ -44,8 +44,18 @@ jobs:
 
       - name: Measure
         shell: pwsh
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs 3
+          # "[oop: av1,x264 frames=900 runs=5]" in the pushed commit's message narrows the run.
+          $m = [regex]::Match($env:MESSAGE, '\[oop:\s*([a-z0-9,-]+)(?:\s+frames=(\d+))?(?:\s+runs=(\d+))?\]')
+          $extra = @()
+          if ($m.Success) {
+            $extra += @('--cases', $m.Groups[1].Value)
+            if ($m.Groups[2].Success) { $extra += @('--frames', $m.Groups[2].Value) }
+          }
+          $runs = if ($m.Success -and $m.Groups[3].Success) { $m.Groups[3].Value } else { '3' }
+          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs $runs @extra
           $rc = $LASTEXITCODE
           if (Test-Path build/oop-bench/summary.md) { Get-Content build/oop-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY }
           exit $rc
