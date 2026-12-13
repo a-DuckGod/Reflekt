@@ -696,3 +696,62 @@ TEST_CASE("bad host settings give a readable reason (not an empty error)") {
     CHECK(r.begin == RK_E_INVALID_ARG);
     CHECK(r.error.find("audio settings") != std::string::npos);
 }
+
+// ---- built-in presets on every PC (see test_library.cpp for the choices themselves) ----
+
+namespace {
+// A library preset with its scale filters brought down to 360 lines: the encoder settings are
+// what is under test here, and 4K frames would only make CI slow.
+json at_360p(json s) {
+    for (auto& n : s["nodes"])
+        if (n["type"] == "filter" && n["data"]["filter"] == "scale") n["data"]["options"] = {{"w", "-2"}, {"h", "360"}};
+    return s;
+}
+json check_encodes(const std::string& file, const std::string& codec, const std::string& pix_fmt, const std::string& audio = "stereo") {
+    CAPTURE(file);
+    auto s = at_360p(library_scene(file));
+    std::string ext = file.find("gameplay") != std::string::npos ? ".mkv" : ".mp4";
+    auto out = out_path("lib-" + file.substr(0, file.size() - 5) + ext);
+    EncodeOpts o;
+    o.frames = 8;
+    o.audio_layout = audio;
+    auto r = encode(s, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    auto p = ffprobe(out);
+    auto& v = stream(p, 0);
+    CHECK(v["codec_name"] == codec);
+    CHECK(v["pix_fmt"] == pix_fmt);
+    CHECK(frames_of(v) == 8);
+    CHECK(stream(p, 1)["codec_type"] == "audio");
+    return v;
+}
+bool has_side_data(const json& v, const std::string& type) {
+    if (v.contains("side_data_list"))
+        for (auto& sd : v["side_data_list"])
+            if (sd["side_data_type"] == type) return true;
+    return false;
+}
+}  // namespace
+
+TEST_CASE("library: the SVT-AV1 presets encode on the processor") {
+    check_encodes("youtube-1080p60-av1-svt.json", "av1", "yuv420p10le");
+    check_encodes("youtube-4k60-av1-svt.json", "av1", "yuv420p10le");
+}
+
+TEST_CASE("library: the graphics-card presets encode on a PC without one, on the processor") {
+    FakeHardware none;
+    check_encodes("youtube-1080p60-nvenc-hevc.json", "hevc", "yuv420p10le");
+    check_encodes("youtube-1080p60-nvenc-hevc-51.json", "hevc", "yuv420p10le", "5.1");
+    // HDR survives the swap: HLG's tags, and PQ's tags and metadata.
+    CHECK(check_encodes("youtube-1080p60-hlg-nvenc-hevc.json", "hevc", "yuv420p10le")["color_transfer"] == "arib-std-b67");
+    auto pq = check_encodes("youtube-4k60-hdr10-nvenc-hevc.json", "hevc", "yuv420p10le");
+    CHECK(pq["color_transfer"] == "smpte2084");
+    CHECK(has_side_data(pq, "Mastering display metadata"));
+    CHECK(has_side_data(pq, "Content light level metadata"));
+    check_encodes("gameplay-archive-nvenc-hevc.json", "hevc", "yuv420p10le");
+    check_encodes("twitch-archive-nvenc-h264.json", "h264", "yuv420p");
+    check_encodes("discord-small-nvenc-h264.json", "h264", "yuv420p");
+    check_encodes("shorts-vertical-nvenc-h264.json", "h264", "yuv420p");
+    check_encodes("youtube-1080p60-av1-gpu.json", "av1", "yuv420p10le");
+    check_encodes("youtube-4k60-av1-gpu.json", "av1", "yuv420p10le");
+}

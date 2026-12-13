@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "id": "7e000000-0000-4000-8000-000000000010",
+  "name": "YouTube 1080p60 · AV1 (SVT-AV1, processor)",
+  "description": "AV1 10-bit made on the processor with SVT-AV1 (preset 6, CRF 26), so it works on every PC. Peaks are capped at 12 Mb/s, YouTube's recommended upload rate for 1080p60; AV1 holds more detail than H.264 at that rate. 10-bit keeps gradients free of banding. AAC 320 kb/s stereo, MP4 with faststart. Slower than a graphics card: expect roughly real time or slower on an 8-core processor.",
+  "tags": [
+    "youtube",
+    "1080p60",
+    "av1",
+    "svt-av1",
+    "cpu"
+  ],
+  "revision": 1,
+  "createdAt": "2026-12-13T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
+  "createdWith": "Reflekt library",
+  "quick": {
+    "platform": "youtube",
+    "quality": 80,
+    "speedVsSize": 70,
+    "hdr": "off",
+    "preferHardware": false,
+    "codec": "av1",
+    "targetSizeMB": null,
+    "detached": false
+  },
+  "nodes": [
+    {
+      "id": "vin",
+      "type": "input.video",
+      "label": "Video",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "colorRange": "tv",
+        "colorSpace": "bt709",
+        "colorPrimaries": "bt709",
+        "colorTransfer": "bt709",
+        "alpha": "drop"
+      }
+    },
+    {
+      "id": "venc",
+      "type": "encoder",
+      "label": "libsvtav1",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "data": {
+        "encoder": "libsvtav1",
+        "media": "video",
+        "pixelFormat": "yuv420p10le",
+        "global": {
+          "g": 120,
+          "maxrate": "12M",
+          "bufsize": "24M"
+        },
+        "options": {
+          "preset": "6",
+          "crf": "26",
+          "svtav1-params": "tune=0"
+        }
+      }
+    },
+    {
+      "id": "ain",
+      "type": "input.audio",
+      "label": "Audio",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "tracks": "mix",
+        "language": "eng"
+      }
+    },
+    {
+      "id": "aenc",
+      "type": "encoder",
+      "label": "aac",
+      "position": {
+        "x": 220,
+        "y": 180
+      },
+      "data": {
+        "encoder": "aac",
+        "media": "audio",
+        "sampleRate": 48000,
+        "channelLayout": "stereo",
+        "global": {
+          "bitrate": "320k"
+        }
+      }
+    },
+    {
+      "id": "mux",
+      "type": "muxer",
+      "label": "mp4",
+      "position": {
+        "x": 900,
+        "y": 90
+      },
+      "data": {
+        "format": "mp4",
+        "options": {
+          "movflags": "+faststart"
+        },
+        "chapters": "markers"
+      }
+    },
+    {
+      "id": "out",
+      "type": "output.file",
+      "label": "File",
+      "position": {
+        "x": 1120,
+        "y": 90
+      },
+      "data": {
+        "filename": "{host_path}"
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      },
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      }
+    },
+    {
+      "from": {
+        "node": "ain",
+        "pin": "out"
+      },
+      "to": {
+        "node": "aenc",
+        "pin": "in"
+      }
+    },
+    {
+      "from": {
+        "node": "aenc",
+        "pin": "out"
+      },
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      }
+    },
+    {
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      },
+      "to": {
+        "node": "out",
+        "pin": "in"
+      }
+    }
+  ]
+}

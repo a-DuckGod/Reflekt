@@ -1,17 +1,18 @@
 {
   "schemaVersion": 1,
   "id": "6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11",
-  "name": "YouTube 1080p60 · NVENC HEVC (SDR)",
-  "description": "HEVC 10-bit via NVENC, constant quality (CQ 19) with a 40 Mb/s ceiling. YouTube re-encodes everything, so uploading well above its own bitrate keeps detail through its transcode; 10-bit avoids banding in gradients even for SDR. AAC 320 kb/s stereo. MP4 with faststart so YouTube can start processing before the upload ends.",
+  "name": "YouTube 1080p60 · HEVC (SDR)",
+  "description": "HEVC 10-bit via NVENC, constant quality (CQ 19) with a 40 Mb/s ceiling. YouTube re-encodes everything, so uploading well above its own bitrate keeps detail through its transcode; 10-bit avoids banding in gradients even for SDR. AAC 320 kb/s stereo. MP4 with faststart so YouTube can start processing before the upload ends. Without an NVIDIA card, Reflekt makes the same HEVC with AMD AMF, Intel Quick Sync or x265 on the processor, set to match.",
   "tags": [
     "youtube",
     "1080p60",
     "nvenc",
-    "sdr"
+    "sdr",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "youtube",

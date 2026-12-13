@@ -1,6 +1,7 @@
 // C ABI facade. Every entry point catches exceptions: nothing C++ crosses the boundary.
 #include "context.h"
 #include "export.h"
+#include "fallback.h"
 #include "postprocess.h"
 #include "store.h"
 #include "transcode.h"
@@ -233,7 +234,14 @@ RK_API const char* RK_CALL rk_scene_validate_json(rk_scene* s, const rk_stream_i
 
 RK_API const char* RK_CALL rk_scene_summary(rk_scene* s) {
     if (!s) return "";
-    try { return keep(s->summary_out, rk::scene_summary(s->scene)); }
+    try {
+        if (!ready(s->ctx)) return keep(s->summary_out, rk::scene_summary(s->scene));
+        // Describes what will actually run here: a swapped hardware encoder shows as
+        // "hevc_amf (instead of hevc_nvenc)".
+        rk::Scene eff = s->scene;
+        const auto subs = rk::apply_encoder_fallbacks(s->ctx, eff);
+        return keep(s->summary_out, rk::scene_summary(eff, &subs));
+    }
     RK_GUARD(return "")
 }
 
@@ -245,7 +253,11 @@ RK_API const char* RK_CALL rk_scene_primary_extension(rk_scene* s) {
 
 RK_API const char* RK_CALL rk_scene_host_hints_json(rk_scene* s) {
     if (!s || !ready(s->ctx)) return "{}";
-    try { return keep(s->hints_out, rk::scene_host_hints(s->scene)); }
+    try {
+        rk::Scene eff = s->scene;  // the frames the encoder that runs here wants
+        rk::apply_encoder_fallbacks(s->ctx, eff);
+        return keep(s->hints_out, rk::scene_host_hints(eff));
+    }
     RK_GUARD(return "{}")
 }
 

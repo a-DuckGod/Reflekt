@@ -1,16 +1,17 @@
 {
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000006",
-  "name": "Twitch / stream archive · NVENC H.264 CBR",
-  "description": "Matches what streaming platforms ingest: H.264 High, CBR 6 Mb/s, 2-second keyframes, AAC 160 kb/s. Good for re-uploading to Twitch or archiving a stream in a widely compatible form.",
+  "name": "Twitch / stream archive · H.264 CBR",
+  "description": "Matches what streaming platforms ingest: H.264 High, CBR 6 Mb/s, 2-second keyframes, AAC 160 kb/s. Good for re-uploading to Twitch or archiving a stream in a widely compatible form. Without an NVIDIA card, Reflekt makes the same H.264 with AMD AMF, Intel Quick Sync or x264 on the processor, set to match.",
   "tags": [
     "twitch",
     "streaming",
-    "nvenc"
+    "nvenc",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "twitch-archive",
