@@ -67,3 +67,38 @@ Same 4-vCPU Windows runner (four runners, each case's two sides on one machine),
 The extra time per frame follows the copy into shared memory: about 0.2 ms for 1080p 8-bit, 0.5 ms for 1080p P010, 1.6 to 2.8 ms for 1080p float, 2.5 ms for 4K P010 and 7 to 12 ms for 4K float. x265 hides much of it, because its own threads keep working while the host copies; x264 ultrafast finishes a frame so fast that the copy shows almost in full.
 
 The float frames are the expensive case, as with ProRes in Media Encoder. Converting them to 16-bit (8 bytes per pixel) or straight to the output's planar layout (4 bytes per pixel for 10-bit 4:2:2) before the hand-over would cut that copy to a half or a quarter.
+
+## The same cases with a faster hand-over (branch bench-oop/fast-handover)
+
+What changed: the host writes each frame once into one of up to 16 shared-memory slots and goes on without waiting for a reply; float VUYA frames are converted to the core's 16-bit planar layout while they are copied (the same SIMD code the core uses), and the encoder process reads the slot in place and frees it when the core is done with it. Before timing, each case encodes 40 frames to a file inside the host twice and in the separate process once: in all 22 cases the separate process wrote the same bytes as the host, and x264/x265 repeated themselves exactly, so the comparison is meaningful. No quality is lost.
+
+| Encoder and preset | Size | Frames in → out | Inside | Separate process | Slower by |
+|---|---|---|---|---|---|
+| x264 ultrafast | 1080p | 8-bit 4:2:0 | 259 fps | 221 fps | 17.5%; 1.5% with a cheap source |
+| x264 ultrafast | 1080p | P010 → 10-bit 4:2:0 | 224 fps | 215 fps | 4.1%; 2.5% with a cheap source |
+| x264 ultrafast | 1080p | float → 10-bit 4:2:2 | 96.0 fps | 99.1 fps | -3.1% |
+| x264 ultrafast | 1080p | float → 10-bit 4:4:4 | 88.2 fps | 84.4 fps | 4.5% |
+| x264 ultrafast | 4K | 8-bit 4:2:0 | 63.5 fps | 56.1 fps | 13.2%; 1.3% with a cheap source |
+| x264 ultrafast | 4K | P010 → 10-bit 4:2:0 | 55.8 fps | 54.4 fps | 2.5%; 0.7% with a cheap source |
+| x264 ultrafast | 4K | float → 10-bit 4:2:2 | 25.0 fps | 25.2 fps | -0.8% |
+| x264 ultrafast | 4K | float → 10-bit 4:4:4 | 22.5 fps | 22.1 fps | 2.1% |
+| x264 superfast | 1080p | 8-bit 4:2:0 | 189 fps | 185 fps | 2.2% |
+| x264 superfast | 4K | P010 → 10-bit 4:2:0 | 35.4 fps | 35.6 fps | -0.5% |
+| x264 superfast | 4K | float → 10-bit 4:2:2 | 20.7 fps | 20.4 fps | 1.5% |
+| x264 medium | 1080p | 8-bit 4:2:0 | 58.7 fps | 58.3 fps | 0.8% |
+| x264 medium | 4K | P010 → 10-bit 4:2:0 | 11.8 fps | 13.3 fps | -11.0% (noisy) |
+| x264 medium | 4K | float → 10-bit 4:2:2 | 13.1 fps | 13.0 fps | 0.8% |
+| x265 ultrafast | 1080p | P010 → 10-bit 4:2:0 | 62.5 fps | 62.4 fps | 0.2% |
+| x265 ultrafast | 1080p | float → 10-bit 4:2:2 | 51.3 fps | 50.9 fps | 0.7% |
+| x265 ultrafast | 1080p | float → 10-bit 4:4:4 | 52.0 fps | 52.2 fps | -0.5% |
+| x265 ultrafast | 4K | P010 → 10-bit 4:2:0 | 26.1 fps | 25.4 fps | 2.5% |
+| x265 ultrafast | 4K | float → 10-bit 4:2:2 | 13.4 fps | 13.4 fps | -0.2% |
+| x265 ultrafast | 4K | float → 10-bit 4:4:4 | 11.6 fps | 11.7 fps | -0.7% |
+| x265 medium | 1080p | P010 → 10-bit 4:2:0 | 27.7 fps | 27.6 fps | 0.5% |
+| x265 medium | 4K | float → 10-bit 4:2:2 | 7.9 fps | 7.7 fps | 2.6% |
+
+20 of the 22 cases are now under 5%, the float 4:2:2 and 4:4:4 ones included (22 to 29% before). The two that are not, x264 ultrafast with 8-bit 4:2:0 frames, are limited by the benchmark's own frame maker (one thread, about 95% of the run), not by the encoder. That thread does about 12% more CPU work for the same frames when the encoder runs as a separate process on the 4-vCPU runner (its own CPU time rises from 14.8 s to 16.6 s at 1080p), so the cause is the two processes sharing four cores, not the hand-over. More or fewer slots, copying out of the slot, and below- or above-normal priority for the encoder process change nothing. With the frames rendered up front and cycled (`--source-ring 60`), so that the encoder is the limit, the separate process is 1.5% slower at 1080p and 1.3% at 4K.
+
+Runs: d8aafcf (table), afe4356 (slots and copying), 7327761 (priority, CPU time), 3dcbfeb (cheap source).
+
+What this means for Premiere: when the encoder is the slow part, the separate process costs 0 to 3%. When Premiere's own rendering is the slow part and the machine has few cores, the rendering can lose up to about 12 to 17% to sharing the cores with a second process, as the frame maker does here. That case was not measured on a desktop with more cores.
