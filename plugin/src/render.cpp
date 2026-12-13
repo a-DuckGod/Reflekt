@@ -251,10 +251,10 @@ struct ExportJob {
             int count = audio_tracks::planes_of(track, master, channels, planes);
             if (track < 0) {
                 float* out[2] = {};
-                for (size_t c = 0; c < mixbuf.size(); ++c) out[c] = mixbuf[c].data();
+                for (size_t ch = 0; ch < mixbuf.size(); ++ch) out[ch] = mixbuf[ch].data();
                 audio_tracks::mix(master, channels, (size_t)n, out);
                 count = (int)mixbuf.size();
-                for (int c = 0; c < count; ++c) planes[c] = out[c];
+                for (int ch = 0; ch < count; ++ch) planes[ch] = out[ch];
             }
             rk_result r = push_audio((uint32_t)i, planes, count, n);
             if (r != RK_OK) return fail(last_error());

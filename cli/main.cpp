@@ -383,16 +383,16 @@ int main(int argc, char** argv) {
             if (rk_transcode_start(ctx, &d, &t) != RK_OK) {
                 rc = 3;
             } else {
-                rk_result r = rk_transcode_wait(t);
+                rk_result wr = rk_transcode_wait(t);
                 double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
                 rk_transcode_status st{sizeof st};
                 rk_transcode_get_status(t, &st);
-                if (r == RK_OK)
+                if (wr == RK_OK)
                     printf("transcoded %lld frames in %.2f s (%.1f fps wall clock), %lld bytes\n", (long long)st.frames_encoded, secs,
                            secs > 0 ? st.frames_encoded / secs : 0.0, (long long)st.bytes_written);
                 else
                     fprintf(stderr, "transcode failed: %s\n", rk_transcode_last_error(t));
-                rc = r == RK_OK ? 0 : 4;
+                rc = wr == RK_OK ? 0 : 4;
                 rk_transcode_destroy(t);
             }
             rk_scene_destroy(s);
