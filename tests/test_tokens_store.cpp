@@ -61,6 +61,28 @@ TEST_CASE("filename tokens expand; unknown tokens stay visible") {
     CHECK(rk::sanitize_component("v1.0...") == "v1.0...");
 }
 
+TEST_CASE("post-process commands: quotes Reflekt adds never touch another quote") {
+    // Found by tests/fuzz/fuzz_command_tokens. Windows reads "" inside quotes as a literal
+    // quote, and a backslash before a quote as an escape, so these used to change arguments.
+    rk::TokenContext c;
+    c.extra["folder"] = "D:\\";  // a folder that ends in a backslash
+    c.extra["output_path"] = "D:/My Exports/a.mkv";
+    c.extra["empty"] = "";
+    auto cmd = [&](const std::string& t) { return rk::expand_command_tokens(t, c); };
+    // An empty value next to the template's own quotes carries on inside them.
+    CHECK(cmd("tool.exe {empty}\"x y\"") == "tool.exe \"x y\"");
+    CHECK(cmd("tool.exe \"\"{empty}") == "tool.exe \"\"");
+    CHECK(cmd("tool.exe \"x y\"{empty}") == "tool.exe \"x y\"");
+    CHECK(cmd("tool.exe {empty}{empty}") == "tool.exe \"\"");
+    CHECK(cmd("tool.exe {output_path}{output_path}") == "tool.exe \"D:/My Exports/a.mkvD:/My Exports/a.mkv\"");
+    // Backslashes meant literally are doubled when a quote Reflekt adds follows them.
+    CHECK(cmd("tool.exe {folder}{output_path}") == "tool.exe D:\\\\\"D:/My Exports/a.mkv\"");
+    CHECK(cmd("tool.exe \\{output_path}") == "tool.exe \\\\\"D:/My Exports/a.mkv\"");
+    CHECK(cmd("tool.exe \"{folder}\"{output_path}") == "tool.exe \"D:\\D:/My Exports/a.mkv\"");
+    // ...and a backslash the template escapes a quote with keeps doing so.
+    CHECK(cmd("tool.exe {folder}\\\"x") == "tool.exe D:\\\\\\\"x");
+}
+
 #ifdef _WIN32  // Windows command-line rules
 namespace {
 // How Windows (and so the started program) splits a command line into arguments.
@@ -83,6 +105,7 @@ TEST_CASE("post-process commands: each filled-in value stays one argument and ca
     c.extra["frames"] = "30";
     c.extra["empty"] = "";
     c.extra["shell"] = "a&b|c";
+    c.extra["folder"] = "D:\\";
     auto cmd = [&](const std::string& t) { return rk::expand_command_tokens(t, c); };
     // Unquoted in the template, with spaces: quoted, one argument.
     CHECK(cmd("tool.exe {output_path}") == "tool.exe \"D:/My Exports/a.mkv\"");
@@ -102,6 +125,13 @@ TEST_CASE("post-process commands: each filled-in value stays one argument and ca
     CHECK(cmd("cmd /c echo {shell}") == "cmd /c echo \"a&b|c\"");
     CHECK(argv_of(cmd("tool.exe {empty} {frames}")) == Args{L"tool.exe", L"", L"30"});
     CHECK(cmd("{nope} {frames}") == "{nope} 30");
+    // Quotes Reflekt adds next to other quotes (see the test above).
+    CHECK(argv_of(cmd("tool.exe {empty}\"x y\"")) == Args{L"tool.exe", L"x y"});
+    CHECK(argv_of(cmd("tool.exe \"\"{empty}")) == Args{L"tool.exe", L""});
+    CHECK(argv_of(cmd("tool.exe {empty}{empty}")) == Args{L"tool.exe", L""});
+    CHECK(argv_of(cmd("tool.exe {folder}{output_path}")) == Args{L"tool.exe", L"D:\\D:/My Exports/a.mkv"});
+    CHECK(argv_of(cmd("tool.exe \"{folder}\"{output_path}")) == Args{L"tool.exe", L"D:\\D:/My Exports/a.mkv"});
+    CHECK(argv_of(cmd("tool.exe {folder}\\\"x")) == Args{L"tool.exe", L"D:\\\"x"});
 }
 #endif  // _WIN32
 
