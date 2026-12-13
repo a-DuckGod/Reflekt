@@ -171,7 +171,7 @@
           "type": "object",
           "properties": {
             "tracks": {
-              "description": "Host tracks this input reacts to. 'mix' = the host's master mix.",
+              "description": "Host tracks this input reacts to. 'mix' = the host's master mix. In Premiere, track n is channels 2n+1 and 2n+2 of a Multichannel audio master.",
               "oneOf": [
                 { "const": "mix" },
                 { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 }
@@ -269,7 +269,8 @@
               },
               "additionalProperties": false
             },
-            "allowExperimental": { "type": "boolean", "default": false }
+            "allowExperimental": { "type": "boolean", "default": false },
+            "hardwareFallback": { "type": "boolean", "default": true, "description": "A hardware video encoder (NVENC, AMF, Quick Sync) that can't run on this PC gives way to the same codec on another vendor's encoder, or the processor's (x264, x265, SVT-AV1). The codec and container never change. false: the export fails instead." }
           },
           "additionalProperties": false
         }

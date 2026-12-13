@@ -56,7 +56,7 @@
 - **Screen control:** computer use isn't enabled in this session, so I couldn't drive Premiere's UI myself.
 
 ## Known limitations
-- **Audio tracks:** Premiere hands the exporter the sequence mix only. Scene inputs that ask for a specific host track get no stream (logged). Per-track or stem export needs the multichannel-master approach (later).
+- **Audio tracks:** Premiere hands the exporter the sequence mix only. Scene inputs that ask for a specific host track get no stream (logged). Per-track or stem export needs the multichannel-master approach (later). *Done in December 2026: see [multitrack-audio.md](multitrack-audio.md).*
 - **Chapter markers only:** "chapter-markers-only" currently behaves like "all markers".
 - **Open in Reflekt Studio:** opens the scene JSON in Notepad until Studio exists (M3).
 - **DLL clashes:** unchanged since M1. Another plug-in that already loaded `avutil-60.dll` could still capture our FFmpeg's internal imports. A renamed FFmpeg build is the long-term fix.

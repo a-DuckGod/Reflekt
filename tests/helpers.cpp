@@ -1,6 +1,7 @@
 #include "helpers.h"
 
 #include "context.h"
+#include "store.h"
 #include "synth.h"
 #include "util.h"
 
@@ -10,6 +11,7 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 
@@ -283,6 +285,50 @@ bool usable_encoder(const std::string& name) {
     if (!avcodec_find_encoder_by_name(name.c_str())) return false;
     if (!rk::is_hw_encoder_name(name)) return true;
     return rk::probe_hw_encoder(c, name).usable;
+}
+
+// ---------------------------------------------------------------- built-in presets
+
+std::vector<std::string> library_files() {
+    std::vector<std::string> out;
+    for (auto& e : fs::directory_iterator(fs::path(REFLEKT_SOURCE_DIR) / "library"))
+        if (e.path().extension() == ".json") out.push_back(u8(e.path().filename()));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+json library_scene(const std::string& file) {
+    auto txt = rk::read_text_file(fs::path(REFLEKT_SOURCE_DIR) / "library" / file);
+    REQUIRE_MESSAGE(txt, file);
+    return json::parse(*txt);
+}
+
+FakeHardware::FakeHardware(const std::vector<std::string>& usable) {
+    rk_context* c = ctx();
+    std::lock_guard lk(c->mu);
+    for (const char* fam : {"h264", "hevc", "av1"})
+        for (const char* vendor : {"_nvenc", "_amf", "_qsv"}) {
+            const std::string name = std::string(fam) + vendor;
+            auto it = c->hw_probe.find(name);
+            saved_[name] = it == c->hw_probe.end() ? std::nullopt : std::optional(std::pair(it->second.usable, it->second.reason));
+            rk_context::HwProbe p;
+            p.usable = std::find(usable.begin(), usable.end(), name) != usable.end();
+            if (!p.usable) p.reason = "no such graphics card in this test";
+            c->hw_probe[name] = p;
+        }
+}
+
+FakeHardware::~FakeHardware() {
+    rk_context* c = ctx();
+    std::lock_guard lk(c->mu);
+    for (auto& [name, was] : saved_) {
+        if (!was) {
+            c->hw_probe.erase(name);
+            continue;
+        }
+        c->hw_probe[name].usable = was->first;
+        c->hw_probe[name].reason = was->second;
+    }
 }
 
 }  // namespace th

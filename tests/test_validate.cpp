@@ -82,10 +82,14 @@ TEST_CASE("missing encoders explain GPL / nonfree / unknown") {
 }
 
 TEST_CASE("hardware encoders are checked live, not by name") {
-    // On an RTX 30-series card av1_nvenc is compiled in but cannot run.
+    // On an RTX 30-series card av1_nvenc is compiled in but cannot run. Another AV1 encoder
+    // then takes its place (test_library.cpp); without that, the scene can't export.
     bool av1 = usable_encoder("av1_nvenc");
-    auto f = findings(simple_scene("av1_nvenc", json::object(), "mp4"));
+    auto f = findings(simple_scene("av1_nvenc", {{"hardwareFallback", false}}, "mp4"));
     CHECK(has_finding(f, "E_ENCODER_UNAVAILABLE") == !av1);
+    f = findings(simple_scene("av1_nvenc", json::object(), "mp4"));
+    CHECK_FALSE(has_finding(f, "E_ENCODER_UNAVAILABLE"));
+    CHECK(has_finding(f, "I_ENCODER_FALLBACK") == !av1);
     if (usable_encoder("hevc_nvenc")) CHECK_FALSE(has_finding(findings(simple_scene("hevc_nvenc", json::object(), "mp4")), "E_ENCODER_UNAVAILABLE"));
 }
 

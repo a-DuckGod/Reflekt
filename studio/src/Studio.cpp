@@ -155,17 +155,26 @@ void Studio::loadLibrary() {
         QFile f(fi.filePath());
         if (!f.open(QIODevice::ReadOnly)) continue;
         QJsonObject s = QJsonDocument::fromJson(f.readAll()).object();
-        QStringList needs, missing;
+        // A hardware encoder this PC lacks is only missing when nothing stands in for it: the core
+        // swaps an NVENC preset to AMF, Quick Sync or the processor (I_ENCODER_FALLBACK).
+        Validation v = Core::instance().validate(s);
+        QHash<QString, QString> standIn;  // node id -> the encoder that runs instead
+        for (const auto& finding : v.findings) {
+            const QJsonObject o = finding.toObject();
+            if (o["code"].toString() == "I_ENCODER_FALLBACK") standIn.insert(o["nodeId"].toString(), o["replacement"].toString());
+        }
+        QStringList needs, missing, fallbacks;
         for (const auto& n : s["nodes"].toArray()) {
             QString enc = n.toObject()["data"].toObject()["encoder"].toString();
             if (enc.isEmpty()) continue;
             needs << enc;
-            if (!usable.contains(enc)) missing << enc;
+            const QString instead = standIn.value(n.toObject()["id"].toString());
+            if (!instead.isEmpty()) fallbacks << instead;
+            else if (!usable.contains(enc)) missing << enc;
         }
-        Validation v = Core::instance().validate(s);
         library_ << QVariantMap{{"id", s["id"].toString()}, {"name", s["name"].toString()}, {"description", s["description"].toString()},
                                 {"tags", s["tags"].toArray().toVariantList()}, {"encoders", needs}, {"missing", missing},
-                                {"summary", v.summary}, {"category", s["quick"].toObject()["platform"].toString()}};
+                                {"fallbacks", fallbacks}, {"summary", v.summary}, {"category", s["quick"].toObject()["platform"].toString()}};
     }
     if (alreadyLoaded) emit libraryChanged();
 }

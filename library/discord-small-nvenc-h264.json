@@ -2,15 +2,16 @@
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000007",
   "name": "Discord-friendly small file · 720p H.264",
-  "description": "Scales to 720p and caps H.264 at 1.1 Mb/s with AAC 96 kb/s: about 9 MB per minute, so clips up to ~1 minute fit the 10 MB upload limit. H.264 + AAC in MP4 plays inline in Discord on every client.",
+  "description": "Scales to 720p and caps H.264 at 1.1 Mb/s with AAC 96 kb/s: about 9 MB per minute, so clips up to ~1 minute fit the 10 MB upload limit. H.264 + AAC in MP4 plays inline in Discord on every client. Without an NVIDIA card, Reflekt makes the same H.264 with AMD AMF, Intel Quick Sync or x264 on the processor, set to match.",
   "tags": [
     "discord",
     "small",
-    "720p"
+    "720p",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "discord",

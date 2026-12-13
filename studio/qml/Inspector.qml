@@ -381,7 +381,7 @@ GlassPanel {
             readonly property bool mix: !Array.isArray(insp.d.tracks)
             SectionHeader { text: qsTr("Source") }
             LSwitch { label: qsTr("Sequence mix (all tracks)"); checked: parent.mix; onCommit: v => insp.set("tracks", v ? "mix" : [0]) }
-            LText { visible: !parent.mix; label: qsTr("Host audio track number"); value: Array.isArray(insp.d.tracks) ? String(insp.d.tracks[0]) : "0"; help: qsTr("Premiere currently hands exporters the sequence mix only; per-track inputs are skipped there."); onCommit: v => insp.set("tracks", [parseInt(v) || 0]) }
+            LText { visible: !parent.mix; label: qsTr("Host audio track number"); value: Array.isArray(insp.d.tracks) ? String(insp.d.tracks[0]) : "0"; help: qsTr("In Premiere, set the sequence's audio master to Multichannel and route each track to a channel pair: track n is master channels 2n+1 and 2n+2 (track 0 = channels 1-2)."); onCommit: v => insp.set("tracks", [parseInt(v) || 0]) }
             LCombo { label: qsTr("5.1 speaker labels"); items: [{ v: "5.1", t: qsTr("5.1 (back surrounds)") }, { v: "5.1(side)", t: qsTr("5.1 (side surrounds)") }]; value: insp.d.layout51 || "5.1"; onCommit: v => insp.set("layout51", v) }
             SectionHeader { text: qsTr("Stream metadata") }
             LText { label: qsTr("Language (ISO 639-2, e.g. eng, tur)"); value: insp.d.language || ""; onCommit: v => insp.set("language", v) }
