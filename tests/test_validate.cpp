@@ -126,3 +126,24 @@ TEST_CASE("summary and extension") {
     CHECK(std::string(rk_scene_primary_extension(s)) == "mkv");
     rk_scene_destroy(s);
 }
+
+TEST_CASE("network output at real-time pace beside a file: the editor says the export takes as long as the video") {
+    auto j = simple_scene("libx264", json::object(), "matroska");
+    node(j, "mux2", "muxer", {{"format", "mpegts"}});
+    node(j, "net", "output.network", {{"url", "srt://127.0.0.1:9000"}});
+    link(j, "venc", "mux2", "in0");
+    link(j, "mux2", "net");
+    approve(j);
+    CHECK(has_finding(findings(j), "I_NETWORK_REALTIME", "info"));
+    for (auto& n : j["nodes"])
+        if (n["id"] == "net") n["data"]["realtime"] = false;
+    CHECK_FALSE(has_finding(findings(j), "I_NETWORK_REALTIME"));
+    // An http(s):// output is as often an upload: not paced unless it says so.
+    for (auto& n : j["nodes"])
+        if (n["id"] == "net") n["data"] = {{"url", "https://example.com/upload.ts"}};
+    approve(j);
+    CHECK_FALSE(has_finding(findings(j), "I_NETWORK_REALTIME"));
+    for (auto& n : j["nodes"])
+        if (n["id"] == "net") n["data"]["realtime"] = "yes";
+    CHECK(has_finding(findings(j), "W_FIELD_TYPE", "warning"));
+}

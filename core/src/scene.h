@@ -48,6 +48,11 @@ struct Node {
 // An encoder node's size limit in MB ("global": {"targetSizeMB": N}), or 0 when it has none.
 double size_target_mb(const Node& encoder);
 
+// Whether a network output sends at the video's own pace ("realtime"), as live servers
+// expect. On unless the node turns it off; off by default only for http(s)://, which is
+// as often an upload as a live stream.
+bool network_realtime(const Node& output);
+
 struct Link {
     std::string fromNode, fromPin, toNode, toPin;
 };
