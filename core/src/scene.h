@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -12,6 +13,32 @@
 namespace rk {
 
 using json = nlohmann::ordered_json;
+
+// A whole number from a scene, which a person or another program may have written: an integer
+// as it is, a float only when it is whole and fits, anything else `fallback`. (Reading a float
+// like 1e300 straight into an integer is undefined behaviour in C++.)
+inline long long whole_or(const json& v, long long fallback) {
+    if (v.is_number_integer()) return v.get<long long>();
+    if (v.is_number_float()) {
+        const double d = v.get<double>();
+        if (d >= -9.0e18 && d <= 9.0e18 && (double)(long long)d == d) return (long long)d;
+    }
+    return fallback;
+}
+// The same for an int; values that don't fit an int also give `fallback`.
+inline int int_or(const json& v, int fallback) {
+    const long long n = whole_or(v, fallback);
+    return n >= INT32_MIN && n <= INT32_MAX ? (int)n : fallback;
+}
+// A key of an object, or `fallback` when it is missing.
+inline long long whole_or(const json& obj, const char* key, long long fallback) {
+    auto it = obj.is_object() ? obj.find(key) : obj.end();
+    return obj.is_object() && it != obj.end() ? whole_or(*it, fallback) : fallback;
+}
+inline int int_or(const json& obj, const char* key, int fallback) {
+    auto it = obj.is_object() ? obj.find(key) : obj.end();
+    return obj.is_object() && it != obj.end() ? int_or(*it, fallback) : fallback;
+}
 
 enum class Severity { Error, Warning, Info };
 

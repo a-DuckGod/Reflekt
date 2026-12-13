@@ -5,6 +5,8 @@
 
 #include <doctest/doctest.h>
 
+#include <limits>
+
 using namespace th;
 
 namespace {
@@ -144,4 +146,29 @@ TEST_CASE("overrides downgrade only overridable errors") {
     CHECK(f[0].severity == rk::Severity::Warning);
     CHECK(f[0].overridden);
     CHECK(f[1].severity == rk::Severity::Error);
+}
+
+TEST_CASE("whole numbers: a float that is too big or not whole falls back instead of wrapping") {
+    // The scene fuzzer found "revision": 1.88889e+102, which used to be read straight into an
+    // integer (undefined behaviour). Only integers, and floats that are whole and fit, count.
+    CHECK(rk::whole_or(json(7), 1) == 7);
+    CHECK(rk::whole_or(json(7.0), 1) == 7);
+    CHECK(rk::whole_or(json(-3.0), 1) == -3);
+    CHECK(rk::whole_or(json(7.5), 1) == 1);
+    CHECK(rk::whole_or(json(1.88889e102), 1) == 1);
+    CHECK(rk::whole_or(json(-1e300), 1) == 1);
+    CHECK(rk::whole_or(json(std::numeric_limits<double>::quiet_NaN()), 1) == 1);
+    CHECK(rk::whole_or(json("7"), 1) == 1);
+    CHECK(rk::int_or(json(3e9), 5) == 5);
+    CHECK(rk::int_or(json(4096.0), 5) == 4096);
+    CHECK(rk::int_or(json::object({{"g", 120}}), "g", 5) == 120);
+    CHECK(rk::int_or(json::object(), "g", 5) == 5);
+
+    auto txt = rk::read_text_file(std::filesystem::path(REFLEKT_SOURCE_DIR) / "library" / "youtube-1080p60-nvenc-hevc.json");
+    REQUIRE(txt);
+    json j = json::parse(*txt);
+    j["revision"] = 1.88889e102;
+    CHECK(parse_ok(j).revision == 1);
+    j["revision"] = 12.0;
+    CHECK(parse_ok(j).revision == 12);
 }
