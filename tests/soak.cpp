@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
+#include <string>
 #include <thread>
 
 using namespace th;
@@ -28,20 +30,54 @@ struct Sample {
     double privateMB;
     DWORD handles;
     DWORD threads;
+    DWORD poolThreads;                      // started in ntdll: Windows' own thread pool workers
+    std::map<std::string, int> byModule;    // threads by the module their start address is in
 };
+
+// The module a thread started in (its Win32 start address), e.g. "ntdll.dll" or "ucrtbase.dll".
+std::string start_module(DWORD tid) {
+    using NtQueryInformationThreadFn = LONG(NTAPI*)(HANDLE, int, PVOID, ULONG, PULONG);
+    static const auto query = reinterpret_cast<NtQueryInformationThreadFn>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
+    HANDLE th = OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_QUERY_INFORMATION, FALSE, tid);
+    if (!th) return "?";
+    void* start = nullptr;
+    const bool ok = query && query(th, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof start, nullptr) >= 0;
+    CloseHandle(th);
+    HMODULE mod = nullptr;
+    if (!ok || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   static_cast<LPCWSTR>(start), &mod))
+        return "?";
+    char path[MAX_PATH] = {};
+    GetModuleFileNameA(mod, path, MAX_PATH);
+    std::string name = fs::path(path).filename().string();
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(tolower(c)); });
+    return name;
+}
 
 Sample sample() {
     PROCESS_MEMORY_COUNTERS_EX pmc{sizeof pmc};
     GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc);
     DWORD handles = 0;
     GetProcessHandleCount(GetCurrentProcess(), &handles);
-    DWORD threads = 0;
+    Sample x{pmc.PrivateUsage / (1024.0 * 1024.0), handles, 0, 0, {}};
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     THREADENTRY32 te{sizeof te};
-    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
-        if (te.th32OwnerProcessID == GetCurrentProcessId()) ++threads;
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != GetCurrentProcessId()) continue;
+        ++x.threads;
+        const std::string mod = start_module(te.th32ThreadID);
+        ++x.byModule[mod];
+        if (mod == "ntdll.dll") ++x.poolThreads;
+    }
     CloseHandle(snap);
-    return {pmc.PrivateUsage / (1024.0 * 1024.0), handles, threads};
+    return x;
+}
+
+std::string modules_text(const Sample& x) {
+    std::string out;
+    for (auto& [mod, n] : x.byModule) out += (out.empty() ? "" : ", ") + mod + " " + std::to_string(n);
+    return out;
 }
 
 }  // namespace
@@ -93,6 +129,10 @@ int main(int argc, char** argv) {
             Sample x = sample();
             samples.push_back(x);
             printf("%4d  %10.1f  %7lu  %7lu\n", i, x.privateMB, x.handles, x.threads);
+            // Which code the threads started in, whenever that changes, so a step in the
+            // count can be traced to its source.
+            if (samples.size() == 1 || x.byModule != samples[samples.size() - 2].byModule)
+                printf("      threads by start: %s\n", modules_text(x).c_str());
             fflush(stdout);
         }
     }
@@ -115,13 +155,19 @@ int main(int argc, char** argv) {
     const Sample& a = samples[q3];
     const Sample& b = samples.back();
     const long growH = long(b.handles) - long(a.handles);
-    const long growT = long(b.threads) - long(a.threads);
+    // Windows' thread pool (threads that start in ntdll) adds workers when it sees fit and
+    // retires idle ones on its own schedule: CI runs saw a one-time step of 2 or 3 at a random
+    // iteration, then a flat count. Those get room for such a step. Every other thread is
+    // Reflekt's, FFmpeg's or an encoder's, and must stay as flat as before.
+    const long growPool = long(b.poolThreads) - long(a.poolThreads);
+    const long growT = (long(b.threads) - long(b.poolThreads)) - (long(a.threads) - long(a.poolThreads));
     const char* env = std::getenv("REFLEKT_SOAK_MAX_GROW_MB");
     const double parsed = env ? std::atof(env) : 0.0;
     const double maxGrowMB = parsed > 0.0 ? parsed : 10.0;
-    printf("second half: private %+.1f MB (median, limit %.0f), handles %+ld, threads %+ld over %d iterations; %d failures\n",
-           growMB, maxGrowMB, growH, growT, iterations / 2, failures);
-    const bool ok = growMB < maxGrowMB && growH < 20 && growT <= 2 && failures == 0;
+    printf("second half: private %+.1f MB (median, limit %.0f), handles %+ld, threads %+ld (limit 2) "
+           "and thread pool workers %+ld (limit 8) over %d iterations; %d failures\n",
+           growMB, maxGrowMB, growH, growT, growPool, iterations / 2, failures);
+    const bool ok = growMB < maxGrowMB && growH < 20 && growT <= 2 && growPool <= 8 && failures == 0;
     printf("%s\n", ok ? "SOAK OK" : "SOAK FAILED");
     return ok ? 0 : 1;
 }
