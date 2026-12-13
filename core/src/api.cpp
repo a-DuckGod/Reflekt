@@ -39,7 +39,7 @@ RK_API rk_result RK_CALL rk_context_create(const rk_context_desc* desc, rk_conte
         rk::PhaseScope ps(RK_PHASE_INIT);
         std::string err = rk::load_ffmpeg(desc->ffmpeg_dir ? desc->ffmpeg_dir : "", ctx->ffmpeg);
         if (!err.empty()) {
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
             ctx->log.log(RK_LOG_ERROR, "{}", err);
             return RK_E_FFMPEG_MISSING;
         }
@@ -55,8 +55,7 @@ RK_API void RK_CALL rk_context_destroy(rk_context* ctx) { delete ctx; }
 
 RK_API const char* RK_CALL rk_context_last_error(rk_context* ctx) {
     if (!ctx) return "";
-    std::lock_guard lk(ctx->mu);
-    return ctx->last_error.c_str();
+    return ctx->returned().last_error.c_str();
 }
 
 RK_API void RK_CALL rk_context_log(rk_context* ctx, rk_log_level level, const char* msg) {
@@ -69,8 +68,7 @@ RK_API const char* RK_CALL rk_context_system_info_json(rk_context* ctx) {
     if (!ready(ctx)) return "{}";
     try {
         auto s = rk::system_info_json(ctx);
-        std::lock_guard lk(ctx->mu);
-        return keep(ctx->scratch, std::move(s));
+        return keep(ctx->returned().scratch, std::move(s));
     }
     RK_GUARD(return "{}")
 }
@@ -79,8 +77,7 @@ RK_API const char* RK_CALL rk_context_capabilities_json(rk_context* ctx, int for
     if (!ready(ctx)) return "{}";
     try {
         auto s = rk::capabilities_json(ctx, force_reprobe != 0);
-        std::lock_guard lk(ctx->mu);
-        return keep(ctx->scratch, std::move(s));
+        return keep(ctx->returned().scratch, std::move(s));
     }
     RK_GUARD(return "{}")
 }
@@ -90,8 +87,7 @@ RK_API const char* RK_CALL rk_store_list_json(rk_context* ctx) {
     if (!ctx) return "[]";
     try {
         auto s = rk::list_scenes_json(ctx->store_dir);
-        std::lock_guard lk(ctx->mu);
-        return keep(ctx->scratch, std::move(s));
+        return keep(ctx->returned().scratch, std::move(s));
     }
     RK_GUARD(return "[]")
 }
@@ -102,8 +98,7 @@ RK_API rk_result RK_CALL rk_store_save_scene_json(rk_context* ctx, const char* j
         long long rev = 0;
         std::string err;
         if (!rk::save_scene(ctx->store_dir, json, expected_revision, rev, err)) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
             return RK_E_IO;
         }
         if (out_revision) *out_revision = rev;
@@ -125,8 +120,7 @@ RK_API rk_result RK_CALL rk_store_set_command_trusted(rk_context* ctx, const cha
     try {
         std::string err;
         if (!rk::set_command_trusted(ctx->store_dir, command, working_dir ? working_dir : "", trusted != 0, err)) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
             return RK_E_IO;
         }
         return RK_OK;
@@ -147,8 +141,7 @@ RK_API rk_result RK_CALL rk_store_set_destination_trusted(rk_context* ctx, const
     try {
         std::string err;
         if (!rk::set_destination_trusted(ctx->store_dir, kind, value, trusted != 0, err)) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
             return rk::is_destination_kind(kind) ? RK_E_IO : RK_E_INVALID_ARG;
         }
         return RK_OK;
@@ -162,8 +155,7 @@ RK_API int32_t RK_CALL rk_store_sync_library(rk_context* ctx, const char* librar
         std::string err;
         int n = rk::sync_library(ctx->store_dir, rk::widen(library_dir), err);
         if (!err.empty()) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
         }
         return n;
     }
@@ -172,8 +164,7 @@ RK_API int32_t RK_CALL rk_store_sync_library(rk_context* ctx, const char* librar
 
 RK_API const char* RK_CALL rk_store_dir(rk_context* ctx) {
     if (!ctx) return "";
-    std::lock_guard lk(ctx->mu);
-    return keep(ctx->scratch, rk::narrow(ctx->store_dir.wstring()));
+    return keep(ctx->returned().scratch, rk::narrow(ctx->store_dir.wstring()));
 }
 
 // ---- scenes ----
@@ -184,8 +175,7 @@ RK_API rk_result RK_CALL rk_scene_load_json(rk_context* ctx, const char* json, r
         std::string err;
         auto s = rk::parse_scene(json, err);
         if (!s) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
             return RK_E_SCENE_INVALID;
         }
         auto* h = new rk_scene();
@@ -203,14 +193,12 @@ RK_API rk_result RK_CALL rk_scene_load_from_store(rk_context* ctx, const char* s
     try {
         // The id becomes a file name: ..\..\x must not read files outside the store.
         if (!rk::is_scene_id(scene_id)) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = std::string("not a scene id (a lowercase UUID): ") + scene_id;
+            ctx->returned().last_error = std::string("not a scene id (a lowercase UUID): ") + scene_id;
             return RK_E_INVALID_ARG;
         }
         auto txt = rk::read_text_file(rk::scene_path(ctx->store_dir, scene_id));
         if (!txt) {
-            std::lock_guard lk(ctx->mu);
-            ctx->last_error = std::string("scene ") + scene_id + " not found in " + rk::narrow(ctx->store_dir.wstring());
+            ctx->returned().last_error = std::string("scene ") + scene_id + " not found in " + rk::narrow(ctx->store_dir.wstring());
             return RK_E_IO;
         }
         return rk_scene_load_json(ctx, txt->c_str(), out);
@@ -324,12 +312,11 @@ RK_API const char* RK_CALL rk_media_probe_json(rk_context* ctx, const char* path
     try {
         std::string err;
         std::string j = rk::media_probe_json(path, err);
-        std::lock_guard lk(ctx->mu);
         if (j.empty()) {
-            ctx->last_error = err;
+            ctx->returned().last_error = err;
             return nullptr;
         }
-        return keep(ctx->scratch, std::move(j));
+        return keep(ctx->returned().scratch, std::move(j));
     }
     RK_GUARD(return nullptr)
 }

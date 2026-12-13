@@ -1175,8 +1175,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
     // Input problems are reported through rk_context_last_error (no export handle exists yet).
     auto bad_input = [ctx](const std::string& msg) {
         ctx->log.log(RK_LOG_ERROR, "{}", msg);
-        std::lock_guard lk(ctx->mu);
-        ctx->last_error = msg;
+        ctx->returned().last_error = msg;
         return RK_E_INVALID_ARG;
     };
     ex->scene = d->scene->scene;

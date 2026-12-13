@@ -8,7 +8,9 @@
  *  - No exceptions, no C++ types, no ownership transfer of host memory: frames are copied or
  *    referenced only for the duration of the call unless RK_FRAME_KEEP_REFERENCE is set.
  *  - Strings returned by the core are owned by the core and valid until the next call on the
- *    same handle (or until rk_*_destroy), unless stated otherwise.
+ *    same handle (or until rk_*_destroy), unless stated otherwise. For a context, that is the next
+ *    call from the same thread: what a context call returns, and rk_context_last_error, are kept
+ *    per calling thread, so threads sharing a context don't overwrite each other's.
  */
 #ifndef REFLEKT_H
 #define REFLEKT_H
@@ -110,6 +112,7 @@ RK_API rk_result   RK_CALL rk_store_set_command_trusted(rk_context* ctx, const c
    approval; approving one of those records nothing. */
 RK_API int32_t     RK_CALL rk_store_is_destination_trusted(rk_context* ctx, const char* kind, const char* value);
 RK_API rk_result   RK_CALL rk_store_set_destination_trusted(rk_context* ctx, const char* kind, const char* value, int32_t trusted);
+/* Why the calling thread's last failed context call failed. */
 RK_API const char* RK_CALL rk_context_last_error(rk_context* ctx);
 /* Lets host plug-ins write into the same log (file + callback) as the core. */
 RK_API void        RK_CALL rk_context_log(rk_context* ctx, rk_log_level level, const char* utf8_message);
