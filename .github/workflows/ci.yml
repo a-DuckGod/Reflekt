@@ -152,10 +152,11 @@ jobs:
         run: |
           # TSan can't map its shadow memory with the kernel's 32 random mmap bits.
           sudo sysctl -w vm.mmap_rnd_bits=28
-          ./build/bin/reflekt-tests --duration=true
+          # A real RTMP/SRT server (MediaMTX) runs for the streaming tests.
+          python3 tests/streaming/mediamtx.py run -- ./build/bin/reflekt-tests --duration=true
 
   # ---------------------------------------------------------------------------
-  # Stage 2 (parallel across 5 VMs): Sharded core tests, Studio/Transcode, Soak
+  # Stage 2 (parallel across 6 VMs): Sharded core tests, Studio/Transcode, Soak
   # ---------------------------------------------------------------------------
   core-tests:
     name: Core Tests (${{ matrix.shard }})
@@ -170,7 +171,9 @@ jobs:
           - shard: transcode-robustness
             filter: '--source-file=*test_transcode.cpp,*test_robustness.cpp'
           - shard: unit-and-errors
-            filter: '--source-file-exclude=*test_encode.cpp,*test_transcode.cpp,*test_robustness.cpp'
+            filter: '--source-file-exclude=*test_encode.cpp,*test_transcode.cpp,*test_robustness.cpp,*test_streaming.cpp'
+          - shard: streaming
+            filter: '--source-file=*test_streaming.cpp'
     steps:
       - uses: actions/checkout@v7
 
@@ -186,7 +189,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          .\build\bin\reflekt-tests.exe ${{ matrix.filter }}
+          if ('${{ matrix.shard }}' -eq 'streaming') {
+            # A real RTMP/SRT server (MediaMTX) runs for the streaming tests.
+            python tests/streaming/mediamtx.py run -- .\build\bin\reflekt-tests.exe ${{ matrix.filter }}
+          } else {
+            .\build\bin\reflekt-tests.exe ${{ matrix.filter }}
+          }
+          exit $LASTEXITCODE
 
   studio-and-transcode:
     name: Studio & Transcode Tests
