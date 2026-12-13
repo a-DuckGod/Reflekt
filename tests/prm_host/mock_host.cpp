@@ -17,6 +17,8 @@
 //   --expect-error TEXT  the export must be refused with a message containing TEXT
 //   --master N           the sequence has a Multichannel audio master of N channels; channel c
 //                        carries a 220*(c+1) Hz tone (as every channel does here)
+//   --silent A,B,...     master channels A, B, ... (1-based) are silent, as Premiere renders the
+//                        channels of a muted track (or of the tracks left out by a solo)
 #include <PrSDKAudioSuite.h>
 #include <PrSDKErrorSuite.h>
 #include <PrSDKExport.h>
@@ -71,6 +73,7 @@ struct Opts {
     bool zero_fps = false;
     std::string expect_error;
     int master = 0;  // --master N: Multichannel audio master of N channels (0 = a stereo master)
+    std::vector<int> silent;  // --silent A,B: 0-based master channels rendered silent
     int width = 640, height = 360;
     PrTime tpf = kTicks / 30;
 } g;
@@ -435,8 +438,11 @@ PrSDKSequenceAudioSuite make_audio_suite() {
             g_audio_pos += count / 2;
             return suiteError_Fail;
         }
-        for (int c = 0; c < g_channels; ++c)
-            for (csSDK_uint32 i = 0; i < count; ++i) buf[c][i] = (float)(0.2 * sin(2 * 3.14159265 * 220.0 * (c + 1) * (double)(g_audio_pos + i) / 48000.0));
+        for (int c = 0; c < g_channels; ++c) {
+            const bool quiet = std::find(g.silent.begin(), g.silent.end(), c) != g.silent.end();
+            for (csSDK_uint32 i = 0; i < count; ++i)
+                buf[c][i] = quiet ? 0.0f : (float)(0.2 * sin(2 * 3.14159265 * 220.0 * (c + 1) * (double)(g_audio_pos + i) / 48000.0));
+        }
         g_audio_pos += count;
         return malNoError;
     };
@@ -583,6 +589,12 @@ int main(int argc, char** argv) {
         else if (a == "--zero-fps-param") g.zero_fps = true;
         else if (a == "--expect-error") g.expect_error = argv[++i];
         else if (a == "--master") g.master = atoi(argv[++i]);
+        else if (a == "--silent")
+            for (const char* p = argv[++i]; *p;) {
+                g.silent.push_back(atoi(p) - 1);
+                while (*p && *p != ',') ++p;
+                if (*p == ',') ++p;
+            }
     }
 
     static auto ps = make_param_suite();
