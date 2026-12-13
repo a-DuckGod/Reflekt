@@ -404,14 +404,12 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     d.chapter_count = (uint32_t)chapters.size();
     d.flags = t->flags & ~(RK_TRANSCODE_HW_DECODE | RK_TRANSCODE_HW_DECODE_HEVC);
     rk_export* exr = nullptr;
+    t->ctx->returned().last_error.clear();  // this thread's; export_begin reports bad input there
     rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir, hw ? hw->device : nullptr);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
     if (br != RK_OK) {
         std::string msg = ex ? ex->error : "";
-        if (msg.empty()) {
-            std::lock_guard lk(t->ctx->mu);
-            msg = t->ctx->last_error;
-        }
+        if (msg.empty()) msg = t->ctx->returned().last_error;
         return finish_with(br, RK_TRANSCODE_FAILED, msg.empty() ? "The export could not start." : msg);
     }
 
