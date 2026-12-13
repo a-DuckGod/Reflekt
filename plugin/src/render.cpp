@@ -5,9 +5,11 @@
 // scenes, from the colour-managed pull renderer (Sequence Render Suite), the only
 // API that takes the export colour space. If the push loop is refused, we fall
 // back to pull. Audio is pulled in step with the video so both streams advance
-// together. Markers become chapters.
+// together. Markers become chapters. Scenes that want host audio tracks get the sequence's
+// Multichannel master split into tracks (see audio_tracks.h).
 #include "render.h"
 
+#include "audio_tracks.h"
 #include "params.h"
 #include "remote.h"
 
@@ -23,6 +25,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <numeric>
 #include <vector>
@@ -50,11 +53,14 @@ struct ExportJob {
     bool audio = false;
     csSDK_uint32 audio_id = 0;
     bool audio_open = false;
-    int channels = 2;
+    int channels = 2;  // channels asked of Premiere: the export setting, or every master channel when split
     double sample_rate = 48000;
     int64_t total_samples = 0, samples_sent = 0;
     csSDK_int32 max_blip = 4096;
     std::vector<std::vector<float>> abuf;
+    // Multi-track: the master's channels go to several audio inputs (audio_tracks.h).
+    audio_tracks::Plan tracks;
+    std::vector<std::vector<float>> mixbuf;  // the split master summed to stereo, for a "mix" input
 
     std::string error;
     std::atomic<bool> aborted{false};
@@ -114,7 +120,11 @@ struct ExportJob {
     std::unique_ptr<RemoteExport> remote;
     std::string scene_json;
     rk_result begin(const rk_export_desc& d) {
-        if (RemoteExport::wanted()) {
+        // The encoder process carries one audio stream; a multi-track export stays in the host.
+        if (RemoteExport::wanted() && d.audio_count > 1)
+            log(RK_LOG_WARN, "the encoder process takes one audio track, this export has " + std::to_string(d.audio_count) +
+                                 "; encoding inside the host");
+        else if (RemoteExport::wanted()) {
             remote = std::make_unique<RemoteExport>(c);
             bool started = false;
             const rk_result r = remote->begin(scene_json, d, started);
@@ -126,7 +136,9 @@ struct ExportJob {
     }
     std::string begin_error() { return remote ? remote->last_error() : ex ? c.api.rk_export_last_error(ex) : c.api.rk_context_last_error(c.ctx); }
     rk_result push_video(const rk_video_frame& f) { return remote ? remote->push_video(f) : c.api.rk_export_push_video(ex, &f); }
-    rk_result push_audio(const float* const* planes, int n) { return remote ? remote->push_audio(planes, channels, n) : c.api.rk_export_push_audio(ex, 0, planes, n); }
+    rk_result push_audio(uint32_t index, const float* const* planes, int planes_count, int n) {
+        return remote ? remote->push_audio(planes, planes_count, n) : c.api.rk_export_push_audio(ex, index, planes, n);
+    }
     std::string last_error() { return remote ? remote->last_error() : std::string(c.api.rk_export_last_error(ex)); }
     void cancel() {
         if (remote) remote->cancel();
@@ -221,9 +233,31 @@ struct ExportJob {
             }
             if (e != malNoError) return fail("Premiere could not render audio (error " + std::to_string(e) + ").");
             std::vector<const float*> cptrs(ptrs.begin(), ptrs.end());
-            rk_result r = push_audio(cptrs.data(), n);
-            if (r != RK_OK) return fail(last_error());
+            if (!push_audio_blip(cptrs.data(), n)) return false;
             samples_sent += n;
+        }
+        return true;
+    }
+
+    // One blip of Premiere's audio to the core: as it is, or split into the scene's tracks.
+    bool push_audio_blip(const float* const* master, int n) {
+        if (!tracks.split) {
+            rk_result r = push_audio(0, master, channels, n);
+            return r == RK_OK || fail(last_error());
+        }
+        for (size_t i = 0; i < tracks.inputs.size(); ++i) {
+            const int track = tracks.inputs[i];
+            const float* planes[2] = {};
+            int count = audio_tracks::planes_of(track, master, channels, planes);
+            if (track < 0) {
+                float* out[2] = {};
+                for (size_t c = 0; c < mixbuf.size(); ++c) out[c] = mixbuf[c].data();
+                audio_tracks::mix(master, channels, (size_t)n, out);
+                count = (int)mixbuf.size();
+                for (int c = 0; c < count; ++c) planes[c] = out[c];
+            }
+            rk_result r = push_audio((uint32_t)i, planes, count, n);
+            if (r != RK_OK) return fail(last_error());
         }
         return true;
     }
@@ -559,8 +593,33 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
 
     // ---- audio settings ----
     job.audio = rec->exportAudio && si.hints["audio"].value("used", true) && in.audio;
-    rk_audio_info ai{};
+    std::vector<rk_audio_info> ainfos;
     const char* layout = "stereo";
+    std::string audio_desc = "off";
+    csSDK_int32 master_type = 0;  // the sequence's audio master (PrAudioChannelType), when split
+    if (job.audio) {
+        // Host tracks the scene wants: -1 = the mix, n >= 0 = host track n (a master channel pair).
+        std::vector<int> wanted;
+        if (si.hints["audio"].contains("tracks") && si.hints["audio"]["tracks"].is_array())
+            for (auto& t : si.hints["audio"]["tracks"])
+                if (t.is_number_integer()) wanted.push_back(t.get<int>());
+        int master = 0;
+        if (in.info) {
+            PrParam p{};
+            if (in.info->GetExportSourceInfo(exID, kExportInfo_NumAudioChannels, &p) == malNoError) master = p.mInt32;
+            p = PrParam{};
+            if (in.info->GetExportSourceInfo(exID, kExportInfo_AudioChannelsType, &p) == malNoError) master_type = p.mInt32;
+        }
+        if (master <= 0)  // Premiere didn't say: the master's type tells mono / stereo / 5.1
+            master = master_type == kPrAudioChannelType_Mono ? 1 : master_type == kPrAudioChannelType_Stereo ? 2 : master_type == kPrAudioChannelType_51 ? 6 : 0;
+        wchar_t master_env[8];  // REFLEKT_PR_MASTER_CHANNELS=N: ask for N master channels (for tests)
+        if (GetEnvironmentVariableW(L"REFLEKT_PR_MASTER_CHANNELS", master_env, 8) > 0) master = _wtoi(master_env);
+        job.tracks = audio_tracks::plan(wanted, master);
+    }
+    if (job.audio && job.tracks.split && job.tracks.inputs.empty()) {
+        c.log(RK_LOG_WARN, "audio: " + audio_tracks::describe(job.tracks) + "; the scene's audio inputs get nothing");
+        job.audio = false;
+    }
     if (job.audio) {
         exParamValues rate{};
         rate.structVersion = 1;
@@ -575,12 +634,36 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         // Premiere 26 stores a channel count here (1 / 2 / 6), not the PrAudioChannelType enum (5.1 == 3).
         job.channels = ch_type == kPrAudioChannelType_Mono ? 1 : (ch_type == kPrAudioChannelType_51 || ch_type == 6) ? 6 : 2;
         layout = job.channels == 1 ? "mono" : job.channels == 6 ? "5.1" : "stereo";
-        ai.struct_size = sizeof ai;
-        ai.sample_rate = (int32_t)job.sample_rate;
-        ai.channels = job.channels;
-        ai.channel_layout = layout;
-        ai.planar_float = 1;
-        ai.track_index = -1;  // Premiere hands us the sequence mix
+        audio_desc = layout;
+        if (!job.tracks.split) {
+            rk_audio_info ai{};
+            ai.struct_size = sizeof ai;
+            ai.sample_rate = (int32_t)job.sample_rate;
+            ai.channels = job.channels;
+            ai.channel_layout = layout;
+            ai.planar_float = 1;
+            ai.track_index = -1;  // Premiere hands us the sequence mix
+            ainfos.push_back(ai);
+        } else {
+            // Every master channel, whatever the export settings' Channels say; each input gets
+            // its pair (or the summed mix).
+            job.channels = job.tracks.master_channels;
+            audio_desc = audio_tracks::describe(job.tracks);
+            for (int track : job.tracks.inputs) {
+                rk_audio_info ai{};
+                ai.struct_size = sizeof ai;
+                ai.sample_rate = (int32_t)job.sample_rate;
+                ai.channels = audio_tracks::channels_of(track, job.channels);
+                ai.channel_layout = audio_tracks::layout_of(ai.channels);
+                ai.planar_float = 1;
+                ai.track_index = track;
+                ainfos.push_back(ai);
+            }
+            const int mix_channels = audio_tracks::channels_of(-1, job.channels);
+            if (std::find(job.tracks.inputs.begin(), job.tracks.inputs.end(), -1) != job.tracks.inputs.end())
+                job.mixbuf.assign((size_t)mix_channels, {});
+            c.log(RK_LOG_INFO, "audio: " + audio_desc + " (the export settings' Channels apply only to a scene that uses just the mix)");
+        }
         job.total_samples = (int64_t)std::llround((double)duration * job.sample_rate / (double)job.ticks_per_second);
         if (!job.video) job.ticks_per_frame = job.ticks_per_second / 25;  // audio-only pacing
     }
@@ -605,13 +688,13 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
     d.scene = scene;
     d.host_output_path = out.c_str();
     d.video = job.video ? &job.vi : nullptr;
-    d.audio = job.audio ? &ai : nullptr;
-    d.audio_count = job.audio ? 1 : 0;
+    d.audio = job.audio ? ainfos.data() : nullptr;
+    d.audio_count = job.audio ? (uint32_t)ainfos.size() : 0;
     d.chapters = chapters.data();
     d.chapter_count = (uint32_t)chapters.size();
     c.log(RK_LOG_INFO, "export '" + si.name + "' -> " + out + " (" + std::to_string(job.vi.width) + "x" + std::to_string(job.vi.height) +
                            ", " + std::to_string(job.total_frames) + " frames, " + (job.video ? std::string(job.format_name()) + " frames" : std::string("no video")) + ", hdr=" + hdr +
-                           ", audio " + (job.audio ? layout : "off") + ", " + std::to_string(chapters.size()) + " chapters)");
+                           ", audio " + (job.audio ? audio_desc : std::string("off")) + ", " + std::to_string(chapters.size()) + " chapters)");
     rk_result r = job.begin(d);
     if (r != RK_OK) {
         std::string err = job.begin_error();
@@ -629,6 +712,12 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         PrAudioChannelLabel surround[] = {kPrAudioChannelLabel_FrontLeft, kPrAudioChannelLabel_FrontRight, kPrAudioChannelLabel_FrontCenter,
                                           kPrAudioChannelLabel_LowFrequency, kPrAudioChannelLabel_BackLeft, kPrAudioChannelLabel_BackRight};
         PrAudioChannelLabel* labels = job.channels == 1 ? mono : job.channels == 6 ? surround : stereo;
+        // Split: the master's own channels. A Multichannel master's channels are all discrete
+        // (as a 5.1 or stereo master's speaker labels would be its own).
+        std::vector<PrAudioChannelLabel> discrete((size_t)std::max(1, job.channels), kPrAudioChannelLabel_Discrete);
+        if (job.tracks.split && !(job.channels == 2 && master_type == kPrAudioChannelType_Stereo) &&
+            !(job.channels == 6 && master_type == kPrAudioChannelType_51))
+            labels = discrete.data();
         if (in.audio->MakeAudioRenderer(exID, rec->startTime, (csSDK_uint32)job.channels, labels, kPrAudioSampleType_32BitFloat,
                                         (float)job.sample_rate, &job.audio_id) == malNoError) {
             job.audio_open = true;
@@ -645,6 +734,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             c.log(RK_LOG_INFO, "audio blips: " + std::to_string(frame_blip) + " samples per frame, " + std::to_string(quarter_blip) +
                                    " per quarter second; fetching up to " + std::to_string(job.max_blip) + " per call");
             job.abuf.assign(job.channels, std::vector<float>((size_t)job.max_blip));
+            for (auto& m : job.mixbuf) m.assign((size_t)job.max_blip, 0.0f);
         } else {
             job.fail("Premiere could not create the audio renderer.");
         }
