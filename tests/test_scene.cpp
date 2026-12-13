@@ -32,7 +32,7 @@ TEST_CASE("library preset parses and resolves into two chains and one muxer") {
     std::string err;
     auto s = rk::parse_scene(*txt, err);
     REQUIRE(s);
-    CHECK(s->name == "YouTube 1080p60 · NVENC HEVC (SDR)");
+    CHECK(s->name == "YouTube 1080p60 · HEVC (SDR)");
     auto g = rk::resolve_graph(*s);
     CHECK_FALSE(rk::has_errors(g.findings));
     REQUIRE(g.chains.size() == 2);

@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "id": "0a000000-0000-4000-8000-000000000007",
+  "nodes": [
+    {
+      "type": "input.video",
+      "id": "vin",
+      "data": {}
+    },
+    {
+      "type": "encoder",
+      "id": "venc",
+      "data": {
+        "media": "video",
+        "encoder": "libx264"
+      }
+    },
+    {
+      "type": "muxer",
+      "id": "mux",
+      "data": {
+        "format": "matroska"
+      }
+    },
+    {
+      "type": "output.file",
+      "id": "out",
+      "data": {}
+    },
+    {
+      "type": "input.audio",
+      "id": "amix",
+      "data": {
+        "tracks": "mix"
+      }
+    },
+    {
+      "type": "encoder",
+      "id": "emix",
+      "data": {
+        "media": "audio",
+        "encoder": "flac"
+      }
+    },
+    {
+      "type": "input.audio",
+      "id": "at0",
+      "data": {
+        "tracks": [
+          0
+        ]
+      }
+    },
+    {
+      "type": "encoder",
+      "id": "et0",
+      "data": {
+        "media": "audio",
+        "encoder": "flac"
+      }
+    },
+    {
+      "type": "input.audio",
+      "id": "at1",
+      "data": {
+        "tracks": [
+          1
+        ]
+      }
+    },
+    {
+      "type": "encoder",
+      "id": "et1",
+      "data": {
+        "media": "audio",
+        "encoder": "flac"
+      }
+    },
+    {
+      "type": "input.audio",
+      "id": "at3",
+      "data": {
+        "tracks": [
+          3
+        ]
+      }
+    },
+    {
+      "type": "encoder",
+      "id": "et3",
+      "data": {
+        "media": "audio",
+        "encoder": "flac"
+      }
+    }
+  ],
+  "revision": 1,
+  "links": [
+    {
+      "to": {
+        "node": "venc",
+        "pin": "in"
+      },
+      "from": {
+        "node": "vin",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in0"
+      },
+      "from": {
+        "node": "venc",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "out",
+        "pin": "in"
+      },
+      "from": {
+        "node": "mux",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "emix",
+        "pin": "in"
+      },
+      "from": {
+        "node": "amix",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in1"
+      },
+      "from": {
+        "node": "emix",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "et0",
+        "pin": "in"
+      },
+      "from": {
+        "node": "at0",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in2"
+      },
+      "from": {
+        "node": "et0",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "et1",
+        "pin": "in"
+      },
+      "from": {
+        "node": "at1",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in3"
+      },
+      "from": {
+        "node": "et1",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "et3",
+        "pin": "in"
+      },
+      "from": {
+        "node": "at3",
+        "pin": "out"
+      }
+    },
+    {
+      "to": {
+        "node": "mux",
+        "pin": "in4"
+      },
+      "from": {
+        "node": "et3",
+        "pin": "out"
+      }
+    }
+  ],
+  "name": "Harness multi-track audio"
+}

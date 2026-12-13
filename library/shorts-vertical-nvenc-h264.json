@@ -2,16 +2,17 @@
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000008",
   "name": "Shorts / TikTok / Reels · 1080x1920",
-  "description": "Center-crops a 16:9 timeline to 9:16 and scales to 1080x1920, H.264 at CQ 20 (25 Mb/s ceiling), AAC 256 kb/s. For a vertical sequence the crop does nothing. H.264 is what these apps transcode fastest.",
+  "description": "Center-crops a 16:9 timeline to 9:16 and scales to 1080x1920, H.264 at CQ 20 (25 Mb/s ceiling), AAC 256 kb/s. For a vertical sequence the crop does nothing. H.264 is what these apps transcode fastest. Without an NVIDIA card, Reflekt makes the same H.264 with AMD AMF, Intel Quick Sync or x264 on the processor, set to match.",
   "tags": [
     "shorts",
     "tiktok",
     "reels",
-    "vertical"
+    "vertical",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "vertical-shorts",

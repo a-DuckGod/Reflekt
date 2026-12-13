@@ -98,6 +98,34 @@ $f = run "audio / big call refused on the audio thread" "x264.json" "audio-threa
 expect ((audio_md5 $f) -eq $ref -and ((newest_log) -match 'refused an audio blip')) "same audio after dropping to small calls on the thread"
 $f = run "audio / cancel while the audio thread waits" "x264.json" "audio-cancel.mkv" @('--frames', '300', '--cancel-after', '40', '--audio-latency', '30')
 expect (-not (Test-Path $f)) "cancelled, partial file deleted"
+# 1d2) multi-track: an 8-channel Multichannel master split into the scene's host tracks.
+# The harness's channel c carries a 220*(c+1) Hz tone, so each stream's channels show which
+# master channels reached it: track 1 = channels 3-4 = 660 and 880 Hz.
+function tone_hz($file, $stream, $channel) {
+    # Strongest frequency in one channel: count zero crossings over a second of samples.
+    $raw = "$out\tone.f32"
+    & "$ff\ffmpeg.exe" -v error -y -i $file -map "0:a:$stream" -af "pan=mono|c0=c$channel" -t 1 -f f32le -c:a pcm_f32le $raw 2>&1 | Out-Null
+    $b = [IO.File]::ReadAllBytes($raw)
+    $n = [int]($b.Length / 4); $cross = 0; $prev = 0.0
+    for ($i = 0; $i -lt $n; $i++) { $v = [BitConverter]::ToSingle($b, $i * 4); if (($prev -lt 0) -ne ($v -lt 0)) { $cross++ }; $prev = $v }
+    return [math]::Round($cross / 2 / ($n / 48000.0) / 10) * 10
+}
+$f = run "multi-track / 8-channel master -> mix + tracks 0, 1, 3" "multitrack.json" "multitrack.mkv" @('--frames', '60', '--master', '8')
+$p = probe $f 'stream=codec_type,channels'
+expect (($p | Where-Object { $_ -match 'codec_type=audio' }).Count -eq 4) "four audio streams ($(($p | Where-Object { $_ -match 'audio' }) -join '; '))"
+expect ((newest_log) -match '8-channel master split into 4 tracks') "the log names the split"
+expect ((tone_hz $f 1 0) -eq 220 -and (tone_hz $f 1 1) -eq 440) "track 0 = master channels 1-2 (220/440 Hz)"
+expect ((tone_hz $f 2 0) -eq 660 -and (tone_hz $f 2 1) -eq 880) "track 1 = master channels 3-4 (660/880 Hz)"
+expect ((tone_hz $f 3 0) -eq 1540 -and (tone_hz $f 3 1) -eq 1760) "track 3 = master channels 7-8 (1540/1760 Hz)"
+$f = run "multi-track / stereo master: track 0 is the mix, track 1 has no channels" "multitrack.json" "multitrack-stereo.mkv" @('--frames', '30')
+$p = probe $f 'stream=codec_type,channels'
+expect (($p | Where-Object { $_ -match 'codec_type=audio' }).Count -eq 2) "mix + track 0 only"
+expect ((newest_log) -match 'no master channels for track') "the log names the missing tracks"
+$env:REFLEKT_PR_OUT_OF_PROCESS = '1'
+$f = run "multi-track / out of process asked: stays in the host" "multitrack.json" "multitrack-oop.mkv" @('--frames', '30', '--master', '8')
+Remove-Item Env:REFLEKT_PR_OUT_OF_PROCESS
+expect ((newest_log) -match 'encoding inside the host') "the export ran inside the host"
+
 # 1e) the audio thread keeps pace with the video. Here the host's audio is instant and the
 # video isn't: unpaced, all 20 s of audio would be fetched before the first second of video,
 # and the muxer (which holds back at most 10 s of one stream) would write audio seconds

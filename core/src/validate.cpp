@@ -1,6 +1,7 @@
 // Semantic validation shared by every host: the editor shows these findings on
 // nodes, the plug-in refuses to export while errors remain, the CLI prints them.
 #include "context.h"
+#include "fallback.h"
 #include "postprocess.h"
 #include "trust.h"
 #include "util.h"
@@ -84,7 +85,15 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
         add(Severity::Error, "E_EXPERIMENTAL", name + " is marked experimental by FFmpeg. Turn on 'Allow experimental' to use it.");
     if (is_hw_encoder_name(name)) {
         auto p = probe_hw_encoder(ctx, name);
-        if (!p.usable) add(Severity::Error, "E_ENCODER_UNAVAILABLE", name + " can't run on this machine: " + p.reason);
+        // validate_scene has already swapped in another encoder where one runs (fallback.h).
+        if (!p.usable) {
+            std::string msg = name + " can't run on this machine: " + p.reason;
+            if (!fallback_family(name).empty())
+                msg += n.flag("hardwareFallback", true)
+                           ? ". No other encoder for this codec runs here either."
+                           : ". This node has \"hardwareFallback\": false, so no other encoder takes its place.";
+            add(Severity::Error, "E_ENCODER_UNAVAILABLE", msg);
+        }
     }
 
     // A size target ("fit in N MB") sets the video bitrate when the export starts (export.cpp).
@@ -245,6 +254,7 @@ const FieldRule kFieldRules[] = {
     {NodeType::Encoder, "sideData.stereo3d", Want::Text, true},
     {NodeType::Encoder, "sideData.spherical", Want::Text, true},
     {NodeType::Encoder, "allowExperimental", Want::Boolean, true},
+    {NodeType::Encoder, "hardwareFallback", Want::Boolean, false},
     {NodeType::Muxer, "format", Want::Text, false},
     {NodeType::Muxer, "options", Want::TextGroup, false},
     {NodeType::Muxer, "chapters", Want::Text, false},
@@ -356,9 +366,14 @@ void check_field_types(const Node& n, std::vector<Finding>& out) {
 
 }  // namespace
 
-std::vector<Finding> validate_scene(rk_context* ctx, const Scene& s, const rk_stream_info*, const rk_audio_info*) {
+std::vector<Finding> validate_scene(rk_context* ctx, const Scene& scene, const rk_stream_info*, const rk_audio_info*) {
+    // A hardware encoder that can't run here is checked as the encoder that takes its place.
+    Scene s = scene;
+    const auto subs = apply_encoder_fallbacks(ctx, s);
     ResolvedGraph g = resolve_graph(s);
     std::vector<Finding> out = g.findings;
+    for (const auto& sub : subs)
+        out.push_back({Severity::Info, sub.nodeId, "I_ENCODER_FALLBACK", encoder_fallback_message(sub), false, false, sub.to});
     if (s.readOnly) {
         out.push_back({Severity::Error, "", "E_READ_ONLY",
                        "This scene was saved by a newer version of Reflekt (schema " + std::to_string(s.schemaVersion) + "). Update Reflekt to use it."});
@@ -556,7 +571,7 @@ std::string scene_host_hints(const Scene& s) {
     return j.dump();
 }
 
-std::string scene_summary(const Scene& s) {
+std::string scene_summary(const Scene& s, const std::vector<EncoderSubstitution>* subs) {
     ResolvedGraph g = resolve_graph(s);
     std::vector<std::string> parts;
     auto opt = [](const Node& n, const char* k) -> std::string {
@@ -567,11 +582,16 @@ std::string scene_summary(const Scene& s) {
         for (auto& in : rm.inputs) {
             const Node& e = *g.chains[in.chain].encoder;
             std::string p = e.str("encoder");
+            if (subs)
+                for (const auto& sub : *subs)
+                    if (sub.nodeId == e.id) p += " (instead of " + sub.from + ")";
             const json* brj = find_path(e.data, "global.bitrate");
             std::string br = brj && brj->is_string() ? brj->get<std::string>() : "";
             if (auto v = opt(e, "crf"); !v.empty()) p += " CRF " + v;
             else if (auto v2 = opt(e, "cq"); !v2.empty()) p += " CQ " + v2;
             else if (auto v3 = opt(e, "qp"); !v3.empty()) p += " QP " + v3;
+            else if (auto v5 = opt(e, "global_quality"); !v5.empty()) p += " ICQ " + v5;
+            else if (auto v6 = opt(e, "qp_p"); !v6.empty()) p += " QP " + v6;
             else if (auto v4 = opt(e, "profile"); !v4.empty() && p.starts_with("prores")) p += " profile " + v4;
             if (!br.empty()) p += " " + br;
             std::string pf = e.str("pixelFormat");

@@ -169,6 +169,21 @@ size_t two_pass_folders() {
 long long file_size_of(const std::string& p) { return (long long)fs::file_size(fs::path(std::u8string(p.begin(), p.end()))); }
 }  // namespace
 
+TEST_CASE("transcode: an NVENC scene on a PC without a graphics card runs x265, in two passes for a size limit") {
+    // The swap happens before the job starts, so the two-pass choice sees x265 (fallback.h).
+    FakeHardware none;
+    auto src = make_source("tc-fallback-src.mkv", "-f lavfi -i testsrc2=size=320x180:rate=30 -t 2 -c:v ffv1");
+    auto j = simple_scene("hevc_nvenc", {{"pixelFormat", "p010le"}, {"global", {{"targetSizeMB", 1}}}, {"options", {{"preset", "p1"}, {"rc", "vbr"}}}}, "mp4");
+    auto out = out_path("tc-fallback.mp4");
+    auto r = transcode(j, src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(r.status.passes == 2);
+    auto v = ffprobe(out)["streams"][0];
+    CHECK(v["codec_name"] == "hevc");
+    CHECK(v["pix_fmt"] == "yuv420p10le");
+    CHECK(file_size_of(out) <= 1000000);
+}
+
 TEST_CASE("transcode: a size limit on x264/x265 runs two passes and lands just under it") {
     // Grain makes every frame hard to compress, so the encoder has to spend, and keep to, the budget.
     auto src = make_source("tc-2pass-src.mkv", "-f lavfi -i testsrc2=size=640x360:rate=30 -t 10 -vf noise=alls=40:allf=t+u -c:v ffv1");

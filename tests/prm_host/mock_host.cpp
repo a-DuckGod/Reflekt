@@ -15,6 +15,8 @@
 //   --audio-fail-at N    GetAudio fails once at sample N, and its position still moves
 //   --zero-fps-param     the frame-rate param reads 0 at export time (a broken preset)
 //   --expect-error TEXT  the export must be refused with a message containing TEXT
+//   --master N           the sequence has a Multichannel audio master of N channels; channel c
+//                        carries a 220*(c+1) Hz tone (as every channel does here)
 #include <PrSDKAudioSuite.h>
 #include <PrSDKErrorSuite.h>
 #include <PrSDKExport.h>
@@ -68,6 +70,7 @@ struct Opts {
     std::string audio = "stereo";
     bool zero_fps = false;
     std::string expect_error;
+    int master = 0;  // --master N: Multichannel audio master of N channels (0 = a stereo master)
     int width = 640, height = 360;
     PrTime tpf = kTicks / 30;
 } g;
@@ -518,7 +521,8 @@ PrSDKExportInfoSuite make_info_suite() {
     s.GetExportSourceInfo = [](csSDK_uint32, PrExportSourceInfoSelector sel, PrParam* out) -> prSuiteError {
         memset(out, 0, sizeof *out);
         switch (sel) {
-            case kExportInfo_AudioChannelsType: out->mInt32 = kPrAudioChannelType_Stereo; break;
+            case kExportInfo_AudioChannelsType: out->mInt32 = g.master > 0 ? kPrAudioChannelType_MaxChannel : kPrAudioChannelType_Stereo; break;
+            case kExportInfo_NumAudioChannels: out->mInt32 = g.master > 0 ? g.master : 2; break;
             case kExportInfo_VideoWidth: out->mInt32 = g.width; break;
             case kExportInfo_VideoHeight: out->mInt32 = g.height; break;
             case kExportInfo_VideoFrameRate: out->mInt64 = g.tpf; break;
@@ -578,6 +582,7 @@ int main(int argc, char** argv) {
         else if (a == "--audio-fail-at") g.audio_fail_at = _atoi64(argv[++i]);
         else if (a == "--zero-fps-param") g.zero_fps = true;
         else if (a == "--expect-error") g.expect_error = argv[++i];
+        else if (a == "--master") g.master = atoi(argv[++i]);
     }
 
     static auto ps = make_param_suite();

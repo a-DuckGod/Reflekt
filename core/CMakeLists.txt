@@ -4,6 +4,7 @@ set(REFLEKT_CORE_SOURCES
   src/log.cpp
   src/scene.cpp
   src/validate.cpp
+  src/fallback.cpp
   src/probe.cpp
   src/export.cpp
   src/frames.cpp

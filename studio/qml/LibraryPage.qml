@@ -84,6 +84,8 @@ Item {
                             spacing: 4
                             Repeater { model: modelData.tags.slice(0, 4); delegate: Chip { required property string modelData; text: modelData } }
                             Chip { visible: modelData.missing.length > 0; icon: "warning"; text: qsTr("needs %1").arg(modelData.missing.join(", ")); tone: Theme.warn; filled: true }
+                            // A graphics-card preset this PC runs with another encoder (same codec and file type).
+                            Chip { visible: modelData.fallbacks.length > 0; icon: "info"; text: qsTr("uses %1 here").arg(modelData.fallbacks.join(", ")) }
                         }
                         RowLayout {
                             Layout.fillWidth: true
