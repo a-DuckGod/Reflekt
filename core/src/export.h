@@ -45,6 +45,11 @@ public:
         not_empty_.notify_one();
         return true;
     }
+    size_t size() {
+        std::lock_guard lk(m_);
+        return q_.size();
+    }
+    size_t capacity() const { return cap_; }
     // false once closed and drained.
     bool pop(T& out) {
         std::unique_lock lk(m_);
@@ -76,6 +81,10 @@ struct MuxTarget {
     std::string url;  // file path or network URL (UTF-8)
     bool is_file = true;
     bool fail_on_error = true;
+    // Network output sent at the video's own pace (like a live encoder), not as fast as
+    // it is encoded: live servers expect that, and MediaMTX restarts a recording that
+    // gets more than 5 s ahead of the clock.
+    bool realtime = false;
     AVFormatContext* oc = nullptr;
     std::mutex mu;
     bool header_written = false;
