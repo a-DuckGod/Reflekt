@@ -21,7 +21,7 @@ cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 cmake --build build-fuzz --target fuzz_scene fuzz_command_tokens
 export LD_LIBRARY_PATH=$PWD/third_party/ffmpeg/lib
 mkdir -p corpus/scene corpus/command_tokens
-./build-fuzz/bin/fuzz_scene -max_total_time=600 corpus/scene library
+./build-fuzz/bin/fuzz_scene -max_total_time=600 corpus/scene library tests/fuzz/regressions/scene
 ./build-fuzz/bin/fuzz_command_tokens -max_total_time=600 corpus/command_tokens \
   tests/fuzz/seeds/command_tokens tests/fuzz/regressions/command_tokens
 ```

@@ -565,7 +565,7 @@ std::string scene_host_hints(const Scene& s) {
         } else {
             audio = true;
             const json& t = c.input->data.value("tracks", json("mix"));
-            int want = t.is_array() && !t.empty() && t[0].is_number() ? t[0].get<int>() : -1;  // a wrong type is a finding
+            int want = t.is_array() && !t.empty() && t[0].is_number() ? int_or(t[0], -1) : -1;  // a wrong type is a finding
             if (std::find(tracks.begin(), tracks.end(), want) == tracks.end()) tracks.push_back(want);
         }
     }

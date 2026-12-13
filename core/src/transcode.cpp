@@ -276,7 +276,7 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     const bool want_video = hints["video"].value("used", true);
     std::vector<int> wanted_tracks;
     if (hints["audio"].value("used", true))
-        for (auto& v : hints["audio"].value("tracks", json::array({-1}))) wanted_tracks.push_back(v.get<int>());
+        for (auto& v : hints["audio"].value("tracks", json::array({-1}))) wanted_tracks.push_back(int_or(v, -1));
 
     // ---- video decoder ----
     int vs = want_video ? best_video(ic.get()) : -1;

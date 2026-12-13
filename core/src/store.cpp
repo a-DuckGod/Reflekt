@@ -197,7 +197,7 @@ bool save_scene_locked(const std::filesystem::path& store, const std::string& ut
     if (auto old = read_text_file(path)) {
         try {
             auto oj = json::parse(*old);
-            stored_rev = oj.value("revision", 0LL);
+            stored_rev = whole_or(oj, "revision", 0);
             auto hist = store / "history" / widen(s->id) / (std::to_wstring(stored_rev) + L".json");
             std::string herr;
             write_file_atomic(hist, *old, herr);
@@ -257,7 +257,7 @@ int sync_library(const std::filesystem::path& store, const std::filesystem::path
         std::string id = j.value("id", "");
         if (id.empty() || offered(id)) continue;
         if (!std::filesystem::exists(scene_path(store, id), ec)) {
-            j["origin"] = {{"libraryId", id}, {"libraryRevision", j.value("revision", 1LL)}};
+            j["origin"] = {{"libraryId", id}, {"libraryRevision", whole_or(j, "revision", 1)}};
             long long rev = 0;
             std::string serr;
             if (!save_scene_locked(store, j.dump(), 0, rev, serr)) {
@@ -285,7 +285,7 @@ std::string list_scenes_json(const std::filesystem::path& store) {
         if (!txt) continue;
         try {
             auto j = json::parse(*txt);
-            arr.push_back({{"id", j.value("id", "")}, {"name", j.value("name", "")}, {"revision", j.value("revision", 0LL)},
+            arr.push_back({{"id", j.value("id", "")}, {"name", j.value("name", "")}, {"revision", whole_or(j, "revision", 0)},
                            {"modifiedAt", j.value("modifiedAt", "")}, {"path", narrow(e.path().wstring())}});
         } catch (...) {
         }
