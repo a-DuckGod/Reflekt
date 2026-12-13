@@ -11,12 +11,16 @@ holds back the last frame of every stream). Then it runs the command with these 
     REFLEKT_STREAM_RTMP        rtmp://127.0.0.1:1935
     REFLEKT_STREAM_SRT         srt://127.0.0.1:8890
     REFLEKT_STREAM_RECORDINGS  folder with one subfolder of recordings per stream path
+    REFLEKT_STREAM_ARRIVALS    file where the bytes each stream path has received so far
+                               are logged as they grow (read from the server's API every
+                               100 ms), one "seconds<TAB>path<TAB>bytes" line each
 
 The streaming tests (tests/test_streaming.cpp) skip without them. The server is
 stopped afterwards; when the command fails, the server's log is printed.
 Exit code: the command's.
 """
 import hashlib
+import json
 import io
 import os
 import platform
@@ -26,6 +30,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.request
 import zipfile
@@ -105,6 +110,29 @@ def binary(cache_dir):
     return exe
 
 
+def watch_arrivals(path, stop):
+    """Logs each stream path's bytesReceived whenever it grows: how fast the server
+    receives a stream, which the recording alone doesn't show (it is written after the
+    server has worked out the stream's tracks)."""
+    last = {}
+    t0 = time.monotonic()
+    with open(path, "w", encoding="utf-8") as out:
+        while not stop.is_set():
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{API_PORT}/v3/paths/list?itemsPerPage=1000", timeout=2) as r:
+                    items = json.load(r).get("items", [])
+            except Exception:
+                items = []
+            now = time.monotonic() - t0
+            for it in items:
+                name, got = it.get("name", ""), int(it.get("bytesReceived", 0))
+                if got != last.get(name):
+                    last[name] = got
+                    out.write(f"{now:.3f}\t{name}\t{got}\n")
+            out.flush()
+            stop.wait(0.1)
+
+
 def wait_port(port, proc, seconds=20):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -143,11 +171,20 @@ def main():
             print("mediamtx.py: the server did not start", flush=True)
         else:
             print(f"mediamtx.py: MediaMTX {VERSION} running (RTMP :{RTMP_PORT}, SRT :{SRT_PORT}), recording to {rec}", flush=True)
+            arrivals = os.path.join(work, "arrivals.tsv")
+            stop = threading.Event()
+            watcher = threading.Thread(target=watch_arrivals, args=(arrivals, stop), daemon=True)
+            watcher.start()
             env = dict(os.environ,
                        REFLEKT_STREAM_RTMP=f"rtmp://127.0.0.1:{RTMP_PORT}",
                        REFLEKT_STREAM_SRT=f"srt://127.0.0.1:{SRT_PORT}",
-                       REFLEKT_STREAM_RECORDINGS=rec)
-            rc = subprocess.call(cmd, env=env)
+                       REFLEKT_STREAM_RECORDINGS=rec,
+                       REFLEKT_STREAM_ARRIVALS=arrivals)
+            try:
+                rc = subprocess.call(cmd, env=env)
+            finally:
+                stop.set()
+                watcher.join(5)
     finally:
         alive = server.poll() is None
         if alive:

@@ -497,7 +497,12 @@ GlassPanel {
                 message: qsTr("⚠ Sends the video to an address that isn't approved on this PC, so the export won't start. A scene from someone else could send your video anywhere: only approve an address you recognise.")
             }
             LSwitch { label: qsTr("Fail the export if this output fails"); checked: !!insp.d.failExportOnError; onCommit: v => insp.set("failExportOnError", v) }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Sent by its own thread: a slow server never holds up the file outputs. If it can't keep up (about 10 s behind) or stops responding for 10 s, it's dropped, or the export fails when the switch above is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
+            LSwitch {
+                label: qsTr("Send at real-time pace")
+                checked: typeof insp.d.realtime === "boolean" ? insp.d.realtime : !/^https?:\/\//.test(insp.d.url || "")
+                onCommit: v => insp.set("realtime", v)
+            }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("Sent by its own thread. At real-time pace, as Twitch, YouTube and other live servers expect, the export takes as long as the video, file outputs included; turn it off to send as fast as it encodes. A server that falls far behind or stops responding for 10 s is dropped, or fails the export when 'Fail the export' is on. For RTMP choose the FLV container; for SRT/UDP use MPEG-TS.") }
             SectionHeader { text: qsTr("Protocol options") }
             Repeater {
                 model: Object.keys(insp.d.protocolOptions || {})

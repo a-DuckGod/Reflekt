@@ -340,7 +340,11 @@
           "properties": {
             "url": { "type": "string", "pattern": "^(rtmps?|srt|udp|rtp|tcp|rist|https?)://" },
             "protocolOptions": { "$ref": "#/$defs/avOptions" },
-            "failExportOnError": { "type": "boolean", "default": false }
+            "failExportOnError": { "type": "boolean", "default": false },
+            "realtime": {
+              "type": "boolean",
+              "description": "Send at the video's own pace, as live servers expect. Default: true, except for http(s):// URLs."
+            }
           },
           "additionalProperties": false
         }

@@ -263,6 +263,7 @@ const FieldRule kFieldRules[] = {
     {NodeType::OutputNetwork, "url", Want::Text, false},
     {NodeType::OutputNetwork, "protocolOptions", Want::TextGroup, false},
     {NodeType::OutputNetwork, "failExportOnError", Want::Boolean, true},
+    {NodeType::OutputNetwork, "realtime", Want::Boolean, false},
     {NodeType::PostProcess, "command", Want::Text, false},
     {NodeType::PostProcess, "workingDir", Want::Text, false},
     {NodeType::PostProcess, "waitForExit", Want::Boolean, true},
@@ -466,6 +467,15 @@ std::vector<Finding> validate_scene(rk_context* ctx, const Scene& scene, const r
                 else if ((pr == "srt" || pr == "udp" || pr == "rtp") && fmt != "mpegts" && fmt != "rtp_mpegts")
                     out.push_back({Severity::Warning, o->id, "W_NETWORK_CONTAINER",
                                    pr + " carries a continuous stream; use MPEG-TS (this output uses " + fmt + ")."});
+                if (network_realtime(*o)) {
+                    bool has_file = false;
+                    for (auto& m : g.muxers)
+                        for (auto* f : m.outputs) has_file |= f->type == NodeType::OutputFile;
+                    if (has_file)
+                        out.push_back({Severity::Info, o->id, "I_NETWORK_REALTIME",
+                                       o->label + " sends at the video's own pace, as live servers expect, so the export takes as long as the video, "
+                                       "file outputs included. Turn off 'Send at real-time pace' to send as fast as it encodes."});
+                }
                 if (!o->flag("failExportOnError", false) && g.muxers.size() == 1 && rm.outputs.size() == 1)
                     out.push_back({Severity::Info, o->id, "I_NETWORK_ONLY",
                                    "This scene only streams. If the stream fails the export still succeeds; turn on 'Fail the export if this output fails' to be told."});

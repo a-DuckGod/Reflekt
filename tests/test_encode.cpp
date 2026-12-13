@@ -605,6 +605,8 @@ TEST_CASE("network output that must not fail, whose server stops reading: the ex
     node(j, "net", "output.network",
          {{"url", "tcp://127.0.0.1:" + std::to_string(ntohs(addr.sin_port))},
           {"failExportOnError", true},
+          // As fast as it encodes: the server's buffers fill in moments, not minutes.
+          {"realtime", false},
           {"protocolOptions", {{"rw_timeout", "3000000"}}}});
     link(j, "venc", "mux2", "in0");
     link(j, "mux2", "net");
