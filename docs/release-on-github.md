@@ -104,7 +104,8 @@ Their other conditions, and where Reflekt stands:
 - Builds run on GitHub Actions and are handed to SignPath's own GitHub action; an approver (you) approves each
   signing request.
 
-**Recommendation:** apply to SignPath Foundation (signpath.org) and mention the Adobe SDK in the
+**Recommendation:** apply to SignPath Foundation (signpath.org). The policy page they require is
+[code-signing-policy.md](code-signing-policy.md); the README and every release link to it. Then mention the Adobe SDK in the
 application. If they accept, the workflow's packaging step sends the files to SignPath instead of `codesign.ps1`,
 which is a small change once their project settings exist. If they decline, Reflekt stays unsigned.
 
