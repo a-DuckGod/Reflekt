@@ -581,6 +581,65 @@ private slots:
     // Automatic installs (installed copies): a check downloads in the background, and the
     // installer runs once the app has closed, without reopening it; never while another Reflekt
     // app runs, nor from a build folder, nor a file changed since it was checked.
+    // Automatic checks run hourly; a missing, unreadable or future lastChecked makes one due now.
+    void updateCheckIsDueHourly() {
+        const QDateTime now = QDateTime::fromString("2026-12-13T12:00:00", Qt::ISODate);
+        auto ago = [&](int minutes) { return now.addSecs(-60 * minutes).toString(Qt::ISODate); };
+        QVERIFY(Updater::checkDue({}, now));
+        QVERIFY(Updater::checkDue("not a time", now));
+        QVERIFY(!Updater::checkDue(ago(0), now));
+        QVERIFY(!Updater::checkDue(ago(59), now));
+        QVERIFY(Updater::checkDue(ago(60), now));
+        QVERIFY(Updater::checkDue(ago(24 * 60), now));
+        QVERIFY(Updater::checkDue(ago(-90), now));  // the clock moved back
+        QVERIFY(Updater::kTickMinutes < Updater::kCheckEveryMinutes);
+    }
+    // A background check never shows "Checking…" and, when it fails, keeps what the last check
+    // found; Check now shows the failure. A new version found in the background shows up.
+    void updateBackgroundChecksStayQuiet() {
+        Signer key;
+        FileServer server;
+        const QString base = QString("http://127.0.0.1:%1").arg(server.port());
+        auto publish = [&](const QString& version) {
+            const QByteArray setup = QByteArray(1000, 'R') + version.toLatin1();
+            QByteArray m = QJsonDocument(QJsonObject{{"version", version}, {"notes", "Notes."},
+                                                     {"url", base + "/Reflekt-" + version + "-setup.exe"},
+                                                     {"sha256", QString(sha256(setup).toHex())}, {"size", setup.size()}})
+                               .toJson(QJsonDocument::Compact);
+            server.files["/latest.json"] = m;
+            server.files["/latest.json.sig"] = key.sign(m);
+        };
+        publish("0.0.1");  // older than this build
+        Updater u("studio", nullptr, base + "/latest.json", key.publicKey());
+        u.stopAutomaticChecks();
+        QStringList states;
+        connect(&u, &Updater::changed, this, [&] { if (states.isEmpty() || states.last() != u.state()) states << u.state(); });
+
+        u.backgroundCheck();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("upToDate"), 10000);
+        QVERIFY(Updater::checkDue(u.lastChecked(), QDateTime::currentDateTime().addSecs(3600)));
+        QVERIFY(!Updater::checkDue(u.lastChecked(), QDateTime::currentDateTime()));
+
+        // A release published mid-day: the next background check finds it.
+        publish("99.1.0");
+        u.backgroundCheck();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("available"), 10000);
+        QCOMPARE(u.latestVersion(), QString("99.1.0"));
+
+        // Offline for a moment: the Update button stays.
+        server.files.remove("/latest.json");
+        QSignalSpy done(&u, &Updater::changed);
+        u.backgroundCheck();
+        QTRY_VERIFY_WITH_TIMEOUT(done.count() > 0, 10000);  // a quiet check signals only its result
+        QCOMPARE(u.state(), QString("available"));
+        QCOMPARE(u.latestVersion(), QString("99.1.0"));
+        QVERIFY2(!states.contains("checking") && !states.contains("error"), qPrintable(states.join(' ')));
+
+        // Check now says so.
+        u.checkNow();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("error"), 10000);
+        QVERIFY(states.contains("checking"));
+    }
     void updateInstallsWhenTheAppCloses() {
         Signer key;
         FileServer server;

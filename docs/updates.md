@@ -1,7 +1,8 @@
 # Updates: how people get new versions
 
 Nobody downloads updates by hand. After the first install, Reflekt Studio and Reflekt Transcode check a small
-**signed manifest** shortly after they start and then once a day. What they do with a new version is set in
+**signed manifest** shortly after they start and then every hour while open (soon after the PC wakes from sleep,
+too). What they do with a new version is set in
 Settings → Updates:
 
 - **Install updates automatically** (the default): the new installer downloads in the background and runs when you
@@ -73,7 +74,8 @@ Reflekt install. So:
    `-DryRun` builds and signs without uploading, and only warns about the checks. `-SkipTests` skips the tests.
    `-AnyBranch` releases from a branch other than `main`.
 
-Installed copies find the release within a day. Settings → Updates → Check now finds it at once.
+Open copies find the release within an hour, and others when they next start. Settings → Updates → Check now finds
+it at once.
 
 The steps the script runs also work on their own: `scripts\build-installer.ps1` and
 `scripts\release\publish-update.ps1`. `scripts\release\test-signing.ps1` checks, with a throwaway key, that what the
@@ -92,5 +94,5 @@ Upload `latest.json` and `latest.json.sig` from `build\publish\` there, after th
 
 ## Size
 
-`setup.exe` is about 73 MB. The manifest is under 1 KB, so daily checks cost almost nothing. GitHub serves release
+`setup.exe` is about 73 MB. The manifest is under 1 KB, so hourly checks cost almost nothing. GitHub serves release
 downloads from its CDN.
