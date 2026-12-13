@@ -86,15 +86,10 @@ rk_result RemoteExport::begin(const std::string& scene_json, const rk_export_des
         return RK_E_INTERNAL;
     }
     if (d.video) {
-        pix_ = (int)d.video->pixel_format;
-        width_ = d.video->width;
-        height_ = d.video->height;
-        frame_bytes_ = rkipc::frame_bytes(pix_, width_, height_);
-        mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, (DWORD)((unsigned long long)frame_bytes_ >> 32),
-                                      (DWORD)frame_bytes_, (L"Local\\" + base + L"-frame").c_str());
-        frame_ = mapping_ ? static_cast<unsigned char*>(MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, 0)) : nullptr;
-        if (!frame_) {
-            set_error("could not allocate the shared frame memory (" + std::to_string(frame_bytes_ >> 20) + " MB)");
+        frames_ = std::make_unique<rkipc::FrameSender>();
+        std::string e;
+        if (!frames_->create(base, (int)d.video->pixel_format, d.video->width, d.video->height, e)) {
+            set_error(e);
             return RK_E_INTERNAL;
         }
     }
@@ -133,7 +128,8 @@ rk_result RemoteExport::begin(const std::string& scene_json, const rk_export_des
         b["video"] = {{"width", v.width}, {"height", v.height}, {"parNum", v.par_num}, {"parDen", v.par_den}, {"fpsNum", v.fps_num},
                       {"fpsDen", v.fps_den}, {"tbNum", v.timebase_num}, {"tbDen", v.timebase_den}, {"field", (int)v.field_order},
                       {"pix", (int)v.pixel_format}, {"range", v.color_range}, {"space", v.color_space}, {"primaries", v.color_primaries},
-                      {"transfer", v.color_transfer}, {"alpha", v.has_alpha}, {"total", v.total_frames}};
+                      {"transfer", v.color_transfer}, {"alpha", v.has_alpha}, {"total", v.total_frames},
+                      {"slots", frames_->slots()}, {"slotBytes", frames_->slot_bytes()}};
     }
     if (d.audio && d.audio_count > 0) {
         const rk_audio_info& a = d.audio[0];
@@ -185,24 +181,17 @@ rk_result RemoteExport::lost() {
 }
 
 rk_result RemoteExport::push_video(const rk_video_frame& f) {
-    if (!frame_) return RK_E_INVALID_ARG;
-    rkipc::VideoMsg m{};
-    m.pts = f.pts;
-    m.planes = (uint32_t)rkipc::plane_count(pix_);
-    size_t offset = 0;
-    for (uint32_t p = 0; p < m.planes; ++p) {
-        const int row_bytes = rkipc::plane_row_bytes(pix_, width_, (int)p), rows = rkipc::plane_rows(pix_, height_, (int)p);
-        if (!f.planes[p] || std::abs(f.strides[p]) < row_bytes) {
-            set_error("Bad video frame from the host: missing plane or stride too small.");
-            return RK_E_INVALID_ARG;
-        }
-        m.offsets[p] = (uint32_t)offset;
-        m.strides[p] = row_bytes;
-        // Top row first whatever the host's row order (a negative stride walks upwards).
-        for (int y = 0; y < rows; ++y) memcpy(frame_ + offset + (size_t)y * row_bytes, f.planes[p] + (ptrdiff_t)y * f.strides[p], (size_t)row_bytes);
-        offset += (size_t)row_bytes * rows;
+    if (!frames_) return RK_E_INVALID_ARG;
+    if (lost_) return RK_E_INTERNAL;
+    std::string e;
+    switch (frames_->push(video_, process_, cancel_, f, e)) {
+        case rkipc::FrameSender::Status::Ok: return RK_OK;
+        case rkipc::FrameSender::Status::BadFrame: set_error(e); return RK_E_INVALID_ARG;
+        case rkipc::FrameSender::Status::Refused: set_error(e); return (rk_result)frames_->refused_result();
+        case rkipc::FrameSender::Status::Cancelled: return RK_E_CANCELLED;
+        case rkipc::FrameSender::Status::Lost: break;
     }
-    return round_trip(video_, (int)rkipc::Msg::PushVideo, &m, sizeof m);
+    return lost();
 }
 
 rk_result RemoteExport::push_audio(const float* const* planes, int channels, int samples) {
@@ -221,7 +210,15 @@ void RemoteExport::cancel() {
 rk_result RemoteExport::finish() {
     if (finished_) return RK_E_INTERNAL;
     finished_ = true;
-    return round_trip(video_, (int)rkipc::Msg::Finish, nullptr, 0);
+    if (!frames_) return round_trip(video_, (int)rkipc::Msg::Finish, nullptr, 0);
+    if (lost_) return RK_E_INTERNAL;
+    // Frames still on their way may be refused before the reply comes: read up to it.
+    int32_t result = 0;
+    std::string e;
+    if (!rkipc::send(video_, rkipc::Msg::Finish, nullptr, 0) || frames_->finish_reply(video_, result, e) != rkipc::FrameSender::Status::Ok)
+        return lost();
+    if (result != RK_OK) set_error(e);
+    return (rk_result)result;
 }
 
 RemoteExport::~RemoteExport() {
@@ -238,8 +235,7 @@ RemoteExport::~RemoteExport() {
         CloseHandle(process_);
     }
     if (job_) CloseHandle(job_);
-    if (frame_) UnmapViewOfFile(frame_);
-    if (mapping_) CloseHandle(mapping_);
+    frames_.reset();  // after the process: it maps the same memory
     if (cancel_) CloseHandle(cancel_);
 }
 

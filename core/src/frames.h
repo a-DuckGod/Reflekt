@@ -39,6 +39,12 @@ private:
 FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err,
                             VideoFramePool* pool = nullptr, bool keep_alpha = true, bool clamp_float = false);
 
+// A frame whose planes are already in the core's own layout (RK_FRAME_SHARED_LAYOUT). With
+// RK_FRAME_KEEP_REFERENCE and a release callback the AVFrame points at the host's planes and
+// calls release when its last reference goes; otherwise the planes are copied (from `pool`)
+// and release, if any, is called before returning. release is called on every path.
+FramePtr wrap_shared_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err, VideoFramePool* pool = nullptr);
+
 // Copies planar float samples into a new fltp AVFrame.
 FramePtr import_audio_frame(const AVChannelLayout& layout, int sample_rate, const float* const* planes,
                             int planar, int nb_samples, int64_t pts);

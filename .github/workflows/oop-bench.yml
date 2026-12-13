@@ -61,7 +61,7 @@ jobs:
             if ($m.Groups[2].Success) { $extra += @('--frames', $m.Groups[2].Value) }
           }
           $runs = if ($m.Success -and $m.Groups[3].Success) { $m.Groups[3].Value } else { '3' }
-          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs $runs --shard ${{ matrix.shard }}/4 @extra
+          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs $runs --verify-frames 40 --shard ${{ matrix.shard }}/4 @extra
           $rc = $LASTEXITCODE
           if (Test-Path build/oop-bench/summary.md) { Get-Content build/oop-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY }
           exit $rc

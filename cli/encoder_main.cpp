@@ -66,8 +66,7 @@ int wmain(int argc, wchar_t** argv) {
     std::string layout, output, host, store;
     std::vector<rk_chapter> chapters;
     std::vector<std::string> titles;
-    HANDLE mapping = nullptr;
-    const uint8_t* frame_mem = nullptr;
+    rkipc::FrameSlots slots;
     bool has_video = false, has_audio = false;
     try {
         const json b = json::parse(payload.begin(), payload.end());
@@ -108,9 +107,7 @@ int wmain(int argc, wchar_t** argv) {
                 vi.color_transfer = v.value("transfer", 0);
                 vi.has_alpha = v.value("alpha", 0);
                 vi.total_frames = v.value("total", (int64_t)-1);
-                mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, (L"Local\\" + base + L"-frame").c_str());
-                frame_mem = mapping ? static_cast<const uint8_t*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0)) : nullptr;
-                if (!frame_mem) {
+                if (!slots.open(base, v.value("slots", 0u), v.value("slotBytes", (size_t)0))) {
                     result = RK_E_INTERNAL;
                     error = "the encoder process could not open the shared frame memory";
                 }
@@ -186,19 +183,38 @@ int wmain(int argc, wchar_t** argv) {
             audio_done = true;
         });
 
-        bool finished = false;
+        bool finished = false, refused = false;
         while (rkipc::receive(video, type, payload)) {
             if (type == rkipc::Msg::PushVideo && payload.size() == sizeof(rkipc::VideoMsg)) {
                 rkipc::VideoMsg m{};
                 memcpy(&m, payload.data(), sizeof m);
+                if (m.slot >= slots.slots() || m.planes > 4) break;
+                if (refused) {  // the host learns of it from the PushError already sent; free its slots
+                    slots.release(m.slot);
+                    continue;
+                }
                 rk_video_frame f{sizeof f};
                 f.pts = m.pts;
-                for (uint32_t p = 0; p < m.planes && p < 4; ++p) {
-                    f.planes[p] = frame_mem + m.offsets[p];
+                for (uint32_t p = 0; p < m.planes; ++p) {
+                    f.planes[p] = slots.slot(m.slot) + m.offsets[p];
                     f.strides[p] = m.strides[p];
                 }
+                if (m.shared) {  // the core reads the slot in place and gives it back when done
+                    f.flags = RK_FRAME_KEEP_REFERENCE | RK_FRAME_SHARED_LAYOUT;
+                    f.release = &rkipc::FrameSlots::release_frame;
+                    f.release_user = slots.release_user(m.slot);
+                }
                 const rk_result r = rk_export_push_video(ex, &f);
-                if (!rkipc::send_reply(video, r, r == RK_OK ? std::string() : rk_export_last_error(ex))) break;
+                if (!m.shared) slots.release(m.slot);  // copied by the core
+                if (r != RK_OK) {
+                    refused = true;
+                    const std::string e = rk_export_last_error(ex);
+                    std::vector<char> p(sizeof(int32_t) + e.size());
+                    const int32_t code = r;
+                    memcpy(p.data(), &code, sizeof code);
+                    memcpy(p.data() + sizeof code, e.data(), e.size());
+                    if (!rkipc::send(video, rkipc::Msg::PushError, p.data(), p.size())) break;
+                }
             } else if (type == rkipc::Msg::Finish) {
                 const rk_result r = rk_export_finish(ex);
                 finished = true;
@@ -220,8 +236,6 @@ int wmain(int argc, wchar_t** argv) {
     rk_export_destroy(ex);  // removes partial files unless the export finished
     rk_scene_destroy(scene);
     rk_context_destroy(ctx);
-    if (frame_mem) UnmapViewOfFile(frame_mem);
-    if (mapping) CloseHandle(mapping);
     CloseHandle(video);
     if (audio != INVALID_HANDLE_VALUE) CloseHandle(audio);
     CloseHandle(cancel);

@@ -196,6 +196,13 @@ typedef struct rk_export_desc {
 
 #define RK_EXPORT_NULL_OUTPUT   0x1u  /* Scene Test: encode but discard */
 #define RK_FRAME_KEEP_REFERENCE 0x1u  /* host guarantees buffer lifetime until release callback */
+/* The planes already hold the core's own layout for the stream's pixel format: VUYA32F as
+ * 16-bit Y, U, V, A planes exactly as the core converts them (include/reflekt/vuya32f.h), the
+ * planar YUV formats unchanged; strides positive. Only for VUYA32F, YUV420P8, YUV420P10 and P010.
+ * With RK_FRAME_KEEP_REFERENCE the core reads the planes in place, without a copy, and calls
+ * release once it no longer needs them (possibly later, on another thread). reflekt-encoder.exe
+ * uses this for frames in its shared memory. */
+#define RK_FRAME_SHARED_LAYOUT  0x2u
 
 typedef struct rk_video_frame {
     uint32_t struct_size;

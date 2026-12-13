@@ -9,6 +9,7 @@ add_executable(reflekt-tests
   test_errors.cpp
   test_vuya420.cpp
   test_frame_pool.cpp
+  test_shared_layout.cpp
   test_superwhite.cpp
   test_robustness.cpp
   test_streaming.cpp

@@ -1,9 +1,12 @@
 #include "frames.h"
 
+#include <reflekt/vuya32f.h>
+
 #include <smmintrin.h>  // SSE4.1
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 extern "C" {
 #include <libavutil/channel_layout.h>
@@ -14,42 +17,6 @@ extern "C" {
 namespace rk {
 
 namespace {
-
-// One row of packed float V,U,Y,A -> 16-bit limited-range Y, U, V and full-range A.
-// SSE4.1, 4 pixels per step: the scalar loop took ~14 ms per 1080p frame on the
-// host's push thread.
-void vuya32f_row(const float* s, uint16_t* y, uint16_t* u, uint16_t* v, uint16_t* a, int w) {
-    auto q = [](float x) { return (uint16_t)std::clamp(x + 0.5f, 0.0f, 65535.0f); };
-    const __m128 c_scale = _mm_set1_ps(224.0f * 256.0f), c_off = _mm_set1_ps(128.0f * 256.0f + 0.5f);
-    const __m128 y_scale = _mm_set1_ps(219.0f * 256.0f), y_off = _mm_set1_ps(16.0f * 256.0f + 0.5f);
-    const __m128 a_scale = _mm_set1_ps(65535.0f), half = _mm_set1_ps(0.5f);
-    const __m128 lo = _mm_setzero_ps(), hi = _mm_set1_ps(65535.0f);
-    // Same rounding as q(): add 0.5, clamp, truncate.
-    auto to_u16 = [&](__m128 x) { return _mm_cvttps_epi32(_mm_min_ps(_mm_max_ps(x, lo), hi)); };
-    int x = 0;
-    for (; x + 8 <= w; x += 8) {
-        __m128i out[4][2];
-        for (int k = 0; k < 2; ++k) {
-            __m128 p0 = _mm_loadu_ps(s + 4 * (x + 4 * k)), p1 = _mm_loadu_ps(s + 4 * (x + 4 * k) + 4);
-            __m128 p2 = _mm_loadu_ps(s + 4 * (x + 4 * k) + 8), p3 = _mm_loadu_ps(s + 4 * (x + 4 * k) + 12);
-            _MM_TRANSPOSE4_PS(p0, p1, p2, p3);  // p0 = V, p1 = U, p2 = Y, p3 = A of 4 pixels
-            out[0][k] = to_u16(_mm_add_ps(_mm_mul_ps(p2, y_scale), y_off));
-            out[1][k] = to_u16(_mm_add_ps(_mm_mul_ps(p1, c_scale), c_off));
-            out[2][k] = to_u16(_mm_add_ps(_mm_mul_ps(p0, c_scale), c_off));
-            out[3][k] = to_u16(_mm_add_ps(_mm_mul_ps(p3, a_scale), half));
-        }
-        _mm_storeu_si128((__m128i*)(y + x), _mm_packus_epi32(out[0][0], out[0][1]));
-        _mm_storeu_si128((__m128i*)(u + x), _mm_packus_epi32(out[1][0], out[1][1]));
-        _mm_storeu_si128((__m128i*)(v + x), _mm_packus_epi32(out[2][0], out[2][1]));
-        _mm_storeu_si128((__m128i*)(a + x), _mm_packus_epi32(out[3][0], out[3][1]));
-    }
-    for (; x < w; ++x) {
-        v[x] = q((128.0f + 224.0f * s[4 * x + 0]) * 256.0f);
-        u[x] = q((128.0f + 224.0f * s[4 * x + 1]) * 256.0f);
-        y[x] = q((16.0f + 219.0f * s[4 * x + 2]) * 256.0f);
-        a[x] = q(s[4 * x + 3] * 65535.0f);
-    }
-}
 
 // Unpack BGRA float32 pixels into planar G, B, R (and optionally A) via SSE transpose.
 // Clamp: B, G and R are held to 0..1 (NaN becomes 0), alpha is left alone.
@@ -229,9 +196,81 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
                 auto* u = reinterpret_cast<uint16_t*>(f->data[1] + (ptrdiff_t)y * f->linesize[1]);
                 auto* v = reinterpret_cast<uint16_t*>(f->data[2] + (ptrdiff_t)y * f->linesize[2]);
                 auto* a = reinterpret_cast<uint16_t*>(f->data[3] + (ptrdiff_t)y * f->linesize[3]);
-                vuya32f_row(s, yy, u, v, a, w);
+                rkpix::vuya32f_row(s, yy, u, v, a, w);
             }
             break;
+    }
+    f->pts = in.pts;
+    f->sample_aspect_ratio = {info.par_num > 0 ? info.par_num : 1, info.par_den > 0 ? info.par_den : 1};
+    return f;
+}
+
+namespace {
+
+void free_shared_frame(void* opaque, uint8_t*) {
+    auto* held = static_cast<rk_video_frame*>(opaque);
+    held->release(held->release_user, held);
+    delete held;
+}
+
+}  // namespace
+
+FramePtr wrap_shared_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err, VideoFramePool* pool) {
+    const bool keep = (in.flags & RK_FRAME_KEEP_REFERENCE) && in.release;
+    auto release = [&] {
+        if (keep) in.release(in.release_user, &in);
+    };
+    AVPixelFormat pf = AV_PIX_FMT_NONE;
+    switch (info.pixel_format) {
+        case RK_PIX_VUYA32F: case RK_PIX_YUV420P8: case RK_PIX_YUV420P10: case RK_PIX_P010: pf = host_av_format(info.pixel_format); break;
+        default: break;
+    }
+    if (pf == AV_PIX_FMT_NONE) {
+        release();
+        err = "this pixel format has no shared layout";
+        return nullptr;
+    }
+    const int w = info.width, h = info.height, planes = av_pix_fmt_count_planes(pf);
+    for (int p = 0; p < planes; ++p) {
+        if (!in.planes[p] || in.strides[p] < av_image_get_linesize(pf, w, p)) {
+            release();
+            err = "missing plane " + std::to_string(p) + " or stride too small";
+            return nullptr;
+        }
+    }
+    FramePtr f = make_frame();
+    if (!f) {
+        release();
+        err = "out of memory allocating frame";
+        return nullptr;
+    }
+    f->format = pf;
+    f->width = w;
+    f->height = h;
+    if (keep) {
+        auto* held = new (std::nothrow) rk_video_frame(in);
+        f->buf[0] = held ? av_buffer_create(const_cast<uint8_t*>(in.planes[0]), 1, free_shared_frame, held, AV_BUFFER_FLAG_READONLY) : nullptr;
+        if (!f->buf[0]) {
+            delete held;
+            release();
+            err = "out of memory allocating frame";
+            return nullptr;
+        }
+        for (int p = 0; p < planes; ++p) {
+            f->data[p] = const_cast<uint8_t*>(in.planes[p]);
+            f->linesize[p] = in.strides[p];
+        }
+        f->extended_data = f->data;
+    } else {
+        if (pool ? !pool->get_buffer(f.get()) : av_frame_get_buffer(f.get(), 0) < 0) {
+            err = "out of memory allocating frame";
+            return nullptr;
+        }
+        const auto* d = av_pix_fmt_desc_get(pf);
+        for (int p = 0; p < planes; ++p) {
+            const int rows = p == 0 || p == 3 ? h : AV_CEIL_RSHIFT(h, d->log2_chroma_h);
+            av_image_copy_plane(f->data[p], f->linesize[p], in.planes[p], in.strides[p], av_image_get_linesize(pf, w, p), rows);
+        }
     }
     f->pts = in.pts;
     f->sample_aspect_ratio = {info.par_num > 0 ? info.par_num : 1, info.par_den > 0 ? info.par_den : 1};

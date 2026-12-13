@@ -60,17 +60,8 @@ rk_result OopClient::begin(const std::string& exe_dir, const std::string& store,
         return RK_E_INTERNAL;
     }
     if (video) {
-        pix_ = (int)video->pixel_format;
-        width_ = video->width;
-        height_ = video->height;
-        frame_bytes_ = rkipc::frame_bytes(pix_, width_, height_);
-        mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, (DWORD)((unsigned long long)frame_bytes_ >> 32),
-                                      (DWORD)frame_bytes_, (L"Local\\" + base + L"-frame").c_str());
-        frame_ = mapping_ ? static_cast<unsigned char*>(MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, 0)) : nullptr;
-        if (!frame_) {
-            error_ = "could not allocate the shared frame memory";
-            return RK_E_INTERNAL;
-        }
+        frames_ = std::make_unique<rkipc::FrameSender>();
+        if (!frames_->create(base, (int)video->pixel_format, video->width, video->height, error_)) return RK_E_INTERNAL;
     }
     std::wstring cmd = L"\"" + exe + L"\" --channel " + base;
     STARTUPINFOW si{sizeof si};
@@ -102,7 +93,8 @@ rk_result OopClient::begin(const std::string& exe_dir, const std::string& store,
         b["video"] = {{"width", v.width}, {"height", v.height}, {"parNum", v.par_num}, {"parDen", v.par_den}, {"fpsNum", v.fps_num},
                       {"fpsDen", v.fps_den}, {"tbNum", v.timebase_num}, {"tbDen", v.timebase_den}, {"field", (int)v.field_order},
                       {"pix", (int)v.pixel_format}, {"range", v.color_range}, {"space", v.color_space}, {"primaries", v.color_primaries},
-                      {"transfer", v.color_transfer}, {"alpha", v.has_alpha}, {"total", v.total_frames}};
+                      {"transfer", v.color_transfer}, {"alpha", v.has_alpha}, {"total", v.total_frames},
+                      {"slots", frames_->slots()}, {"slotBytes", frames_->slot_bytes()}};
     }
     if (audio)
         b["audio"] = {{"rate", audio->sample_rate}, {"channels", audio->channels},
@@ -131,25 +123,18 @@ rk_result OopClient::round_trip(void* pipe, int type, const void* payload, size_
 }
 
 rk_result OopClient::push_video(const rk_video_frame& f) {
-    if (!frame_) return RK_E_INVALID_ARG;
-    const auto t0 = clk::now();
-    rkipc::VideoMsg m{};
-    m.pts = f.pts;
-    m.planes = (uint32_t)rkipc::plane_count(pix_);
-    size_t offset = 0;
-    for (uint32_t p = 0; p < m.planes; ++p) {
-        const int row_bytes = rkipc::plane_row_bytes(pix_, width_, (int)p), rows = rkipc::plane_rows(pix_, height_, (int)p);
-        if (!f.planes[p] || std::abs(f.strides[p]) < row_bytes) {
-            error_ = "bad video frame: missing plane or stride too small";
-            return RK_E_INVALID_ARG;
-        }
-        m.offsets[p] = (uint32_t)offset;
-        m.strides[p] = row_bytes;
-        for (int y = 0; y < rows; ++y) memcpy(frame_ + offset + (size_t)y * row_bytes, f.planes[p] + (ptrdiff_t)y * f.strides[p], (size_t)row_bytes);
-        offset += (size_t)row_bytes * rows;
+    if (!frames_) return RK_E_INVALID_ARG;
+    if (lost_) return RK_E_INTERNAL;
+    switch (frames_->push(video_, process_, cancel_, f, error_, &times.copy)) {
+        case rkipc::FrameSender::Status::Ok: return RK_OK;
+        case rkipc::FrameSender::Status::BadFrame: return RK_E_INVALID_ARG;
+        case rkipc::FrameSender::Status::Refused: return (rk_result)frames_->refused_result();
+        case rkipc::FrameSender::Status::Cancelled: return RK_E_CANCELLED;
+        case rkipc::FrameSender::Status::Lost: break;
     }
-    times.copy += std::chrono::duration<double>(clk::now() - t0).count();
-    return round_trip(video_, (int)rkipc::Msg::PushVideo, &m, sizeof m);
+    lost_ = true;
+    error_ = "the connection to the encoder process was lost";
+    return RK_E_INTERNAL;
 }
 
 rk_result OopClient::push_audio(const float* const* planes, int channels, int samples) {
@@ -162,7 +147,17 @@ rk_result OopClient::push_audio(const float* const* planes, int channels, int sa
 
 rk_result OopClient::finish() {
     finished_ = true;
-    return round_trip(video_, (int)rkipc::Msg::Finish, nullptr, 0);
+    if (!frames_) return round_trip(video_, (int)rkipc::Msg::Finish, nullptr, 0);
+    if (lost_) return RK_E_INTERNAL;
+    int32_t result = 0;
+    std::string e;
+    if (!rkipc::send(video_, rkipc::Msg::Finish, nullptr, 0) || frames_->finish_reply(video_, result, e) != rkipc::FrameSender::Status::Ok) {
+        lost_ = true;
+        error_ = "the connection to the encoder process was lost";
+        return RK_E_INTERNAL;
+    }
+    if (result != RK_OK) error_ = e;
+    return (rk_result)result;
 }
 
 OopClient::~OopClient() {
@@ -174,7 +169,6 @@ OopClient::~OopClient() {
         CloseHandle(process_);
     }
     if (job_) CloseHandle(job_);
-    if (frame_) UnmapViewOfFile(frame_);
-    if (mapping_) CloseHandle(mapping_);
+    frames_.reset();
     if (cancel_) CloseHandle(cancel_);
 }

@@ -1506,11 +1506,30 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
 }
 
 rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
-    if (ex->cancelled) return RK_E_CANCELLED;
-    if (ex->failed || !ex->started) return RK_E_INTERNAL;
-    if (!ex->has_video || !fr) return RK_E_INVALID_ARG;
+    // A frame handed over with KEEP_REFERENCE is released on every path, refusals included.
+    auto refuse = [&](rk_result r) {
+        if (fr && (fr->flags & RK_FRAME_KEEP_REFERENCE) && fr->release) fr->release(fr->release_user, fr);
+        return r;
+    };
+    if (ex->cancelled) return refuse(RK_E_CANCELLED);
+    if (ex->failed || !ex->started) return refuse(RK_E_INTERNAL);
+    if (!ex->has_video || !fr) return refuse(RK_E_INVALID_ARG);
     const auto t0 = Clock::now();
     ex->frames_pushed++;
+    if (fr->flags & RK_FRAME_SHARED_LAYOUT) {  // reflekt-encoder.exe: already in our layout, read in place
+        std::string err;
+        FramePtr f = wrap_shared_video_frame(ex->video, *fr, err, &ex->frame_pool);
+        ex->push_import_ms += ms_since(t0);
+        if (!f) {
+            ex->fail("Bad video frame: " + err);
+            return RK_E_INVALID_ARG;
+        }
+        if (ex->video.field_order != RK_FIELD_PROGRESSIVE) {
+            f->flags |= AV_FRAME_FLAG_INTERLACED;
+            if (ex->video.field_order == RK_FIELD_TFF) f->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
+        }
+        return export_push_frame(ex, std::move(f));
+    }
     if (ex->direct_vuya) {
         const rk_stream_info& v = ex->video;
         if (!fr->planes[0] || std::abs(fr->strides[0]) < 4 * v.width) {

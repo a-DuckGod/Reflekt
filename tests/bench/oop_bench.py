@@ -104,11 +104,39 @@ def ceiling_scene(work, cid, out_pix):
                             {"encoder": "rawvideo", "media": "video", "pixelFormat": out_pix}, {"format": "nut"})
 
 
-def worst_scene(work, cid, enc, preset, crf, out_pix):
-    return video_only_scene(work, f"worst-{cid}", 100 + [c[0] for c in WORST].index(cid),
+def worst_scene(work, cid, enc, preset, crf, out_pix, mux="matroska"):
+    return video_only_scene(work, f"worst-{cid}-{mux}", 100 + [c[0] for c in WORST].index(cid),
                             {"encoder": enc, "media": "video", "pixelFormat": out_pix,
                              "global": {"g": 60}, "options": {"preset": preset, "crf": str(crf)}},
-                            {"format": "matroska"})
+                            {"format": mux})
+
+
+def sha256(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def verify(cli, scene, base_args, frames, work, cid):
+    """Encodes `frames` frames to a file inside the host twice and in the separate process once.
+    The separate process must give the same bytes; the second inside run shows whether the
+    encoder repeats itself at all (if it doesn't, the comparison can't say anything)."""
+    out, errors = {}, []
+    for name, oop in (("in1", False), ("in2", False), ("oop", True)):
+        path = work / f"verify-{cid}-{name}.nut"
+        if path.exists():
+            path.unlink()
+        cmd = [cli, "encode", scene, "-o", path, "--frames", frames, "--fps", "60/1"] + base_args + (["--out-of-process"] if oop else [])
+        rc, so, se = run(cmd)
+        if rc != 0 or not path.exists():
+            errors.append(f"{name}: exit {rc}: {(se or so).strip()[-300:]}")
+            continue
+        out[name] = sha256(path)
+        path.unlink()
+    row = {"frames": frames, "errors": errors, "hashes": out}
+    if len(out) == 3:
+        row["deterministic"] = out["in1"] == out["in2"]
+        row["same"] = out["oop"] == out["in1"]
+    return row
 
 
 def measure(cli, scene, base_args, frames, runs, work, cid):
@@ -148,12 +176,13 @@ def main():
     ap.add_argument("--smoke", action="store_true", help="a few frames per case, to check the script")
     ap.add_argument("--cases", default="", help="comma-separated case ids to run (default: all)")
     ap.add_argument("--frames", type=int, default=0, help="frames per case instead of each case's own count")
+    ap.add_argument("--verify-frames", type=int, default=0, help="before timing x264/x265, check the separate process writes the same file (this many frames)")
     ap.add_argument("--shard", default="1/1", help="k/n: run only every n-th selected case, starting at the k-th")
     a = ap.parse_args()
     cli = (ROOT / a.build / "bin" / f"reflekt-cli{EXE}").resolve()
     work = (ROOT / a.out).resolve()
     work.mkdir(parents=True, exist_ok=True)
-    res = {"encode": {}, "ceiling": {}, "worst": {}, "cpus": os.cpu_count()}
+    res = {"encode": {}, "ceiling": {}, "worst": {}, "verify": {}, "cpus": os.cpu_count()}
     only = {c for c in a.cases.split(",") if c}
     groups = {"encode": [c[0] for c in ENCODE], "ceiling": [c[0] for c in CEILING], "worst": [c[0] for c in WORST]}
     for g, ids in groups.items():
@@ -186,6 +215,11 @@ def main():
     for cid, title, enc, preset, crf, pix, out_pix, size, frames in WORST:
         if cid not in only:
             continue
+        if a.verify_frames and not a.smoke:
+            v = verify(cli, worst_scene(work, cid, enc, preset, crf, out_pix, "nut"), ["--pix", pix, "--size", size, "--audio", "none"],
+                       a.verify_frames, work, cid)
+            res["verify"][cid] = v
+            print(f"verify {cid}: " + json.dumps(v), flush=True)
         frames = 10 if a.smoke else a.frames or frames
         print(f"worst {cid}: {title}", flush=True)
         scene = worst_scene(work, cid, enc, preset, crf, out_pix)
@@ -219,6 +253,11 @@ def main():
             notices.append(f"{group} {cid}: inside {f(i and i['fps'])} fps, separate {f(o and o['fps'])} fps, ratio {f(r.get('ratio'), 3)}, "
                            f"start-up {f(o and o['startup'], 2)} s, copy {f(r.get('copy_ms_per_frame'), 2)} ms/frame"
                            + (f", errors: {r['errors'][0][:200]}" if r["errors"] else ""))
+    if res["verify"]:
+        md += ["", "### Same output in both places", "", "| Case | Frames | Same file | Inside repeats itself |", "|---|---|---|---|"]
+        for cid, v in res["verify"].items():
+            md.append(f"| {cid} | {v['frames']} | {'yes' if v.get('same') else 'NO' if 'same' in v else 'error'} | {'yes' if v.get('deterministic') else 'no' if 'deterministic' in v else '–'} |")
+            notices.append(f"verify {cid}: same={v.get('same')} deterministic={v.get('deterministic')}" + (f", errors: {v['errors'][0][:200]}" if v["errors"] else ""))
     md += ["", "Separate ÷ inside above 1 means the separate process took longer. Start-up is starting reflekt-encoder.exe and its core, "
            "once per export. The output is discarded on both sides."]
     (work / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
@@ -227,6 +266,8 @@ def main():
         for n in notices:
             print(f"::notice title=oop-bench::{n}")
     failed = any(r["errors"] for g in (res["encode"], res["ceiling"], res["worst"]) for r in g.values())
+    # A difference counts only where the encoder repeats itself inside the host.
+    failed = failed or any(v["errors"] or (v.get("deterministic") and not v.get("same")) for v in res["verify"].values())
     return 1 if failed else 0
 
 

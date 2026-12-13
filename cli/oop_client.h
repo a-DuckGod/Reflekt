@@ -1,17 +1,21 @@
 // The client end of reflekt-encoder.exe, for `reflekt-cli encode --out-of-process`.
 // It does what the plug-in's RemoteExport (plugin/src/remote.cpp) does, step for step:
-// the same channels, the same copy of each frame into shared memory and one round trip per
-// push, so the CLI can time an export in the encoder process against one in its own process
+// the same channels and the same frame slots (rkipc::FrameSender), so the CLI can time an export in the encoder process against one in its own process
 // without Premiere or its SDK. Used for benchmarks only.
 #pragma once
 
 #include <reflekt/reflekt.h>
 
+#include <memory>
 #include <string>
+
+namespace rkipc {
+class FrameSender;
+}
 
 struct OopTimes {
     double startup = 0;  // process start, core start-up in the encoder process, export begin
-    double copy = 0;     // copying frames into the shared memory
+    double copy = 0;     // writing frames into the shared memory (converting VUYA32F on the way, as the core would)
 };
 
 class OopClient {
@@ -36,12 +40,9 @@ private:
     void* video_ = nullptr;
     void* audio_ = nullptr;
     void* cancel_ = nullptr;
-    void* mapping_ = nullptr;
     void* process_ = nullptr;
     void* job_ = nullptr;
-    unsigned char* frame_ = nullptr;
-    size_t frame_bytes_ = 0;
-    int pix_ = 0, width_ = 0, height_ = 0;
+    std::unique_ptr<rkipc::FrameSender> frames_;
     bool finished_ = false, lost_ = false;
     std::string error_;
 };
