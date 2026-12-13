@@ -66,6 +66,11 @@ option(REFLEKT_BUILD_PREMIERE "Build the Premiere Pro / Media Encoder exporter" 
 if(REFLEKT_BUILD_PREMIERE AND WIN32)
   add_subdirectory(plugin)
 endif()
+# After Effects output module (plugin/ae). Without Adobe's AE SDK only its SDK-free part builds.
+option(REFLEKT_BUILD_AFTER_EFFECTS "Build the After Effects output module" ON)
+if(REFLEKT_BUILD_AFTER_EFFECTS AND WIN32)
+  add_subdirectory(plugin/ae)
+endif()
 if(REFLEKT_BUILD_CLI)
   add_subdirectory(cli)
 endif()
