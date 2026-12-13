@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Reflekt doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. The log from the export that went wrong helps most: Reflekt writes one for every export in `%LOCALAPPDATA%\Reflekt\logs\`. Paste `%LOCALAPPDATA%\Reflekt\logs` into File Explorer's address bar to open the folder.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Include any error message word for word.
+    validations:
+      required: true
+
+  - type: input
+    id: reflekt-version
+    attributes:
+      label: Reflekt version
+      description: The first lines of the log say it, as in "Reflekt 0.3.3 core ready".
+      placeholder: "0.3.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      multiple: true
+      options:
+        - Premiere Pro
+        - Media Encoder
+        - After Effects
+        - Reflekt Studio
+        - Reflekt Transcode
+        - Installer or updates
+    validations:
+      required: true
+
+  - type: input
+    id: host-version
+    attributes:
+      label: Premiere Pro, Media Encoder or After Effects version
+      description: In the app, Help > About. Leave empty if it happened in Studio or Transcode.
+      placeholder: "26.0"
+
+  - type: input
+    id: preset
+    attributes:
+      label: Preset or scene
+      description: Which preset you exported with, or the scene's name if you made your own.
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag the log file from `%LOCALAPPDATA%\Reflekt\logs\` here, or paste its text. Logs list your file paths, so look it over before posting.
+
+  - type: textarea
+    id: system
+    attributes:
+      label: Windows and graphics card
+      description: Windows version, graphics card and driver version, if the problem looks related to hardware encoding (NVENC, AMF, Quick Sync).
