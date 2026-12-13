@@ -24,6 +24,8 @@ Copy-Item "$root\library\*.json" "$stage\library"
 Copy-Item "$root\LICENSE" "$stage\licenses\Reflekt-GPL-3.0.txt"
 Copy-Item "$root\NOTICE.md" "$stage\licenses\NOTICE.md"
 Copy-Item "$root\third_party\ffmpeg\LICENSE.txt" "$stage\licenses\FFmpeg.txt"
+Copy-Item "$root\installer\licenses\LGPL-3.0.txt" "$stage\licenses\LGPL-3.0.txt"
+Copy-Item "$root\third_party\nlohmann\LICENSE.MIT" "$stage\licenses\nlohmann-json-MIT.txt"
 
 $size = (Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum).Sum
 Write-Output ("Staged {0:N0} files, {1:N1} MB in {2}" -f (Get-ChildItem $stage -Recurse -File).Count, ($size / 1MB), $stage)
