@@ -114,7 +114,7 @@ void run_postprocess(rk_context* ctx, const Node& node, const TokenContext& tc) 
         ctx->log.log(RK_LOG_INFO, "{}: started (not waiting for it)", node.label);
         return;
     }
-    const int timeout_s = node.data.value("timeoutSeconds", 600);
+    const int timeout_s = int_or(node.data, "timeoutSeconds", 600);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeout_s);
     std::string out;
     bool timed_out = false;

@@ -210,7 +210,7 @@ jobs:
           # Every saved input (seeds, past findings, the carried-over corpus) runs first, then
           # two minutes of new inputs per target. A failure saves its input to fuzz-crashes.
           ./build-fuzz/bin/fuzz_scene -max_total_time=120 -timeout=10 -rss_limit_mb=4096 \
-            -artifact_prefix=fuzz-crashes/scene- fuzz-corpus/scene library
+            -artifact_prefix=fuzz-crashes/scene- fuzz-corpus/scene library tests/fuzz/regressions/scene
           ./build-fuzz/bin/fuzz_command_tokens -max_total_time=120 -timeout=10 \
             -artifact_prefix=fuzz-crashes/command_tokens- fuzz-corpus/command_tokens \
             tests/fuzz/seeds/command_tokens tests/fuzz/regressions/command_tokens
