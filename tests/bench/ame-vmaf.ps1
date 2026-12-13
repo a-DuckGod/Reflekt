@@ -6,13 +6,14 @@
 # (0, 17, 33 ms...) and the MP4s exact 1/60 s ones, and libvmaf pairs frames by timestamp,
 # so without this most frames were scored against the previous reference frame (VMAF ~86
 # even for a QP 12 encode, instead of ~98).
-param([string]$Dir = "$env:USERPROFILE\Videos\reflekt-bench")
+# -Files picks other outputs, e.g. -Files P5,R5 for the 10-bit comparison (bench-b5).
+param([string]$Dir = "$env:USERPROFILE\Videos\reflekt-bench", [string[]]$Files = @('P1', 'P2', 'P3', 'R1', 'R2', 'R3'))
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $ff = "$root\third_party\ffmpeg\bin\ffmpeg.exe"
 $tag = 'setparams=colorspace=bt709:color_trc=bt709:color_primaries=bt709:range=tv'
 $threads = [Environment]::ProcessorCount
 $rows = @('| File | Encoder | Size MB | Mb/s | VMAF mean | VMAF 1% low | PSNR-Y |', '|---|---|---|---|---|---|---|')
-foreach ($f in 'P1', 'P2', 'P3', 'R1', 'R2', 'R3') {
+foreach ($f in $Files) {
     $dist = Join-Path $Dir "$f.mp4"
     $log = Join-Path $Dir "$f-vmaf.json"
     $graph = "[0:v]setpts=N/(60*TB),$tag[d];[1:v]setpts=N/(60*TB),$tag[r];[d][r]libvmaf=log_fmt=json:log_path='$($log -replace '\\','/' -replace ':','\:')':n_threads=${threads}:feature=name=psnr"

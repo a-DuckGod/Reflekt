@@ -35,8 +35,9 @@ private:
 
 // Copies one host frame into a new AVFrame (handles bottom-up strides and Premiere's
 // 16-bit 0..32768 scale), from `pool` when given. Returns nullptr + err on failure.
+// clamp_float holds float RGB (RK_PIX_BGRA32F) colour to 0..1 on the way in.
 FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in, std::string& err,
-                            VideoFramePool* pool = nullptr, bool keep_alpha = true);
+                            VideoFramePool* pool = nullptr, bool keep_alpha = true, bool clamp_float = false);
 
 // Copies planar float samples into a new fltp AVFrame.
 FramePtr import_audio_frame(const AVChannelLayout& layout, int sample_rate, const float* const* planes,

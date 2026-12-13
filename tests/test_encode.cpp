@@ -384,6 +384,39 @@ TEST_CASE("cancel stops quickly and removes the partial file") {
     CHECK_FALSE(exists(out));
 }
 
+// M5 saw the first 0.25 s of audio differ slightly in the export after a cancelled one, in
+// Media Encoder. Everything Reflekt keeps from one export to the next lives in the shared
+// rk_context (the plug-in creates it once per process and keeps nothing else between jobs),
+// so this runs the same job before and after cancelled ones on one context and compares the
+// AAC packets and the decoded sound bit for bit.
+TEST_CASE("a cancelled export leaves nothing behind that changes the next export's audio") {
+    const auto j = simple_scene("ffv1", json::object(), "matroska", "aac", {{"global", {{"bitrate", "320k"}}}});
+    auto audio_md5 = [](const std::string& file, bool decoded) {
+        return run("\"" REFLEKT_FFMPEG_EXE "\" -v error -i \"" + file + "\" -map 0:a " + (decoded ? "-c:a pcm_f32le" : "-c:a copy") +
+                   " -f md5 -");
+    };
+    EncodeOpts o;
+    o.frames = 60;  // 2 s, eight of Premiere's quarter-second audio calls
+    const auto ref = out_path("after-cancel-ref.mkv");
+    auto r = encode(j, ref, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const std::string ref_packets = audio_md5(ref, false), ref_pcm = audio_md5(ref, true);
+    REQUIRE(ref_packets.find("MD5=") != std::string::npos);
+    REQUIRE(ref_pcm.find("MD5=") != std::string::npos);
+
+    for (int cancel_at : {4, 23, 41}) {  // cancels at different points, as in M5
+        CAPTURE(cancel_at);
+        EncodeOpts c = o;
+        c.cancel_after = cancel_at;
+        CHECK(encode(j, out_path("after-cancel-cancelled.mkv"), c).finish == RK_E_CANCELLED);
+        const auto next = out_path("after-cancel-" + std::to_string(cancel_at) + ".mkv");
+        r = encode(j, next, o);
+        REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+        CHECK(audio_md5(next, false) == ref_packets);
+        CHECK(audio_md5(next, true) == ref_pcm);
+    }
+}
+
 TEST_CASE("an encoder error fails the export and removes the partial file") {
     // libx264 refuses an unknown preset at open time.
     auto out = out_path("bad.mkv");

@@ -157,6 +157,7 @@ struct rk_export {
     AVBufferRef* decode_device = nullptr;
     bool direct_vuya = false;  // host VUYA frames converted to yuv420p in the push call
     bool import_alpha = true;  // false drops unused alpha planes during host frame import
+    bool import_clamp_float = false;  // float RGB host frames clamped to 0..1 on import (see the two-step RGB conversion)
     std::unique_ptr<rk::Vuya420Converter> vuya;  // the push call's converter: its threads live as long as the export
     rk::VideoFramePool frame_pool;  // buffers for the host's frames (copies and VUYA conversions)
     double push_import_ms = 0;  // host thread: copying / converting the host's frames, total

@@ -6,6 +6,7 @@
 #include <reflekt/reflekt.h>
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,9 @@ struct EncodeOpts {
     int chapters = 0;
     int cancel_after = -1;
     uint32_t flags = 0;
+    // Called for each video frame after the synthetic pattern is made: may point the frame's
+    // planes at the test's own pixels (kept alive by the test until encode() returns).
+    std::function<void(const rk_stream_info&, int64_t n, rk_video_frame&)> frame;
 };
 struct EncodeResult {
     rk_result begin = RK_OK, push = RK_OK, finish = RK_OK;
