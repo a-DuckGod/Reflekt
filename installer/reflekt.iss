@@ -62,6 +62,12 @@ SetupLogging=yes
 ; The optional "Send to" shortcut is per-user on purpose: it goes to the user who ran setup.
 UsedUserAreasWarning=no
 VersionInfoVersion={#AppVersion}
+#ifdef SignTool
+; Authenticode signing of setup.exe and its uninstaller: scripts\build-installer.ps1 -SignCommand
+; passes /DSignTool=reflekt and the command as /Sreflekt=... (see docs\release-on-github.md).
+SignTool={#SignTool}
+SignedUninstaller=yes
+#endif
 UsePreviousAppDir=yes
 UsePreviousSetupType=yes
 UsePreviousTasks=yes

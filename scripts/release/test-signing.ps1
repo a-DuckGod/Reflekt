@@ -1,6 +1,6 @@
 # Checks that what the release scripts sign is accepted by Reflekt's verifier:
 # throwaway key -> publish-update.ps1 on a dummy installer -> studio-tests interop case.
-param([string]$Build = "$PSScriptRoot\..\..\build")
+param([string]$Build = "$PSScriptRoot\..\..\build", [string]$QtBin = "$PSScriptRoot\..\..\third_party\qt\6.8.3\msvc2022_64\bin")
 $ErrorActionPreference = 'Stop'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("reflekt-signing-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $tmp | Out-Null
@@ -14,7 +14,7 @@ try {
         -Notes 'Interop test: ünïcödé notes' -KeyFile $key -Out (Join-Path $tmp 'out') | Out-Null
     $env:RK_INTEROP_DIR = Join-Path $tmp 'out'
     $env:RK_INTEROP_PUBKEY = $pub
-    $qt = Resolve-Path "$PSScriptRoot\..\..\third_party\qt\6.8.3\msvc2022_64\bin"
+    $qt = Resolve-Path $QtBin
     $env:PATH = "$qt;$env:PATH"
     $log = Join-Path $tmp 'result.txt'
     & (Join-Path (Resolve-Path $Build) 'bin\studio-tests.exe') updateSignedByReleaseScript -o "$log,txt"
