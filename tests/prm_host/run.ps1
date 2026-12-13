@@ -126,6 +126,27 @@ $f = run "multi-track / out of process asked: stays in the host" "multitrack.jso
 Remove-Item Env:REFLEKT_PR_OUT_OF_PROCESS
 expect ((newest_log) -match 'encoding inside the host') "the export ran inside the host"
 
+# 1d3) a mix-only scene from a Multichannel master folds every channel into the stereo mix
+# (Premiere's own stereo would be master channels 1-2 alone). Left = channels 1, 3, 5 (220,
+# 660, 1100 Hz), right = 2, 4, 6 (440, 880, 1320 Hz). A muted track's channels arrive silent.
+function band_db($file, $channel, $hz) {
+    # Level of one frequency in one channel of the first audio stream, in dB. Three narrow
+    # band-pass stages keep a neighbouring tone (1100 Hz next to 1320 Hz) about 60 dB down.
+    $bp = "bandpass=f=${hz}:width_type=q:w=30"
+    $o = & "$ff\ffmpeg.exe" -v info -i $file -map 0:a:0 -af "pan=mono|c0=c$channel,$bp,$bp,$bp,volumedetect" -f null - 2>&1
+    $m = ($o | Select-String 'mean_volume: (-?[\d.]+) dB' | Select-Object -Last 1)
+    if ($m) { return [double]$m.Matches[0].Groups[1].Value } else { return -999 }
+}
+$f = run "fold / mix-only scene, 6-channel master" "audio.json" "fold6.mkv" @('--frames', '30', '--master', '6')
+expect ((newest_log) -match '6-channel master folded into the stereo mix') "the log names the fold"
+expect (((probe $f 'stream=codec_type,channels') | Where-Object { $_ -match 'codec_type=audio' }) -match 'channels=2') "one stereo audio stream"
+expect ((band_db $f 0 1100) -gt -40 -and (band_db $f 1 1320) -gt -40) "channels 5 and 6 reach the mix"
+expect ((band_db $f 0 1320) -lt -50) "right-side channels stay out of the left"
+$f = run "fold / channels 3-4 silent (a muted track)" "audio.json" "fold6-muted.mkv" @('--frames', '30', '--master', '6', '--silent', '3,4')
+expect ((band_db $f 0 660) -lt -50 -and (band_db $f 0 1100) -gt -40) "the muted pair adds nothing, the rest is there"
+$f = run "fold / stereo master is left to Premiere" "audio.json" "fold2.mkv" @('--frames', '30')
+expect (-not ((newest_log) -match 'folded into')) "no fold from a stereo master"
+
 # 1e) the audio thread keeps pace with the video. Here the host's audio is instant and the
 # video isn't: unpaced, all 20 s of audio would be fetched before the first second of video,
 # and the muxer (which holds back at most 10 s of one stream) would write audio seconds

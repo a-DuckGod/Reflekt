@@ -16,11 +16,13 @@ So per-track export works the way it does in other exporters: the editor routes 
 
 | Scene input `tracks` | What it gets |
 |---|---|
-| `"mix"` and no track inputs in the scene | Premiere's own mix in the Channels set in the export settings (mono, stereo or 5.1), as before |
+| `"mix"` and no track inputs in the scene | Premiere's own mix in the Channels set in the export settings (mono, stereo or 5.1), as before. From a Multichannel master with more than 2 channels and Channels set to mono or stereo, Reflekt folds every channel into the mix itself (left = odd channels, right = even channels; mono = their average), because Premiere would hand over channels 1-2 alone |
 | `[n]` | master channels 2n+1 and 2n+2 as a stereo track (track 0 = channels 1-2, track 1 = channels 3-4, ...) |
 | `[n]` where only channel 2n+1 exists | that channel as a mono track |
 | `[n]` past the last master channel | no stream; the log names the track |
 | `"mix"` next to track inputs | the channel pairs summed to stereo (left = odd channels, right = even channels) |
+
+Track mute and solo work as they do in Premiere: the master that Premiere renders for an exporter leaves muted tracks out, and when any track is soloed it keeps only the soloed ones. The exporter SDK reports no track state, so Reflekt relies on that; a muted track's channels simply arrive silent.
 
 When a scene has track inputs, the export settings' Channels value is not used: the track layout comes from the master. The log line starting `audio:` says how the master was split.
 
@@ -45,6 +47,6 @@ GitHub's runners build and test the core without the Adobe SDK, so the plug-in i
    - `ffprobe -v error -show_entries stream=index,codec_type,channels -of compact out.mkv` shows four audio streams of 2 channels.
    - Each track plays only its own sound in VLC or mpv (Audio > Audio Track).
    - The export log's `audio:` line reads `6-channel master split into 4 tracks: ...`.
-6. Export the same sequence with a scene that uses only the mix, and check that it still follows the export settings' Channels value.
+6. Export the same sequence with a scene that uses only the mix, Channels set to Stereo. The log's `audio:` line reads `6-channel master folded into the stereo mix`, and all three sounds are in the file. Mute one track (M) and export again: that sound is gone. Solo another (S) and export again: only the soloed sound is there.
 
 If step 5 shows silent or wrong tracks, the log's `audio:` line and the master channel count it names are the first things to look at.

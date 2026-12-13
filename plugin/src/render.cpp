@@ -60,6 +60,7 @@ struct ExportJob {
     std::vector<std::vector<float>> abuf;
     // Multi-track: the master's channels go to several audio inputs (audio_tracks.h).
     audio_tracks::Plan tracks;
+    int host_master = 0;  // channels in the sequence's audio master, as Premiere reported them
     std::vector<std::vector<float>> mixbuf;  // the split master summed to stereo, for a "mix" input
 
     std::string error;
@@ -251,10 +252,10 @@ struct ExportJob {
             int count = audio_tracks::planes_of(track, master, channels, planes);
             if (track < 0) {
                 float* out[2] = {};
-                for (size_t c = 0; c < mixbuf.size(); ++c) out[c] = mixbuf[c].data();
-                audio_tracks::mix(master, channels, (size_t)n, out);
+                for (size_t ch = 0; ch < mixbuf.size(); ++ch) out[ch] = mixbuf[ch].data();
+                audio_tracks::mix(master, channels, (size_t)n, out, (int)mixbuf.size());
                 count = (int)mixbuf.size();
-                for (int c = 0; c < count; ++c) planes[c] = out[c];
+                for (int ch = 0; ch < count; ++ch) planes[ch] = out[ch];
             }
             rk_result r = push_audio((uint32_t)i, planes, count, n);
             if (r != RK_OK) return fail(last_error());
@@ -615,6 +616,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         wchar_t master_env[8];  // REFLEKT_PR_MASTER_CHANNELS=N: ask for N master channels (for tests)
         if (GetEnvironmentVariableW(L"REFLEKT_PR_MASTER_CHANNELS", master_env, 8) > 0) master = _wtoi(master_env);
         job.tracks = audio_tracks::plan(wanted, master);
+        job.host_master = master;
     }
     if (job.audio && job.tracks.split && job.tracks.inputs.empty()) {
         c.log(RK_LOG_WARN, "audio: " + audio_tracks::describe(job.tracks) + "; the scene's audio inputs get nothing");
@@ -635,6 +637,10 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         job.channels = ch_type == kPrAudioChannelType_Mono ? 1 : (ch_type == kPrAudioChannelType_51 || ch_type == 6) ? 6 : 2;
         layout = job.channels == 1 ? "mono" : job.channels == 6 ? "5.1" : "stereo";
         audio_desc = layout;
+        // A mix-only scene from a Multichannel master: Premiere's stereo is master channels 1-2
+        // alone, so fold every channel into the mix here (muted tracks arrive silent).
+        if (!job.tracks.split && audio_tracks::should_fold(master_type == kPrAudioChannelType_MaxChannel, job.host_master, job.channels))
+            job.tracks = audio_tracks::fold(job.host_master, job.channels);
         if (!job.tracks.split) {
             rk_audio_info ai{};
             ai.struct_size = sizeof ai;
@@ -653,16 +659,18 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 rk_audio_info ai{};
                 ai.struct_size = sizeof ai;
                 ai.sample_rate = (int32_t)job.sample_rate;
-                ai.channels = audio_tracks::channels_of(track, job.channels);
+                ai.channels = track < 0 ? audio_tracks::mix_channels_of(job.tracks) : audio_tracks::channels_of(track, job.channels);
                 ai.channel_layout = audio_tracks::layout_of(ai.channels);
                 ai.planar_float = 1;
                 ai.track_index = track;
                 ainfos.push_back(ai);
             }
-            const int mix_channels = audio_tracks::channels_of(-1, job.channels);
+            const int mix_channels = audio_tracks::mix_channels_of(job.tracks);
             if (std::find(job.tracks.inputs.begin(), job.tracks.inputs.end(), -1) != job.tracks.inputs.end())
                 job.mixbuf.assign((size_t)mix_channels, {});
-            c.log(RK_LOG_INFO, "audio: " + audio_desc + " (the export settings' Channels apply only to a scene that uses just the mix)");
+            c.log(RK_LOG_INFO, "audio: " + audio_desc +
+                                   (job.tracks.mix_channels > 0 ? " (master channels 1-2 alone are what Premiere would hand over; muted tracks add nothing)"
+                                                                : " (the export settings' Channels apply only to a scene that uses just the mix)"));
         }
         job.total_samples = (int64_t)std::llround((double)duration * job.sample_rate / (double)job.ticks_per_second);
         if (!job.video) job.ticks_per_frame = job.ticks_per_second / 25;  // audio-only pacing

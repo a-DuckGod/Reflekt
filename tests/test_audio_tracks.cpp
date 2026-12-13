@@ -118,6 +118,55 @@ std::vector<float> decode_stream(const std::string& file, int index, const std::
 
 }  // namespace
 
+TEST_CASE("audio tracks: a mix-only scene folds a Multichannel master into its mix") {
+    // Premiere's stereo from a Multichannel master is channels 1-2 alone, so fold only there.
+    CHECK(at::should_fold(true, 6, 2));
+    CHECK(at::should_fold(true, 6, 1));
+    CHECK_FALSE(at::should_fold(true, 6, 6));   // a 5.1 export is left to Premiere
+    CHECK_FALSE(at::should_fold(true, 2, 2));   // nothing to fold
+    CHECK_FALSE(at::should_fold(false, 6, 2));  // a 5.1 master: Premiere downmixes it itself
+
+    auto p = at::fold(6, 2);
+    CHECK(p.split);
+    CHECK(p.master_channels == 6);
+    CHECK(p.inputs == std::vector<int>{-1});
+    CHECK(at::mix_channels_of(p) == 2);
+    CHECK(at::describe(p) == "6-channel master folded into the stereo mix");
+    auto m = at::fold(5, 1);
+    CHECK(at::mix_channels_of(m) == 1);
+    CHECK(at::describe(m) == "5-channel master folded into the mono mix");
+    CHECK(at::fold(40, 2).master_channels == 32);
+
+    // Channel c holds c + 1. Stereo: left 1+3+5, right 2+4+6. A muted track's pair arrives
+    // silent and adds nothing.
+    std::vector<std::vector<float>> ch(6, std::vector<float>(4));
+    for (int c = 0; c < 6; ++c) std::fill(ch[c].begin(), ch[c].end(), float(c + 1));
+    std::vector<const float*> planes;
+    for (auto& v : ch) planes.push_back(v.data());
+    std::vector<float> l(4), r(4);
+    float* out[2] = {l.data(), r.data()};
+    at::mix(planes.data(), 6, 4, out, 2);
+    CHECK(l[3] == doctest::Approx(9.0));
+    CHECK(r[3] == doctest::Approx(12.0));
+    std::fill(ch[2].begin(), ch[2].end(), 0.0f);  // track 1 (channels 3-4) muted
+    std::fill(ch[3].begin(), ch[3].end(), 0.0f);
+    at::mix(planes.data(), 6, 4, out, 2);
+    CHECK(l[0] == doctest::Approx(6.0));
+    CHECK(r[0] == doctest::Approx(8.0));
+
+    // Mono: (left + right) / 2; an odd last channel counts whole, as it sits on both sides.
+    std::vector<float> mono(4);
+    float* mout[1] = {mono.data()};
+    at::mix(planes.data(), 6, 4, mout, 1);
+    CHECK(mono[1] == doctest::Approx((6.0 + 8.0) / 2));
+    at::mix(planes.data(), 5, 4, mout, 1);  // channels 1, 2, 0, 0, 5
+    CHECK(mono[1] == doctest::Approx((1.0 + 2.0) / 2 + 5.0));
+    // A mono master into a stereo mix: the same on both sides.
+    at::mix(planes.data(), 1, 4, out, 2);
+    CHECK(l[2] == doctest::Approx(1.0));
+    CHECK(r[2] == doctest::Approx(1.0));
+}
+
 TEST_CASE("audio tracks: a 5-channel master exported as mix + 3 tracks, each stream with its own channels") {
     // Master channel c holds the constant 0.05 * (c + 1), so each stream's content shows
     // which master channels reached it. FLAC keeps it (to 16-bit precision).

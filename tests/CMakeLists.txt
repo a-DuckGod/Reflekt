@@ -11,6 +11,7 @@ add_executable(reflekt-tests
   test_frame_pool.cpp
   test_superwhite.cpp
   test_robustness.cpp
+  test_streaming.cpp
   test_audio_tracks.cpp
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
@@ -25,6 +26,8 @@ target_compile_definitions(reflekt-tests PRIVATE
   REFLEKT_FFMPEG_EXE="${REFLEKT_FFMPEG_DIR}/bin/ffmpeg${CMAKE_EXECUTABLE_SUFFIX}"
   REFLEKT_TEST_OUT="${CMAKE_BINARY_DIR}/test-out")
 add_test(NAME reflekt-tests COMMAND reflekt-tests)
+# The After Effects output module's SDK-free part (Adobe's SDK isn't needed to test it).
+target_sources(reflekt-tests PRIVATE test_ae_bridge.cpp ${CMAKE_SOURCE_DIR}/plugin/ae/src/ae_bridge.cpp)
 if(NOT WIN32)
   return()  # the POSIX build is the core and its tests, for the sanitizers
 endif()
