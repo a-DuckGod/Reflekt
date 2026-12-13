@@ -72,7 +72,7 @@ Windows may say it protected your PC, because the installer isn't code-signed ye
 
 To change a preset or make a new one, click **Open in Reflekt Studio…** next to the Scene list. Save it in Studio and it shows up in Premiere's Scene list. If it doesn't yet, click **Refresh**.
 
-Something not working? Reflekt writes a log for every export in `%LOCALAPPDATA%\Reflekt\logs\`. Please [open an issue](https://github.com/a-DuckGod/Reflekt/issues/new) and attach it.
+Something not working? Reflekt writes a log for every export in `%LOCALAPPDATA%\Reflekt\logs\`. Please [open an issue](https://github.com/a-DuckGod/Reflekt/issues/new?template=bug_report.yml) and attach it.
 
 ## Build it yourself
 
