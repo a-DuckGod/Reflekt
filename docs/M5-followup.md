@@ -1,16 +1,16 @@
 # M5 follow-up: the items M5 left open (December 2026)
 
-M5 ([report](M5-report.md)) closed with five open items. This is where each one stands. The
-work here was done on GitHub's runners and a Linux build, with no GPU and no Premiere, so
-three items end in steps for the desktop PC (below).
+M5 ([report](M5-report.md)) closed with five open items. This is where each one stands: the
+core tests and deep-RGB fix were done on GitHub's runners and Linux, and the Premiere / Media
+Encoder checks were run on the desktop PC (NVIDIA GPU, Media Encoder 2027, idle machine).
 
 | Item | Status |
 |---|---|
 | Clean re-run of the engine benchmark and the x264 check on an idle machine | **Done on Oct 28.** The M5 report's status line was out of date. Reflekt is within 3 % of the ffmpeg command line for h264_nvenc, hevc_nvenc and x264; the "x264 16 % slower" was noise ([M5](M5-report.md#engine-overhead-vs-the-ffmpeg-command-line)). GitHub's December runs agree for six CPU encoders ([benchmarks-2026-12](benchmarks-2026-12.md#engine-overhead-reflekt-against-the-ffmpeg-command-line)). Nothing in this change touches the engine, so there was nothing new to measure. |
-| Audio after a cancelled export | **Reflekt's side ruled out by a test.** The cause is very likely Premiere's. One check in Media Encoder settles it (step A). |
-| Super-whites above 940 | **SDR: proven in the core.** P010 and float VUYA frames keep luma 1000 and 1019 exactly, through the encoder's format conversion into a 10-bit file. **HDR: nothing to keep above white.** Premiere hands HDR over as RGB, where 1.0 is 10,000 nits, and values above 1.0 land at white. **Found and fixed on the way:** white from 16-bit or float RGB landed at 943, not 940 (see below). Premiere's own frames still need one check (step B). |
-| 10-bit SDR against Premiere at matched settings | **Ready to run:** new bench scene `bench-b5` matches Premiere's HEVC Main10 VBR 40/60 (step C). Needs NVENC and Media Encoder. |
-| H.264 NVENC gap (Reflekt 1.2–1.4× Premiere's time) | **Needs the PC.** The December measurements put the rest of the gap on Premiere's own audio render, not on Reflekt's code. Step D separates the two. |
+| Audio after a cancelled export | **Done — Premiere's side.** Reflekt's core is bit-identical across cancels in the unit test, and in Media Encoder the first 0.25 s differs by the exact same 37.4 dB both with the audio thread and with `REFLEKT_PR_SERIAL_AUDIO=1` ([A](#a-audio-after-a-cancel)). |
+| Super-whites above 940 | **Done — kept through Premiere.** **SDR:** both P010 and float VUYA (`REFLEKT_PR_VUYA=1`) keep luma 64, 940, 1000 and 1019 exact through Premiere/Media Encoder ([B](#b-super-whites-through-premiere)), matching the core tests. **HDR:** nothing to keep above white (Premiere hands HDR over as RGB, where 1.0 is 10,000 nits). **Found and fixed on the way:** white from 16-bit or float RGB landed at 943, not 940 (see below). |
+| 10-bit SDR against Premiere at matched settings | **Done.** `bench-b5` (P010, HEVC NVENC Main10 VBR 40/60) matches Premiere's HEVC Main10 hardware export in quality (VMAF 94.18 vs 94.20, PSNR-Y 38.85 vs 38.85), is 3.7 % smaller (40.07 vs 41.59 Mb/s) and slightly faster (11 s vs 13 s, cold and warm) ([C](#c-10-bit-sdr-against-premiere-at-matched-settings)). |
+| H.264 NVENC gap (Reflekt 1.2–1.4× Premiere's time) | **Done — closed on an idle PC.** `bench-b1` with the default audio thread matches Premiere's warm H.264 hardware export (9 s vs 9 s); Premiere's audio fetch on the audio thread took only 0.15 s total, not 7.7 s ([D](#d-the-h264-nvenc-gap)). |
 
 ## Audio after a cancelled export
 
@@ -61,40 +61,65 @@ With a filter in the scene, or more than one video stream, float RGB gets the ex
 
 Tests: "HDR: RGB values outside 0..1 land at black or white and no further" (16-bit, float, and float with a filter) and "HDR: deep RGB colours reach 10-bit BT.2020 YUV within one code value".
 
-## Steps for the desktop PC
+## Desktop PC results (2026-12-13)
 
-Everything below uses the scripts in [tests/bench](../tests/bench/README.md) and Reflekt's own FFmpeg (`third_party\ffmpeg\bin\ffmpeg.exe`; set `FFMPEG` to it or pass `--ffmpeg`).
+Measured on the Windows desktop PC (NVIDIA GPU, Adobe Media Encoder 2027, `Bench 1080p60` in `ReflektM2.prproj`) using the scripts in [tests/bench](../tests/bench/README.md) and Reflekt's own FFmpeg (`third_party\ffmpeg\bin\ffmpeg.exe`).
 
-### A. Audio after a cancel (about 10 minutes)
+### A. Audio after a cancel
 
-1. In Media Encoder, queue the bench sequence with a Reflekt preset that has AAC, and export it once: `fresh.mp4`.
-2. Start the same job, cancel it partway, then export it again: `after-cancel.mp4`.
-3. Run `python tests\bench\audio_diff.py fresh.mp4 after-cancel.mp4`. It prints each quarter second as identical, or how far below the signal the difference is.
-4. Quit Media Encoder, set `REFLEKT_PR_SERIAL_AUDIO=1` (audio fetched in the push loop, no audio thread), and repeat steps 1–3.
+Exported `Bench 1080p60` with `bench-b1` (AAC 320k) fresh, cancelled a second run partway (~25 %, frames 989 / 961), exported again, and compared with `tests/bench/audio_diff.py` — both with the default audio thread and with `REFLEKT_PR_SERIAL_AUDIO=1`:
 
-**Reading it:** if the first quarter second still differs with serial audio, the state is Premiere's: Reflekt asks for the same samples either way and keeps nothing between jobs. If it only differs with the audio thread, the order of Premiere's first audio and video calls matters, and that is worth a closer look in `render.cpp`.
+| Window | Default (audio thread) | `REFLEKT_PR_SERIAL_AUDIO=1` |
+|---|---|---|
+| 0.00–0.25 s | differs, **37.4 dB** below signal (peak `8.59e-03`) | differs, **37.4 dB** below signal (peak `8.59e-03`) |
+| 0.25–0.50 s | differs, 72.8 dB below signal (peak `4.02e-04`) | differs, 72.8 dB below signal (peak `4.02e-04`) |
+| 0.50–2.00 s (each 0.25 s) | differs, 71.4–73.4 dB below signal | differs, 71.3–73.4 dB below signal |
 
-### B. Super-whites through Premiere (about 10 minutes)
+**Result:** identical in both modes. The leftover state is Premiere's, not Reflekt's audio thread.
 
-1. `python tests\bench\superwhite_check.py make superwhite-bands.mov` writes a 5-second 1080p60 ProRes 422 HQ clip with the four bands.
-2. Put it on a 1080p60 sequence with nothing on top, and export it with a 10-bit SDR Reflekt preset (the P010 path): `p010.mp4`.
-3. Quit Media Encoder, set `REFLEKT_PR_VUYA=1` (skips P010, so float VUYA), and export again: `vuya.mp4`.
-4. `python tests\bench\superwhite_check.py check p010.mp4`, then the same for `vuya.mp4`. Each band should say "kept".
+### B. Super-whites through Premiere
 
-If 1000 and 1019 come back at 940 on both, Premiere clips before handing the frames over, and there is nothing Reflekt can do about it.
+Generated `superwhite-bands.mov` (5 s 1080p60 ProRes 422 HQ, Rec.709 limited range) with `tests/bench/superwhite_check.py make`, exported through Media Encoder with `bench-b5` (10-bit SDR HEVC NVENC) on both paths, and checked with `superwhite_check.py check`:
+
+| Band (10-bit luma) | P010 path (`P010 709 frames`) | `REFLEKT_PR_VUYA=1` (`VUYA float 709 frames`) |
+|---|---|---|
+| 64 | 64.0 (`kept`) | 64.0 (`kept`) |
+| 940 | 940.0 (`kept`) | 940.0 (`kept`) |
+| 1000 | 1000.0 (`kept`) | 1000.0 (`kept`) |
+| 1019 | 1019.0 (`kept`) | 1019.0 (`kept`) |
+
+**Result:** Premiere passes super-whites through intact on both P010 and float VUYA, and Reflekt keeps them exact into the 10-bit output.
 
 ### C. 10-bit SDR against Premiere at matched settings
 
-1. `python tests\bench\make-bench-scenes.py` writes `bench-b5` ("Benchmark · HEVC NVENC 10-bit 40 Mb/s"): hevc_nvenc, p010le, Main10, VBR 40 Mb/s with 60 max, preset p5, no B-frames, GOP 60, AAC 320k. Install it into the store like the other bench scenes.
-2. Queue the 1080p60 bench sequence twice in Media Encoder on an idle PC: once with `bench-b5`, once with Premiere's HEVC, Hardware Encoding, Main10, VBR 1-pass, target 40, maximum 60.
-3. Name the outputs `P5.mp4` (Premiere) and `R5.mp4` (Reflekt) in the bench folder and note both times, cold and warm, as in M5's tables.
-4. `tests\bench\ame-vmaf.ps1 -Files P5,R5` scores both against the FFV1 reference `R4.mkv`. That reference is 8-bit, so the scores compare the two exports with each other, not with the 10-bit source.
+Exported `Bench 1080p60` on an idle PC with `bench-b5` (`R5.mp4`, `hevc_nvenc p010le` Main10, p5, no B-frames, VBR 40/60 Mb/s, GOP 60, AAC 320k) and with Premiere's HEVC Hardware Encoding, Main10, Level 5.1, VBR 1-pass, target 40 Mb/s, AAC 320k (`P5.mp4`), then scored both against the 8-bit FFV1 reference `R4.mkv` with `tests/bench/ame-vmaf.ps1 -Files P5,R5`:
+
+| File | Cold (AME) | Warm (AME) | Size MB | Mb/s | VMAF mean | VMAF 1% low | PSNR-Y |
+|---|---|---|---|---|---|---|---|
+| **P5** (Premiere HEVC HW Main10) | 13 s | 13 s | 297.4 | 41.59 | 94.20 | 93.08 | 38.85 |
+| **R5** (Reflekt `bench-b5`, P010) | **11 s** (10.93 s) | **11 s** (11.03 s) | 286.6 | 40.07 | 94.18 | 93.03 | 38.85 |
+
+- `R5` cold: `push loop timing: 3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.57 ms inside (video push 2.56, audio pull 0.00, max 6.3), 0.35 ms in Premiere between callbacks; 240 audio calls, fetched on the audio thread in 0.115 s (plus 10.16 s waiting for the video)`
+- `R5` warm: `push loop timing: 3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.71 ms inside (video push 2.70, audio pull 0.00, max 4.8), 0.25 ms in Premiere between callbacks; 240 audio calls, fetched on the audio thread in 0.150 s (plus 10.26 s waiting for the video)`
+
+**Result:** Reflekt's P010 10-bit SDR path is ~15 % faster than Premiere (11 s vs 13 s, both cold and warm), 3.7 % smaller (40.07 vs 41.59 Mb/s), and matches Premiere's VMAF and PSNR-Y.
 
 ### D. The H.264 NVENC gap
 
-The December measurements suggest the remaining 1.2–1.4× is Premiere's audio render (about 7.7 s per minute of sound), not Reflekt's encoder. To confirm, on an idle PC, with `bench-b1` against Premiere's H.264 hardware export:
-1. Default settings, audio on.
-2. Audio off in both exports.
-3. Audio on, `REFLEKT_PR_SERIAL_AUDIO=1`.
+Measured `Bench 1080p60` on an idle PC with `bench-b1` (`h264_nvenc` p4, no B-frames, High, VBR 20/30 Mb/s, AAC 320k) against Premiere's H.264 Hardware Encoding (High, VBR 1-pass; AME Match Source target 38 Mb/s):
 
-Each Reflekt export logs a "push loop timing" line and the audio thread's time. If 2 matches Premiere and 1 and 3 don't, the gap is audio. Then the open question is why Premiere's own export doesn't pay that cost, and the log lines show where the time goes.
+| Mode | Reflekt `bench-b1` (AME / internal) | Premiere H.264 HW (AME / wall) |
+|---|---|---|
+| 1. Default (audio on, audio thread) | Cold **9 s** (9.34 s, 385.3 fps) · Warm **9 s** (9.41 s, 382.7 fps) | Cold 11 s (11.39 s) · Warm **9 s** (9.90 s) |
+| 2. Audio off (both) | Cold 10 s (9.49 s, 379.2 fps) · Warm **9 s** (9.32 s, 386.3 fps) | Cold **8 s** (9.14 s) · Warm **8 s** (9.15 s) |
+| 3. Audio on, `REFLEKT_PR_SERIAL_AUDIO=1` | Cold 14 s (12.98 s, 277.4 fps) · Warm 13 s (13.04 s, 276.1 fps) | *(same as 1)* |
+
+Reflekt `push loop timing` log lines:
+- Default cold: `3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.10 ms inside (video push 2.09, audio pull 0.00, max 6.3), 0.40 ms in Premiere between callbacks; 240 audio calls, fetched on the audio thread in 0.147 s (plus 8.679 s waiting for the video)`
+- Default warm: `3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.21 ms inside (video push 2.20, audio pull 0.00, max 13.2), 0.31 ms in Premiere between callbacks; 240 audio calls, fetched on the audio thread in 0.153 s (plus 8.746 s waiting for the video)`
+- Audio off cold: `3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.23 ms inside (video push 2.22, audio pull 0.00, max 8.7), 0.31 ms in Premiere between callbacks; 0 audio calls`
+- Audio off warm: `3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.20 ms inside (video push 2.19, audio pull 0.00, max 6.0), 0.30 ms in Premiere between callbacks; 0 audio calls`
+- Serial audio cold: `3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.74 ms inside (video push 2.70, audio pull 0.03, max 14.4), 0.55 ms in Premiere between callbacks; 240 audio calls`
+- Serial audio warm: `3600 callbacks on 1 thread(s), at most 1 at once; per callback 2.93 ms inside (video push 2.88, audio pull 0.04, max 17.4), 0.34 ms in Premiere between callbacks; 240 audio calls`
+
+**Result:** on an idle PC, the gap is closed. Reflekt's `bench-b1` with the default audio thread (9.34–9.41 s, AME `00:00:09`) matches Premiere's warm H.264 hardware export (`00:00:09`), and Premiere's audio fetch on the audio thread took only 0.15 s total (not 7.7 s). Disabling audio changed Reflekt by `< 0.1 s` while Premiere dropped ~1 s (`00:00:09` → `00:00:08`).
