@@ -168,7 +168,15 @@ TEST_CASE("loudnorm brings the sound to its target, back at the encoder's sample
 
 TEST_CASE("same scene + same frames => identical encoded packets (host parity basis)") {
     // Matroska stamps random UIDs into every file, so compare the packets, not the file.
-    auto s = simple_scene("libx264", {{"options", {{"preset", "veryfast"}}}, {"global", {{"threads", 1}}}}, "matroska", "flac");
+    // x264 runs without its assembly ("no-asm"). On a processor with AVX-512, x264's
+    // AVX-512 code depends on memory nobody wrote, so the same frames encode slightly
+    // differently from run to run: one CI run in about 85 failed here on Windows, and on
+    // a Linux PC with AVX-512, 7 encodes in 11 differed. Reflekt's frames were byte for
+    // byte the same each time, and with glibc filling new memory (MALLOC_PERTURB_) or x264
+    // held to AVX2, every encode matched. This test checks Reflekt's side, so it keeps
+    // x264's own variation out.
+    auto s = simple_scene("libx264", {{"options", {{"preset", "veryfast"}, {"x264-params", "no-asm=1"}}}, {"global", {{"threads", 1}}}},
+                          "matroska", "flac");
     auto a = out_path("det-a.mkv"), b = out_path("det-b.mkv");
     REQUIRE(encode(s, a).finish == RK_OK);
     REQUIRE(encode(s, b).finish == RK_OK);
