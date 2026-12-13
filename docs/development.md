@@ -99,7 +99,7 @@ scripts\build-installer.ps1
 
 This stages the build and creates `build\installer\Reflekt-<version>-setup.exe` with Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 
-Installed copies update themselves from this repository's GitHub releases: they download a signed update in the background and install it when Reflekt closes, or show an Update button if automatic installs are off. To publish a version, raise `REFLEKT_VERSION`, merge it into `main`, and run `scripts\release\release.ps1 -Notes "What changed"`. Signing key, release steps and details are in [docs/updates.md](updates.md).
+Installed copies update themselves from this repository's GitHub releases: they download a signed update in the background and install it when Reflekt closes, or show an Update button if automatic installs are off. To publish a version, raise `REFLEKT_VERSION`, merge it into `main`, and run `scripts\release\release.ps1 -Notes "What changed"`. Signing key, release steps and details are in [docs/updates.md](updates.md). The **Reflekt release** workflow can do the same on GitHub's runners, with optional code signing: see [release-on-github](release-on-github.md).
 
 ## Reflekt Studio
 Studio builds when Qt 6.8 is in `third_party/qt/6.8.3/msvc2022_64` (or pass `-DREFLEKT_QT_DIR=...`); `windeployqt` puts the Qt runtime next to it.
