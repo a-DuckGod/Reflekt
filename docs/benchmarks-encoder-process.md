@@ -34,3 +34,36 @@ Start-up of the encoder process: 0.06 to 0.25 s per export.
 ## LGPL FFmpeg 8.1 (BtbN win64 lgpl-shared)
 
 Has every encoder the presets use except **libx264** and **libx265**: SVT-AV1, libaom, NVENC, AMF and Quick Sync (H.264, HEVC, AV1), ProRes, DNxHR, FFV1, AAC, MP3, FLAC, Opus, VP9.
+
+## x264 and x265 at the settings where the hand-over costs the most
+
+Same 4-vCPU Windows runner (four runners, each case's two sides on one machine), moving synthetic picture, no audio, output discarded, CRF 23 for ultrafast/superfast and 18 for medium, median of 5 alternating runs. "Float in" is the 16 bytes per pixel VUYA frame Premiere hands to 4:2:2 and 4:4:4 scenes; "P010 in" is what it hands to 10-bit 4:2:0.
+
+| Encoder and preset | Size | Frames in → out | Inside | Separate process | Slower by |
+|---|---|---|---|---|---|
+| x264 ultrafast | 1080p | 8-bit 4:2:0 | 200 fps | 181 fps | 11% |
+| x264 ultrafast | 1080p | P010 → 10-bit 4:2:0 | 148 fps | 135 fps | 10% |
+| x264 ultrafast | 1080p | float → 10-bit 4:2:2 | 144 fps | 113 fps | 27% |
+| x264 ultrafast | 1080p | float → 10-bit 4:4:4 | 92 fps | 76 fps | 22% |
+| x264 ultrafast | 4K | 8-bit 4:2:0 | 47.6 fps | 43.6 fps | 9% |
+| x264 ultrafast | 4K | P010 → 10-bit 4:2:0 | 36.8 fps | 33.3 fps | 11% (noisy) |
+| x264 ultrafast | 4K | float → 10-bit 4:2:2 | 34.3 fps | 28.0 fps | 23% |
+| x264 ultrafast | 4K | float → 10-bit 4:4:4 | 23.5 fps | 18.2 fps | 29% |
+| x264 superfast | 1080p | 8-bit 4:2:0 | 125 fps | 140 fps | too noisy to read |
+| x264 superfast | 4K | P010 → 10-bit 4:2:0 | 28.6 fps | 28.2 fps | 1% |
+| x264 superfast | 4K | float → 10-bit 4:2:2 | 28.2 fps | 24.7 fps | 14% |
+| x264 medium | 1080p | 8-bit 4:2:0 | 60.1 fps | 59.2 fps | 2% |
+| x264 medium | 4K | P010 → 10-bit 4:2:0 | 11.9 fps | 11.7 fps | 2% |
+| x264 medium | 4K | float → 10-bit 4:2:2 | 9.4 fps | 8.7 fps | 8% |
+| x265 ultrafast | 1080p | P010 → 10-bit 4:2:0 | 100 fps | 96 fps | 4% |
+| x265 ultrafast | 1080p | float → 10-bit 4:2:2 | 52.3 fps | 49.4 fps | 6% |
+| x265 ultrafast | 1080p | float → 10-bit 4:4:4 | 43.8 fps | 41.6 fps | 6% |
+| x265 ultrafast | 4K | P010 → 10-bit 4:2:0 | 16.7 fps | 16.3 fps | 3% |
+| x265 ultrafast | 4K | float → 10-bit 4:2:2 | 20.1 fps | 18.8 fps | 7% |
+| x265 ultrafast | 4K | float → 10-bit 4:4:4 | 11.9 fps | 11.3 fps | 6% |
+| x265 medium | 1080p | P010 → 10-bit 4:2:0 | 25.2 fps | 24.7 fps | 2% |
+| x265 medium | 4K | float → 10-bit 4:2:2 | 5.3 fps | 5.0 fps | 5% |
+
+The extra time per frame follows the copy into shared memory: about 0.2 ms for 1080p 8-bit, 0.5 ms for 1080p P010, 1.6 to 2.8 ms for 1080p float, 2.5 ms for 4K P010 and 7 to 12 ms for 4K float. x265 hides much of it, because its own threads keep working while the host copies; x264 ultrafast finishes a frame so fast that the copy shows almost in full.
+
+The float frames are the expensive case, as with ProRes in Media Encoder. Converting them to 16-bit (8 bytes per pixel) or straight to the output's planar layout (4 bytes per pixel for 10-bit 4:2:2) before the hand-over would cut that copy to a half or a quarter.
