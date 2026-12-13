@@ -100,7 +100,7 @@ AE sends all sound first is unmeasured. `UserAudioOptionsDialog` and `ReportInfo
 from a render thread are also unchecked.
 
 ### 14. Platforms (Info)
-The PiPL has an ARM64 entry, but the core DLL is x64 only and PR 22's SSSE3 code doesn't
+The PiPL has an ARM64 entry, but the core DLL is x64 only and the SSE4.1 pixel converter (PR 22) doesn't
 build for ARM64, so Windows on Arm AE (25.6+) can't use Reflekt yet. macOS isn't supported
 (the host layer is Win32).
 
