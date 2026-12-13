@@ -1404,6 +1404,12 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                 // after 10 s unless the scene sets its own timeout.
                 if (!av_dict_get(popts, "rw_timeout", nullptr, 0) && !av_dict_get(popts, "timeout", nullptr, 0))
                     av_dict_set(&popts, "rw_timeout", "10000000", 0);
+                // SRT in live mode drops what it hasn't sent yet when the socket closes, and
+                // the encoders hand over their last second or so all at once at the end: the
+                // stream's ending was cut off. Wait up to 5 s for it unless the scene says.
+                const char* proto = avio_find_protocol_name(t->url.c_str());
+                if (proto && strcmp(proto, "srt") == 0 && !av_dict_get(popts, "linger", nullptr, 0))
+                    av_dict_set(&popts, "linger", "5", 0);
             }
             int r = avio_open2(&t->oc->pb, t->url.c_str(), AVIO_FLAG_WRITE, &t->oc->interrupt_callback, &popts);
             av_dict_free(&popts);

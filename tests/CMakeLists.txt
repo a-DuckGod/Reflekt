@@ -10,6 +10,7 @@ add_executable(reflekt-tests
   test_frame_pool.cpp
   test_superwhite.cpp
   test_robustness.cpp
+  test_streaming.cpp
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
 )
