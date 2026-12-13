@@ -20,6 +20,7 @@ json findings_to_json(const std::vector<Finding>& f) {
                        {"message", x.message},
                        {"overridable", x.overridable},
                        {"overridden", x.overridden}});
+        if (!x.replacement.empty()) arr.back()["replacement"] = x.replacement;
     }
     return arr;
 }

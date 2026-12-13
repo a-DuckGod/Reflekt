@@ -3,6 +3,7 @@ add_executable(reflekt-tests
   test_scene.cpp
   test_tokens_store.cpp
   test_validate.cpp
+  test_library.cpp
   test_encode.cpp
   test_transcode.cpp
   test_errors.cpp

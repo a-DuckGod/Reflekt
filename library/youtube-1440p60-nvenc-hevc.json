@@ -1,16 +1,17 @@
 {
   "schemaVersion": 1,
   "id": "7e000000-0000-4000-8000-000000000002",
-  "name": "YouTube 1440p60 · NVENC HEVC",
-  "description": "Scales to 1440p (aspect kept) and encodes HEVC 10-bit at CQ 19 / 60 Mb/s ceiling. Uploading 1440p makes YouTube use its higher-quality VP9/AV1 ladder even for viewers who watch at 1080p.",
+  "name": "YouTube 1440p60 · HEVC",
+  "description": "Scales to 1440p (aspect kept) and encodes HEVC 10-bit at CQ 19 / 60 Mb/s ceiling. Uploading 1440p makes YouTube use its higher-quality VP9/AV1 ladder even for viewers who watch at 1080p. Without an NVIDIA card, Reflekt makes the same HEVC with AMD AMF, Intel Quick Sync or x265 on the processor, set to match.",
   "tags": [
     "youtube",
     "1440p60",
-    "nvenc"
+    "nvenc",
+    "gpu"
   ],
-  "revision": 1,
+  "revision": 2,
   "createdAt": "2026-10-17T00:00:00Z",
-  "modifiedAt": "2026-10-17T00:00:00Z",
+  "modifiedAt": "2026-12-13T00:00:00Z",
   "createdWith": "Reflekt library",
   "quick": {
     "platform": "youtube",

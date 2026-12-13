@@ -121,7 +121,10 @@ RK_API rk_result   RK_CALL rk_scene_load_from_store(rk_context* ctx, const char*
 RK_API void        RK_CALL rk_scene_destroy(rk_scene* scene);
 /* Migrated JSON at current schemaVersion. */
 RK_API const char* RK_CALL rk_scene_to_json(rk_scene* scene);
-/* Validation findings: [{"severity":"error|warning|info","nodeId":"...","code":"...","message":"...","overridable":true}] */
+/* Validation findings: [{"severity":"error|warning|info","nodeId":"...","code":"...","message":"...","overridable":true}]
+   A hardware encoder that can't run on this PC and has a stand-in (the same codec on another GPU vendor
+   or the processor) gives an info finding {"code":"I_ENCODER_FALLBACK","replacement":"hevc_amf",...}
+   instead of an error; rk_scene_summary, rk_scene_host_hints_json and the export use the stand-in. */
 RK_API const char* RK_CALL rk_scene_validate_json(rk_scene* scene, const rk_stream_info* host_video,
                                                   const rk_audio_info* host_audio);
 /* One-line human summary for the host UI, e.g. "HEVC NVENC · CQ 19 · MP4 · 10-bit · AAC 320k". */

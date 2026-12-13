@@ -7,6 +7,8 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -69,5 +71,25 @@ std::vector<json> findings(const json& scene);
 bool has_finding(const std::vector<json>& f, const std::string& code, const std::string& severity = "");
 std::string md5_file(const std::string& path);
 bool usable_encoder(const std::string& name);
+
+// ---- built-in presets (library/) ----
+std::vector<std::string> library_files();  // file names, sorted
+json library_scene(const std::string& file);
+
+// Pretends this PC has other graphics cards: while alive, the hardware probe says every
+// NVENC/AMF/Quick Sync H.264, HEVC and AV1 encoder can't run, except those in `usable`.
+// The real answers come back when it goes. GitHub's runners have no GPU, so this is how
+// the tests reach the fallback paths for each vendor.
+class FakeHardware {
+public:
+    explicit FakeHardware(const std::vector<std::string>& usable = {});
+    ~FakeHardware();
+    FakeHardware(const FakeHardware&) = delete;
+    FakeHardware& operator=(const FakeHardware&) = delete;
+
+private:
+    // name -> the probe's cached (usable, reason) before, or nothing when it had none
+    std::map<std::string, std::optional<std::pair<bool, std::string>>> saved_;
+};
 
 }  // namespace th
