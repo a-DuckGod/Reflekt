@@ -75,6 +75,12 @@ bool Node::flag(const char* key, bool def) const {
     return it != data.end() && it->is_boolean() ? it->get<bool>() : def;
 }
 
+bool network_realtime(const Node& n) {
+    const std::string url = n.str("url");
+    const bool http = url.starts_with("http://") || url.starts_with("https://");
+    return n.flag("realtime", !http);
+}
+
 double size_target_mb(const Node& n) {
     auto g = n.data.find("global");
     if (g == n.data.end() || !g->is_object()) return 0;

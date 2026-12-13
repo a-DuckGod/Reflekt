@@ -833,13 +833,48 @@ int io_interrupt(void* opaque) {
     return t->dead || (t->ex && (t->ex->cancelled || t->ex->failed)) ? 1 : 0;
 }
 
+// A real-time output may send this much of the video ahead of the clock (as ffmpeg's
+// -readrate_initial_burst does), so the server has something to start from.
+constexpr std::chrono::milliseconds kRealtimeBurst{500};
+// A non-fatal real-time output this far behind the clock, with its queue filling up,
+// is a server that can't keep up: it's dropped rather than slowing every output down.
+constexpr std::chrono::seconds kRealtimeGiveUp{5};
+
 // Network writer: drains the target's packet queue so a slow server only ever
-// delays its own output.
+// delays its own output. A real-time output sends each packet when the clock reaches
+// its time in the video, counted from the first packet.
 void network_writer(rk_export* ex, MuxTarget* t) {
     Logger::set_current_phase(RK_PHASE_ENCODE);
     PacketPtr p;
+    bool anchored = false;
+    Clock::time_point wall0;
+    double media0 = 0;
     while (t->packets->pop(p)) {
         if (t->dead) continue;  // drain without writing
+        if (t->realtime && !ex->cancelled && !ex->failed) {
+            const int64_t ts = p->dts != AV_NOPTS_VALUE ? p->dts : p->pts;
+            if (ts != AV_NOPTS_VALUE) {
+                const double media = ts * av_q2d(t->oc->streams[p->stream_index]->time_base);
+                if (!anchored) {
+                    anchored = true;
+                    wall0 = Clock::now();
+                    media0 = media;
+                }
+                const auto due = wall0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(media - media0)) -
+                                 kRealtimeBurst;
+                // Short sleeps, so a cancel or a failure isn't held up by a long wait.
+                for (auto now = Clock::now(); now < due; now = Clock::now()) {
+                    if (ex->cancelled || ex->failed || t->dead) break;
+                    std::this_thread::sleep_for(std::min<Clock::duration>(due - now, std::chrono::milliseconds(50)));
+                }
+                if (!t->fail_on_error && Clock::now() - due > kRealtimeGiveUp && t->packets->size() > t->packets->capacity() / 2) {
+                    t->dead = true;
+                    ex->ctx->log.log(RK_LOG_WARN, "output {} can't keep up with real time ({} s behind); continuing without it", t->url,
+                                     std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - due).count());
+                    continue;
+                }
+            }
+        }
         std::lock_guard lk(t->mu);
         int r = av_interleaved_write_frame(t->oc, p.get());
         p.reset();
@@ -873,6 +908,11 @@ bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
             if (t->fail_on_error) {
                 // The export depends on this output: wait for it (back-pressure).
                 if (!t->packets->push(std::move(p))) return false;
+            } else if (t->realtime) {
+                // Sending at real-time pace holds the queue full on purpose: wait for room. A
+                // server that falls behind is dropped by the writer, which then drains the
+                // queue, so this never waits on a dead output.
+                t->packets->push(std::move(p));
             } else if (!t->packets->try_push(std::move(p))) {
                 t->dead = true;
                 t->packets->close();
@@ -1300,6 +1340,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                 t->url = o->str("url");
                 t->is_file = false;
                 t->fail_on_error = o->data.value("failExportOnError", false);
+                t->realtime = network_realtime(*o);
             }
             const char* fmt = ((ex->flags & RK_EXPORT_NULL_OUTPUT) && o->type == NodeType::OutputFile) || discard ? "null" : nullptr;
             std::string mf = rm.muxer->str("format");
@@ -1449,7 +1490,10 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
         ctx->log.log(RK_LOG_INFO, "output {} ({}, {} streams)", t->url, t->oc->oformat->name, t->oc->nb_streams);
         if (t->output->type == NodeType::OutputNetwork && ex->pass != 1) {
             // ~10 s of packets at 60 fps with audio; beyond that a non-fatal output is dropped.
-            t->packets = std::make_unique<BoundedQueue<PacketPtr>>(1500);
+            // A real-time output keeps its queue full, and the export can't finish until the
+            // queue is sent: ~2 s of packets is enough to smooth out the encoders.
+            t->packets = std::make_unique<BoundedQueue<PacketPtr>>(t->realtime ? 256 : 1500);
+            if (t->realtime) ctx->log.log(RK_LOG_INFO, "output {} sends at real-time pace", t->url);
             t->writer = std::thread(network_writer, ex.get(), t.get());
         }
     }
