@@ -305,8 +305,8 @@ void add_video_side_data(AVCodecContext* enc, const Node& n) {
         if (auto* e = av_frame_side_data_new(&enc->decoded_side_data, &enc->nb_decoded_side_data,
                                              AV_FRAME_DATA_CONTENT_LIGHT_LEVEL, sizeof(AVContentLightMetadata), 0)) {
             auto* cl = reinterpret_cast<AVContentLightMetadata*>(e->data);
-            cl->MaxCLL = sd["contentLight"].value("maxCLL", 0u);
-            cl->MaxFALL = sd["contentLight"].value("maxFALL", 0u);
+            cl->MaxCLL = (unsigned)std::clamp<long long>(whole_or(sd["contentLight"], "maxCLL", 0), 0, 65535);
+            cl->MaxFALL = (unsigned)std::clamp<long long>(whole_or(sd["contentLight"], "maxFALL", 0), 0, 65535);
         }
     }
 }
@@ -618,9 +618,9 @@ bool build_chain(rk_export* ex, ChainRt& c) {
             e->field_order = ex->video.field_order == RK_FIELD_TFF ? AV_FIELD_TT : AV_FIELD_BB;
             e->flags |= AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME;
         }
-        if (g.contains("g")) e->gop_size = g["g"].get<int>();
-        if (g.contains("bf")) e->max_b_frames = g["bf"].get<int>();
-        if (g.contains("slices")) e->slices = g["slices"].get<int>();
+        if (g.contains("g")) e->gop_size = int_or(g["g"], e->gop_size);
+        if (g.contains("bf")) e->max_b_frames = int_or(g["bf"], e->max_b_frames);
+        if (g.contains("slices")) e->slices = int_or(g["slices"], e->slices);
         if (g.contains("codecTag")) {
             std::string t = g["codecTag"].get<std::string>() + "    ";
             e->codec_tag = MKTAG(t[0], t[1], t[2], t[3]);
@@ -639,7 +639,7 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     // HQX 35 -> 124, FFV1 29 -> 63, same packets. A few encoders lay the frame out by
     // thread (mpeg2video, mpeg4 and mjpeg add slices), so their files differ from a
     // one-thread encode: a scene that needs those exact bytes sets "threads": 1.
-    if (g.contains("threads")) e->thread_count = g["threads"].get<int>();
+    if (g.contains("threads")) e->thread_count = int_or(g["threads"], 0);
     else e->thread_count = 0;  // 0 = one per logical core, at most 16
     for (const char* k : {"bitrate", "maxrate", "bufsize"}) {
         if (!g.contains(k)) continue;
@@ -1277,7 +1277,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
             }
         } else {
             const json& tracks = ch.input->data.value("tracks", json("mix"));
-            int want = tracks.is_array() && !tracks.empty() ? tracks[0].get<int>() : -1;
+            int want = tracks.is_array() && !tracks.empty() ? int_or(tracks[0], -1) : -1;
             if (tracks.is_array() && tracks.size() > 1)
                 ctx->log.log(RK_LOG_WARN, "{}: mixing several host tracks into one input is not supported yet; using track {}", ch.input->label, want);
             for (size_t a = 0; a < ex->audio_in.size(); ++a)
