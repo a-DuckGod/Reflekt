@@ -5,11 +5,14 @@
 #include "log.h"
 #include "scene.h"
 
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 
 struct AVCodec;
 
@@ -20,13 +23,34 @@ struct rk_context {
     rk::FfmpegInfo ffmpeg;
 
     std::mutex mu;
-    std::string last_error;
-    std::string scratch;  // backing storage for strings returned through the C ABI
     std::string caps_json;
+
+    // What a call hands back through the C ABI (strings, and the reason it failed) is kept per
+    // calling thread: hosts share one context between threads (Reflekt Transcode probes many
+    // files at once on a pool), and one thread's call must not replace another's answer.
+    struct Returned {
+        std::string scratch;     // backing storage for strings returned through the C ABI
+        std::string last_error;  // rk_context_last_error
+    };
+    Returned& returned();  // the calling thread's
+    const uint64_t serial = next_serial();
 
     struct HwProbe { bool usable = false; std::string reason; };
     std::map<std::string, HwProbe> hw_probe;  // encoder name -> result (cached per process)
+
+private:
+    static uint64_t next_serial() {
+        static std::atomic<uint64_t> n{0};
+        return ++n;
+    }
 };
+
+// One slot per context the thread has called, freed when the thread ends. Keyed by a serial
+// number rather than the address, so a new context at a freed one's address starts empty.
+inline rk_context::Returned& rk_context::returned() {
+    thread_local std::unordered_map<uint64_t, Returned> mine;
+    return mine[serial];
+}
 
 struct rk_scene {
     rk_context* ctx = nullptr;

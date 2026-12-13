@@ -5,9 +5,11 @@
 #include "helpers.h"
 
 #include "../plugin/ae/src/ae_bridge.h"
+#include "ae_pixels_reference.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -209,6 +211,79 @@ TEST_CASE("conversion between depths, row strides and padding") {
     argb_to_bgra(fsrc, 32, 2, 1, Depth::F32, AlphaMode::Premultiplied, false, back, 8, Depth::U8);
     CHECK(V8(back, back + 4) == V8{0, 255, 128, 255});
     CHECK(V8(back + 4, back + 8) == V8{255, 0, 0, 255});
+}
+
+
+TEST_CASE("pixel fast paths give the same bytes as the plain formulas") {
+    const Depth depths[] = {Depth::U8, Depth::U16, Depth::F32};
+    const AlphaMode modes[] = {AlphaMode::Premultiplied, AlphaMode::Straight};
+    // Every 8-bit alpha against every 8-bit value: 256 rows of 256 pixels, each pixel {a, c, 255-c, c^0x5a}.
+    {
+        const int W = 256, H = 256;
+        std::vector<uint8_t> src((size_t)W * H * 4);
+        for (int a = 0; a < H; ++a)
+            for (int c = 0; c < W; ++c) {
+                uint8_t* p = &src[((size_t)a * W + c) * 4];
+                p[0] = (uint8_t)a, p[1] = (uint8_t)c, p[2] = (uint8_t)(255 - c), p[3] = (uint8_t)(c ^ 0x5a);
+            }
+        for (auto m : modes)
+            for (bool keep : {false, true})
+                for (auto dd : depths) {
+                    const size_t rb = (size_t)W * bytes_per_pixel(dd);
+                    std::vector<uint8_t> want(rb * H), got(rb * H);
+                    ref::argb_to_bgra(src.data(), W * 4, W, H, Depth::U8, m, keep, want.data(), rb, dd);
+                    argb_to_bgra(src.data(), W * 4, W, H, Depth::U8, m, keep, got.data(), rb, dd);
+                    INFO("8-bit to depth " << (int)dd << ", keep " << keep << ", straight " << (m == AlphaMode::Straight));
+                    CHECK(want == got);
+                }
+    }
+    // Every 16-bit alpha with the edge values, keeping the alpha (where the division happens).
+    {
+        const int W = 32769;
+        const uint16_t values[][3] = {{0, 1, 2}, {16383, 16384, 16385}, {32767, 32768, 32769}, {40000, 65534, 65535}};
+        for (const auto& v : values) {
+            std::vector<uint16_t> src((size_t)W * 4), want(src.size()), got(src.size());
+            for (int a = 0; a < W; ++a) {
+                src[a * 4] = (uint16_t)a;
+                for (int k = 0; k < 3; ++k) src[a * 4 + 1 + k] = v[k];
+            }
+            ref::argb_to_bgra(src.data(), W * 8, W, 1, Depth::U16, AlphaMode::Premultiplied, true, want.data(), W * 8, Depth::U16);
+            argb_to_bgra(src.data(), W * 8, W, 1, Depth::U16, AlphaMode::Premultiplied, true, got.data(), W * 8, Depth::U16);
+            INFO("16-bit values " << v[0] << ", " << v[1] << ", " << v[2]);
+            CHECK(want == got);
+        }
+    }
+    // Random frames at every depth, with odd widths (the tails after the vector loops) and padded
+    // rows. 16-bit values go past AE's 32768 and floats outside 0..1, as bad data might.
+    uint32_t seed = 12345;
+    auto rnd = [&] { return seed = seed * 1664525u + 1013904223u; };
+    for (auto sd : depths)
+        for (int w : {1, 3, 7, 64, 333}) {
+            const int h = 5;
+            const size_t srb = (size_t)w * bytes_per_pixel(sd) + 12;
+            std::vector<uint8_t> src(srb * h);
+            for (int y = 0; y < h; ++y)
+                for (int i = 0; i < w * 4; ++i) {
+                    uint8_t* row = &src[y * srb];
+                    const uint32_t r = rnd() >> 8;
+                    // Even rows: opaque runs with a see-through pixel every ninth; odd rows: a third opaque.
+                    const bool opaque = i % 4 == 0 && (y % 2 == 0 ? (i / 4) % 9 != 4 : r % 3 == 0);
+                    if (sd == Depth::U8) row[i] = (uint8_t)(opaque ? 255 : r);
+                    else if (sd == Depth::U16) reinterpret_cast<uint16_t*>(row)[i] = (uint16_t)(opaque ? 32768 : r % 40000);
+                    else reinterpret_cast<float*>(row)[i] = (float)(r % 3000) / 2000.0f - 0.25f;
+                }
+            for (auto m : modes)
+                for (bool keep : {false, true})
+                    for (auto dd : depths) {
+                        const size_t drb = (size_t)w * bytes_per_pixel(dd) + 8;
+                        std::vector<uint8_t> want(drb * h, 0xcd), got(drb * h, 0xcd);
+                        ref::argb_to_bgra(src.data(), srb, w, h, sd, m, keep, want.data(), drb, dd);
+                        argb_to_bgra(src.data(), srb, w, h, sd, m, keep, got.data(), drb, dd);
+                        INFO("depth " << (int)sd << " to " << (int)dd << ", width " << w << ", keep " << keep
+                                      << ", straight " << (m == AlphaMode::Straight));
+                        CHECK(want == got);
+                    }
+        }
 }
 
 TEST_CASE("AE sound -> float") {

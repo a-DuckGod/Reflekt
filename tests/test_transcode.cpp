@@ -3,7 +3,9 @@
 
 #include <doctest/doctest.h>
 
+#include <atomic>
 #include <filesystem>
+#include <mutex>
 #include <fstream>
 #include <thread>
 
@@ -283,6 +285,60 @@ TEST_CASE("transcode: a few damaged packets are skipped, the rest is encoded") {
     REQUIRE_MESSAGE(r.r == RK_OK, r.error);
     auto frames = std::stoll(ffprobe(out)["streams"][0]["nb_read_frames"].get<std::string>());
     CHECK(frames > 150);  // most of the 200 frames survive
+}
+
+TEST_CASE("probe: threads sharing a context each get their own answer and error") {
+    // Reflekt Transcode probes every dropped file at once on a thread pool, through one context,
+    // while its window reads scenes through the same context.
+    auto good = make_source("probe-mt.mkv", "-f lavfi -i testsrc2=size=320x180:rate=30 -t 0.5 -c:v ffv1");
+    auto bad = out_path("probe-mt-bogus.mkv");
+    {
+        FILE* f = _wfopen(fs::path(std::u8string(bad.begin(), bad.end())).c_str(), L"wb");
+        REQUIRE(f);
+        fputs("not a video", f);
+        fclose(f);
+    }
+    std::atomic<bool> go{false};
+    std::mutex mu;
+    std::vector<std::string> problems;
+    auto note = [&](std::string what) {
+        std::lock_guard lk(mu);
+        if (problems.size() < 5) problems.push_back(std::move(what));
+    };
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 6; ++t)
+        threads.emplace_back([&, t] {
+            while (!go) std::this_thread::yield();
+            for (int i = 0; i < 25; ++i) {
+                if ((t + i) % 3 == 0) {
+                    // Reading what the call returned, after other threads have made calls of their own.
+                    const char* j = rk_media_probe_json(ctx(), good.c_str());
+                    if (!j) {
+                        note("a good file failed: " + std::string(rk_context_last_error(ctx())));
+                        continue;
+                    }
+                    std::this_thread::yield();
+                    auto p = json::parse(j, nullptr, false);
+                    if (p.is_discarded() || !p.contains("video") || p["video"]["width"] != 320)
+                        note(std::string("a good file's answer was someone else's: ") + std::string(j).substr(0, 80));
+                } else if ((t + i) % 3 == 1) {
+                    if (rk_media_probe_json(ctx(), bad.c_str())) {
+                        note("a bogus file probed fine");
+                        continue;
+                    }
+                    std::this_thread::yield();
+                    const std::string err = rk_context_last_error(ctx());
+                    if (err.find("probe-mt-bogus.mkv") == std::string::npos) note("the bogus file's error was someone else's: " + err);
+                } else {
+                    const char* l = rk_store_list_json(ctx());
+                    std::this_thread::yield();
+                    if (json::parse(l, nullptr, false).is_discarded()) note("the scene list didn't parse");
+                }
+            }
+        });
+    go = true;
+    for (auto& th : threads) th.join();
+    CHECK_MESSAGE(problems.empty(), (problems.empty() ? std::string() : problems.front()));
 }
 
 TEST_CASE("transcode: a file that isn't media fails with a readable reason") {
