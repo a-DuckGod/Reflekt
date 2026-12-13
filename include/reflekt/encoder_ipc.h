@@ -29,6 +29,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -175,6 +176,10 @@ inline SlotLayout slot_layout(int pix, int width, int height) {
 // 256 MB of frames, 2 to 8), plus the one the host is writing and the one being encoded.
 inline uint32_t slot_count(size_t slot_bytes) {
     const size_t queued = std::clamp<size_t>((256ull << 20) / std::max<size_t>(slot_bytes, 1), 2, 8);
+    if (const char* e = getenv("REFLEKT_OOP_SLOTS")) {  // EXPERIMENT (benchmark only), removed before merging
+        const int n = atoi(e);
+        if (n >= 2) return (uint32_t)std::min<size_t>((size_t)n, kMaxSlots);
+    }
     return (uint32_t)std::min<size_t>(queued + 2, kMaxSlots);
 }
 

@@ -70,10 +70,13 @@ WORST = [
 WALL = re.compile(r"wall=([\d.]+)s")
 STARTUP = re.compile(r"start-up ([\d.]+)s")
 COPY = re.compile(r"copy to shared memory ([\d.]+)s")
+SYNTH = re.compile(r"synthetic source ([\d.]+)s")
+PUSH = re.compile(r"push incl. back-pressure ([\d.]+)s")
 
 
-def run(cmd):
-    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
+def run(cmd, env=None):
+    full = dict(os.environ, **env) if env else None
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600, env=full)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -139,21 +142,28 @@ def verify(cli, scene, base_args, frames, work, cid):
     return row
 
 
-def measure(cli, scene, base_args, frames, runs, work, cid):
-    sides = {"in": {"wall": []}, "oop": {"wall": [], "startup": [], "copy": []}}
+def measure(cli, scene, base_args, frames, runs, work, cid, variants=None):
+    """variants: {name: env} for extra separate-process runs (experiments), reported as "oop-<name>"."""
+    variants = variants or {}
+    envs = {"in": None, "oop": None, **{f"oop-{k}": v for k, v in variants.items()}}
+    sides = {k: ({"wall": [], "synth": [], "push": []} if k == "in" else {"wall": [], "startup": [], "copy": [], "synth": [], "push": []}) for k in envs}
     errors = []
+    order = list(envs)
     for i in range(runs):
-        for side in (("in", "oop") if i % 2 == 0 else ("oop", "in")):
+        for side in (order if i % 2 == 0 else order[::-1]):
             cmd = [cli, "encode", scene, "--null", "-o", work / f"{cid}-{side}.out", "--frames", frames, "--fps", "60/1"] + base_args
-            if side == "oop":
+            if side != "in":
                 cmd.append("--out-of-process")
-            rc, so, se = run(cmd)
+            rc, so, se = run(cmd, envs[side])
             m = WALL.search(so)
             if rc != 0 or not m:
                 errors.append(f"{side}: exit {rc}: {(se or so).strip()[-500:]}")
                 continue
             sides[side]["wall"].append(float(m.group(1)))
-            if side == "oop":
+            for key, rx in (("synth", SYNTH), ("push", PUSH)):
+                if mm := rx.search(so):
+                    sides[side][key].append(float(mm.group(1)))
+            if side != "in":
                 sides[side]["startup"].append(float(STARTUP.search(so).group(1)))
                 sides[side]["copy"].append(float(COPY.search(so).group(1)))
     row = {"frames": frames, "errors": errors}
@@ -165,6 +175,9 @@ def measure(cli, scene, base_args, frames, runs, work, cid):
     if "in" in row and "oop" in row:
         row["ratio"] = row["oop"]["wall"] / row["in"]["wall"]
         row["copy_ms_per_frame"] = row["oop"]["copy"] / frames * 1000
+    for k in variants:
+        if "in" in row and f"oop-{k}" in row:
+            row[f"ratio-{k}"] = row[f"oop-{k}"]["wall"] / row["in"]["wall"]
     return row
 
 
@@ -177,8 +190,13 @@ def main():
     ap.add_argument("--cases", default="", help="comma-separated case ids to run (default: all)")
     ap.add_argument("--frames", type=int, default=0, help="frames per case instead of each case's own count")
     ap.add_argument("--verify-frames", type=int, default=0, help="before timing x264/x265, check the separate process writes the same file (this many frames)")
+    ap.add_argument("--oop-variants", default="", help='experiments: "name:VAR=1,VAR2=2;name2:VAR=3" extra separate-process runs with these environment variables')
     ap.add_argument("--shard", default="1/1", help="k/n: run only every n-th selected case, starting at the k-th")
     a = ap.parse_args()
+    variants = {}
+    for part in filter(None, a.oop_variants.split(";")):
+        name, _, kv = part.partition(":")
+        variants[name] = dict(x.split("=", 1) for x in kv.split(",") if x)
     cli = (ROOT / a.build / "bin" / f"reflekt-cli{EXE}").resolve()
     work = (ROOT / a.out).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -223,7 +241,7 @@ def main():
         frames = 10 if a.smoke else a.frames or frames
         print(f"worst {cid}: {title}", flush=True)
         scene = worst_scene(work, cid, enc, preset, crf, out_pix)
-        row = measure(cli, scene, ["--pix", pix, "--size", size, "--audio", "none"], frames, 1 if a.smoke else a.runs, work, cid)
+        row = measure(cli, scene, ["--pix", pix, "--size", size, "--audio", "none"], frames, 1 if a.smoke else a.runs, work, cid, variants)
         row["title"] = title
         res["worst"][cid] = row
         print("  " + json.dumps({k: v for k, v in row.items() if k != "title"}), flush=True)

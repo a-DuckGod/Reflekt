@@ -184,6 +184,7 @@ int wmain(int argc, wchar_t** argv) {
         });
 
         bool finished = false, refused = false;
+        const bool copy_slots = getenv("REFLEKT_OOP_COPY") != nullptr;  // EXPERIMENT (benchmark only)
         while (rkipc::receive(video, type, payload)) {
             if (type == rkipc::Msg::PushVideo && payload.size() == sizeof(rkipc::VideoMsg)) {
                 rkipc::VideoMsg m{};
@@ -199,13 +200,15 @@ int wmain(int argc, wchar_t** argv) {
                     f.planes[p] = slots.slot(m.slot) + m.offsets[p];
                     f.strides[p] = m.strides[p];
                 }
-                if (m.shared) {  // the core reads the slot in place and gives it back when done
-                    f.flags = RK_FRAME_KEEP_REFERENCE | RK_FRAME_SHARED_LAYOUT;
+                const bool keep = m.shared && !copy_slots;
+                if (m.shared) f.flags = RK_FRAME_SHARED_LAYOUT;
+                if (keep) {  // the core reads the slot in place and gives it back when done
+                    f.flags |= RK_FRAME_KEEP_REFERENCE;
                     f.release = &rkipc::FrameSlots::release_frame;
                     f.release_user = slots.release_user(m.slot);
                 }
                 const rk_result r = rk_export_push_video(ex, &f);
-                if (!m.shared) slots.release(m.slot);  // copied by the core
+                if (!keep) slots.release(m.slot);  // copied by the core
                 if (r != RK_OK) {
                     refused = true;
                     const std::string e = rk_export_last_error(ex);

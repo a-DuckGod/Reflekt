@@ -54,11 +54,12 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           # "[oop: av1,x264 frames=900 runs=5]" in the pushed commit's message narrows the run.
-          $m = [regex]::Match($env:MESSAGE, '\[oop:\s*([a-z0-9,-]+)(?:\s+frames=(\d+))?(?:\s+runs=(\d+))?\]')
+          $m = [regex]::Match($env:MESSAGE, '\[oop:\s*([a-z0-9,-]+)(?:\s+frames=(\d+))?(?:\s+runs=(\d+))?(?:\s+variants=([^\]\s]+))?\]')
           $extra = @()
           if ($m.Success) {
             $extra += @('--cases', $m.Groups[1].Value)
             if ($m.Groups[2].Success) { $extra += @('--frames', $m.Groups[2].Value) }
+            if ($m.Groups[4].Success) { $extra += @('--oop-variants', $m.Groups[4].Value) }
           }
           $runs = if ($m.Success -and $m.Groups[3].Success) { $m.Groups[3].Value } else { '3' }
           python tests/bench/oop_bench.py --build build --out build/oop-bench --runs $runs --verify-frames 40 --shard ${{ matrix.shard }}/4 @extra
