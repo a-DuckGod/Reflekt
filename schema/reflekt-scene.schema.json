@@ -171,7 +171,7 @@
           "type": "object",
           "properties": {
             "tracks": {
-              "description": "Host tracks this input reacts to. 'mix' = the host's master mix.",
+              "description": "Host tracks this input reacts to. 'mix' = the host's master mix. In Premiere, track n is channels 2n+1 and 2n+2 of a Multichannel audio master.",
               "oneOf": [
                 { "const": "mix" },
                 { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 }

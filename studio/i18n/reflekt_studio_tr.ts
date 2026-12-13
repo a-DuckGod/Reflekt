@@ -1023,8 +1023,8 @@
     </message>
     <message>
         <location filename="../qml/Inspector.qml" line="384"/>
-        <source>Premiere currently hands exporters the sequence mix only; per-track inputs are skipped there.</source>
-        <translation>Premiere şu anda dışa aktarıcılara yalnızca sekans miksini veriyor; iz başına girişler orada atlanır.</translation>
+        <source>In Premiere, set the sequence&apos;s audio master to Multichannel and route each track to a channel pair: track n is master channels 2n+1 and 2n+2 (track 0 = channels 1-2).</source>
+        <translation>Premiere&apos;de sekansın ana ses kanalını Çok Kanallı (Multichannel) yapın ve her izi bir kanal çiftine yönlendirin: n numaralı iz, ana kanalların 2n+1 ve 2n+2&apos;sidir (iz 0 = kanal 1-2).</translation>
     </message>
     <message>
         <location filename="../qml/Inspector.qml" line="385"/>
