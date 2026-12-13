@@ -160,6 +160,8 @@ rk_result OopClient::finish() {
     return (rk_result)result;
 }
 
+OopClient::OopClient() = default;
+
 OopClient::~OopClient() {
     if (!finished_ && cancel_) SetEvent(cancel_);
     if (video_ && video_ != INVALID_HANDLE_VALUE) CloseHandle(video_);

@@ -19,7 +19,7 @@ class RemoteExport {
 public:
     static bool wanted();
 
-    explicit RemoteExport(Core& core) : c_(core) {}
+    explicit RemoteExport(Core& core);
     ~RemoteExport();  // cancels an unfinished export; the encoder process removes its partial files
     RemoteExport(const RemoteExport&) = delete;
     RemoteExport& operator=(const RemoteExport&) = delete;

@@ -20,7 +20,7 @@ struct OopTimes {
 
 class OopClient {
 public:
-    OopClient() = default;
+    OopClient();
     ~OopClient();
     OopClient(const OopClient&) = delete;
     OopClient& operator=(const OopClient&) = delete;

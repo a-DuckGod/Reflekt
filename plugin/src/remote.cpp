@@ -221,6 +221,8 @@ rk_result RemoteExport::finish() {
     return (rk_result)result;
 }
 
+RemoteExport::RemoteExport(Core& core) : c_(core) {}
+
 RemoteExport::~RemoteExport() {
     // Unfinished: cancel, then close our ends. The encoder process sees both, stops the
     // export and removes its partial files before it exits.
