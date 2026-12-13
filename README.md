@@ -1,159 +1,83 @@
-# Reflekt
+<p align="center">
+  <img src="studio/assets/logo.svg" width="112" alt="Reflekt logo">
+</p>
 
-[![Reflekt CI](https://github.com/a-DuckGod/Reflekt/actions/workflows/ci.yml/badge.svg)](https://github.com/a-DuckGod/Reflekt/actions/workflows/ci.yml)
+<h1 align="center">Reflekt</h1>
 
-FFmpeg-based exporter for Adobe Premiere Pro / Media Encoder, with the Reflekt Studio scene editor and the Reflekt Transcode batch tool. Licence: GPL-3 (see [docs/M0-plan.md §9](docs/M0-plan.md)).
+<p align="center">
+  <b>Export from Premiere Pro with the full power of FFmpeg. Free and open source.</b>
+</p>
 
-**Status: M5 done.** In Media Encoder, on the same 1-minute 1080p60 Premiere sequence:
-- **Quality:** the same as Premiere's built-in H.264/HEVC export. Every output scores VMAF 97.7–97.9 against Premiere's own frames kept losslessly.
-- **Software H.264:** Reflekt is 24 % faster (53 s against 70 s).
-- **HEVC NVENC:** within 10 % (21 s against 19 s).
-- **H.264 NVENC:** 12–13 s against 10–11 s. With audio off Reflekt takes 10.4 s; the rest is FFmpeg's AAC encoder.
-- **Engine overhead:** within 3 % of the ffmpeg command line with the same encoder settings.
+<p align="center">
+  <a href="https://github.com/a-DuckGod/Reflekt/releases/latest"><b>Download for Windows</b></a>
+  ·
+  <a href="#how-to-use-it">How to use it</a>
+  ·
+  <a href="#whats-inside">What's inside</a>
+  ·
+  <a href="docs/development.md">For developers</a>
+</p>
 
-Also done:
-- leak checks: a 900-iteration soak and AddressSanitizer;
-- an error-handling pass;
-- a fix for colours that were clipped on the way through RGB;
-- 10-bit SDR exports take P010 frames straight from Premiere.
+<p align="center">
+  <a href="https://github.com/a-DuckGod/Reflekt/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/a-DuckGod/Reflekt?label=download&color=5B67FF"></a>
+  <a href="https://github.com/a-DuckGod/Reflekt/actions/workflows/ci.yml"><img alt="Reflekt CI" src="https://github.com/a-DuckGod/Reflekt/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3" src="https://img.shields.io/badge/licence-GPL--3-C25BE8"></a>
+</p>
 
-See [docs/M5-report.md](docs/M5-report.md).
+---
 
-Since M5:
-- **Reflekt Studio:** Quick mode with a scene assistant that turns a plain-language description into a custom preset you can adjust before saving (offline rules, or free online models when allowed), a welcome screen, a Home page, a command palette and a frameless window.
-- **File size limit ("fit in N MB"):** any video preset can promise a largest file size; the bitrate is worked out from the export's length when it starts, after the audio and a 5 % margin. Discord presets now fit its free 10 MB upload limit however long the clip. Set it in Quick mode's **More options → File size**, in the encoder panel (**Fit in (MB)**), or ask the assistant ("under 25 MB"). Reflekt Transcode encodes x264 and x265 twice for it (a measuring pass, then the real one) and lands within a few per cent of the limit; Premiere exports stay one pass.
-- **GPU decoding in Reflekt Transcode:** HEVC sources decode on the graphics card (NVDEC or D3D11VA): as fast as a 14-core processor or faster, with a fraction of its work. Settings → **Decode video on the GPU** can add H.264, AV1 and VP9 (**Always**), which saves processor time but was slower for H.264, or turn it off ([measurements](docs/benchmarks-2026-12.md#gpu-decoding-in-transcode-desktop-pc)).
-- **HDR exports from Premiere:** PQ and HLG exports read 16-bit frames from Premiere instead of 32-bit float: half the data, the same picture to within one code value, and a 1080p export ran 48 % faster in Media Encoder ([comparison](docs/benchmarks-2026-12.md#hdr-frames-in-media-encoder-16-bit-against-float-desktop-pc)). `REFLEKT_PR_HDR16=0` asks for float frames.
-- **Presets for every PC:** the built-in graphics-card presets were made for NVIDIA (NVENC). On a PC without one, Reflekt makes the same codec with AMD AMF, Intel Quick Sync or the processor (x264, x265, SVT-AV1), with matching quality and speed settings. The codec and the file type never change. Studio's library shows which encoder a preset uses on your PC, and the export log says when one stands in for another. A node can turn this off with `"hardwareFallback": false`.
-- **AV1 presets:** YouTube 1080p60 and 4K60 in AV1 10-bit, made with SVT-AV1 on the processor (any PC) or on the graphics card (NVIDIA RTX 40, AMD RX 7000, Intel Arc or newer; SVT-AV1 on other PCs).
-- **Even out loudness:** Quick mode's **Loudness** row brings the sound to YouTube (−14 LUFS), podcast (−16) or TV (−23, EBU R128) loudness; the assistant understands "normalize the audio".
-- **CI:** GitHub Actions builds everything on Windows and runs the core tests (sharded, plus an AddressSanitizer build), the Studio and Transcode tests, Studio's self-test and the soak test. The core and its tests also build on Linux with Clang, where they run under ThreadSanitizer and AddressSanitizer with leak checking ([ci.yml](.github/workflows/ci.yml)).
-- **Benchmarks on GitHub:** engine overhead against the ffmpeg command line, Reflekt's per-frame work for each Premiere frame format, the size limit's accuracy, and the AAC encoder's speed and quality ([tests/bench](tests/bench/README.md)). Results and recommendations: [benchmarks-2026-12](docs/benchmarks-2026-12.md).
+Reflekt adds a new **Format** to Adobe Premiere Pro and Media Encoder. Pick it, pick a preset, and export: Reflekt encodes with FFmpeg, so you get x264, x265, SVT-AV1, your graphics card's encoder, ProRes, DNxHR, lossless FFV1 and more, straight from your timeline.
 
-Earlier milestones:
-- [M4](docs/M4-report.md): network outputs, post-processing, Reflekt Transcode, installer, signed updates.
-- [M3](docs/M3-report.md): Studio, hand-tested in [M3-hand-test-results](docs/M3-hand-test-results.md).
-- [M2](docs/M2-report.md): plug-in, tested in real Premiere Pro 26.5 and Media Encoder.
-- [M1](docs/M1-report.md): core.
+Presets are made in **Reflekt Studio**, a modern editor where you can describe what you want in plain words ("YouTube 4K, under 2 GB") or build it step by step. **Reflekt Transcode** uses the same presets for batches of files and watch folders.
 
-Licence: GPL-3 ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)).
+It's a free, open-source alternative to paid FFmpeg exporters such as Voukoder Pro. No trial, no watermark, no account.
 
-## Layout
-| Path | What |
+## Why Reflekt
+
+- **As good as Premiere's own export, often faster.** In side-by-side tests on the same 1080p60 sequence, every Reflekt export matched Premiere's quality (VMAF 97.7 to 97.9). Software H.264 finished 24 % faster than Premiere's, and 10-bit HEVC on the graphics card 15 % faster at the same quality ([tests](docs/M5-report.md), [follow-up](docs/M5-followup.md#c-10-bit-sdr-against-premiere-at-matched-settings)).
+- **Works on any PC.** Graphics-card presets use NVIDIA, AMD or Intel, whichever you have, and fall back to the processor when there's none.
+- **Every codec you need.** H.264, HEVC and AV1 for uploads; ProRes, DNxHR and FFV1 for masters; AAC, FLAC, WAV and MP3 for sound.
+- **HDR done right.** HDR10 (PQ) and HLG exports with the correct colour tags and exact white levels.
+- **Fits the file size you need.** Tell a preset "fit in 10 MB" and Reflekt works out the bitrate from the clip's length, so a Discord clip fits the free upload limit however long it is.
+- **Even loudness.** One switch brings your sound to YouTube (−14 LUFS), podcast (−16) or broadcast (−23) loudness.
+- **Your markers become chapters**, and 5.1 surround comes out in the right channel order.
+- **Safe in the render queue.** A Media Encoder job keeps the preset exactly as it was when you queued it, even if you edit the preset afterwards.
+- **Updates itself.** New versions install quietly when you close Reflekt. Every update is signed and checked before it runs.
+
+## What's inside
+
+| | |
 |---|---|
-| [include/reflekt/reflekt.h](include/reflekt/reflekt.h) | Stable C ABI of the core |
-| [core/](core) | `reflekt_core.dll`: scenes, validation, probing, export engine, store, logging |
-| [plugin/](plugin) | `Reflekt.prm` exporter for Premiere Pro / Media Encoder |
-| [studio/](studio) | Reflekt Studio scene editor (Qt 6.8 Quick): Quick/Advanced modes, inspectors, Scene Test, library, Compare, EN/TR; also the shared backend (core access, updater) |
-| [transcode/](transcode) | Reflekt Transcode: batch queue and watch folders, same scenes and engine as the exporter |
-| [ui/](ui) | `Reflekt.Ui` QML module shared by both apps |
-| [installer/](installer) · [scripts/release/](scripts/release) | Inno Setup installer; update signing and publishing ([docs/updates.md](docs/updates.md)) |
-| [scripts/install-dev.ps1](scripts/install-dev.ps1) | Install/uninstall a dev build (UAC) |
-| [cli/](cli) | `reflekt-cli` test harness, synthetic sources |
-| [tests/](tests) | doctest unit, end-to-end and failure tests (checked with ffprobe); `reflekt-soak` leak check; [tests/bench](tests/bench) benchmarks |
-| [schema/](schema) · [library/](library) | Scene schema v1 and built-in presets |
-| [docs/](docs) | Plan, design spec, wireframes, milestone reports |
-| [cmake/Product.cmake](cmake/Product.cmake) | Product naming in one place |
-| `third_party/` | FFmpeg 8.1 GPL shared build, Qt 6.8.3, Premiere SDK 26.0 (not committed), nlohmann/json, doctest |
+| **Reflekt exporter** | A Format in Premiere Pro's Export page and in Media Encoder. Shows your presets, a short summary, and a button that opens the preset in Studio. |
+| **Reflekt Studio** | Make and edit presets. **Quick mode** asks a few questions or takes a plain-language description, and the assistant suggests settings you can adjust before saving. **Advanced mode** shows the whole chain as a graph, with every FFmpeg option and filter. Scene Test, Compare, history, light and dark themes, English and Turkish. |
+| **Reflekt Transcode** | Drop files or watch folders and convert them with the same presets. Decodes on the graphics card where that's faster, and can run several jobs at once. |
+| **Preset library** | Ready-made presets for YouTube (1080p to 4K, SDR and HDR, HEVC and AV1), Shorts, Twitch archives, Discord, gameplay archives, ProRes, DNxHR and lossless masters, and audio masters. |
 
-## Build (Windows x64)
-Requirements: Visual Studio 2022 Build Tools (C++), plus the FFmpeg shared build in `third_party/ffmpeg`.
+## Install
 
-```bash
-build.cmd
-```
+1. **Download** the latest `Reflekt-<version>-setup.exe` from the [releases page](https://github.com/a-DuckGod/Reflekt/releases/latest).
+2. **Close** Premiere Pro and Media Encoder.
+3. **Run the installer.** It finds your Adobe apps and puts the exporter where Premiere Pro and Media Encoder both see it.
 
-This configures and builds everything with Ninja (RelWithDebInfo) into `build/`. To use a different FFmpeg build: `build.cmd -DREFLEKT_FFMPEG_DIR=D:/ffmpeg-8.1-shared`.
+Windows may say it protected your PC, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 
-## Run
-```bash
-build\bin\reflekt-tests.exe
-```
+**You need:** Windows 10 (version 2004) or Windows 11, 64-bit, and Premiere Pro or Media Encoder 2026 or newer.
 
-```bash
-build\bin\reflekt-cli.exe hw
-```
+## How to use it
 
-```bash
-build\bin\reflekt-cli.exe encode library\youtube-1080p60-nvenc-hevc.json -o build\out\test.mp4 --frames 600 --chapters 3
-```
+1. In Premiere Pro, open **File → Export → Media** (or the **Export** tab).
+2. Choose **Reflekt** in the **Format** list.
+3. Pick a preset in the **Scene** list. The **Summary** shows what it will make, for example `hevc_nvenc CQ 19 10-bit · aac 320k · mp4 — ✓ ready`.
+4. Click **Export**, or **Send to Media Encoder** to queue it.
 
-`reflekt-cli --help` lists every option: pixel format, interlacing, colour tags, audio layout and tracks, null output, cancel, `--static-source` for benchmarks.
+To change a preset or make a new one, click **Open in Reflekt Studio…** next to the Scene list. Save it in Studio and it shows up in Premiere's Scene list. If it doesn't yet, click **Refresh**.
 
-## Premiere / Media Encoder
-```bash
-scripts\install-dev.ps1
-```
+Something not working? Reflekt writes a log for every export in `%LOCALAPPDATA%\Reflekt\logs\`. Please [open an issue](https://github.com/a-DuckGod/Reflekt/issues/new) and attach it.
 
-```bash
-tests\prm_host\run.ps1
-```
+## Build it yourself
 
-The first installs the built plug-in and Reflekt Studio (close Premiere/AME/Studio first). The second runs the real `Reflekt.prm` against a mock Premiere host.
+Reflekt builds with Visual Studio 2022, CMake, Qt 6.8 and a shared FFmpeg 8.1 build. Run `build.cmd`, and see [docs/development.md](docs/development.md) for the layout, the tests, benchmarks, the installer and how releases are published. GitHub Actions builds and tests every change.
 
-## Installer and updates
+## Licence
 
-```bash
-scripts\build-installer.ps1
-```
-
-This stages the build and creates `build\installer\Reflekt-<version>-setup.exe` with Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
-
-Installed copies update themselves from this repository's GitHub releases: they download a signed update in the background and install it when Reflekt closes, or show an Update button if automatic installs are off. To publish a version, raise `REFLEKT_VERSION`, merge it into `main`, and run `scripts\release\release.ps1 -Notes "What changed"`. Signing key, release steps and details are in [docs/updates.md](docs/updates.md).
-
-## Reflekt Studio
-Studio builds when Qt 6.8 is in `third_party/qt/6.8.3/msvc2022_64` (or pass `-DREFLEKT_QT_DIR=...`); `windeployqt` puts the Qt runtime next to it.
-
-```bash
-build\bin\ReflektStudio.exe
-```
-
-```bash
-build\bin\ReflektStudio.exe --scene 6f1c2b0e-3a4d-4c1e-9b7a-2d5e8f9a0b11 --page graph
-```
-
-```bash
-build\bin\ReflektStudio.exe --self-test build\shots
-```
-
-The last one renders every page (44 screens, light and dark) to PNG and exits with the number of Qt/QML warnings. Set `REFLEKT_STORE_DIR` to point any of these at a scratch scene store. Translations live in [studio/i18n](studio/i18n); after changing UI text run `cmake --build build --target update_translations`.
-
-## Reflekt Transcode
-```bash
-build\bin\ReflektTranscode.exe
-```
-
-This is the batch queue and watch folders, using the same scenes and engine as the exporter.
-
-To transcode a single file from the command line:
-
-```bash
-build\bin\reflekt-cli.exe transcode library\youtube-1080p60-nvenc-hevc.json -i in.mov -o out.mp4
-```
-
-## Quality checks
-To run every test suite:
-
-```bash
-ctest --test-dir build --output-on-failure
-```
-
-For the leak check, run `reflekt-soak`. It repeats exports and transcodes in one process and fails if memory, handles or threads keep growing.
-
-```bash
-build\bin\reflekt-soak.exe 900
-```
-
-For the AddressSanitizer build of the core and tests, configure a separate build folder, then build and run it from a VS developer prompt:
-
-```bash
-cmake -S . -B build-asan -G Ninja -DREFLEKT_ASAN=ON -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF
-```
-
-To compare Reflekt with the ffmpeg command line on the same source, with NVENC (needs an NVIDIA GPU):
-
-```bash
-tests\bench\engine-bench.ps1
-```
-
-Results go to `build\bench\engine.md`. The benchmarks that need no GPU run on GitHub Actions; see [tests/bench/README.md](tests/bench/README.md).
+Reflekt is free software under the [GNU GPL version 3](LICENSE). It ships FFmpeg (GPL) and Qt (LGPL); see [NOTICE.md](NOTICE.md) for the third-party licences and where their source is. Reflekt is not made by or affiliated with Adobe. Premiere Pro, Media Encoder and After Effects are trademarks of Adobe.
