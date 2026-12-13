@@ -36,8 +36,10 @@ What it does with a render:
   only its "mix" inputs.
 - **Stopping a render** keeps the frames written so far, like AE's own formats.
 
-Not done yet: comp markers as chapters, interlaced output (AE renders progressive here),
-and Reflekt in the installer (it needs the SDK to build, see below).
+Not done yet: comp markers as chapters, interlaced output (the file is tagged progressive,
+so leave Render Settings > Field Render off), and Reflekt in the installer (it needs the
+SDK to build, see below). [after-effects-review.md](after-effects-review.md) lists what
+was checked against Adobe's SDK and what still needs a real After Effects to confirm.
 
 ## Building Reflekt.aex (on a PC with the SDK)
 

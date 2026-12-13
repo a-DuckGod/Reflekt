@@ -114,6 +114,21 @@ TEST_CASE("depths") {
     CHECK(bytes_per_pixel(Depth::F32) == 16);
 }
 
+TEST_CASE("depth advice when the output module's Depth doesn't fit the scene") {
+    CHECK(depth_advice(0, true, true).empty());  // AE gave no depth
+    CHECK(depth_advice(24, false, false).empty());
+    CHECK(depth_advice(32, false, true).empty());
+    CHECK(depth_advice(64, true, true).empty());
+    CHECK(depth_advice(128, true, true).empty());  // float covers deep
+    CHECK(depth_advice(96, true, false).empty());
+    CHECK(depth_advice(24, false, true).find("alpha") != std::string::npos);
+    CHECK(depth_advice(48, true, true).find("alpha") != std::string::npos);
+    const std::string both = depth_advice(24, true, true);
+    CHECK(both.find("alpha") != std::string::npos);
+    CHECK(both.find("Trillions") != std::string::npos);
+    CHECK(depth_advice(32, true, true).find("alpha") == std::string::npos);
+}
+
 namespace {
 // One-pixel conversion helpers: AE pixel {a, r, g, b} in, BGRA out.
 std::vector<uint8_t> px8(uint8_t a, uint8_t r, uint8_t g, uint8_t b, AlphaMode m, bool keep) {
