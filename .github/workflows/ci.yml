@@ -155,6 +155,81 @@ jobs:
           # A real RTMP/SRT server (MediaMTX) runs for the streaming tests.
           python3 tests/streaming/mediamtx.py run -- ./build/bin/reflekt-tests --duration=true
 
+  # Feeds the scene loader and the post-process command builder millions of made-up inputs
+  # (libFuzzer, with AddressSanitizer and UndefinedBehaviorSanitizer). See tests/fuzz/README.md.
+  fuzz:
+    name: Fuzz scene files and post-process commands
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache FFmpeg 8.1 (Linux shared GPL)
+        id: cache-ffmpeg
+        uses: actions/cache@v6
+        with:
+          path: third_party/ffmpeg
+          key: ffmpeg-n8.1-linux64-gpl-shared-v1
+
+      - name: Download FFmpeg 8.1
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -sSL -o "$RUNNER_TEMP/ff.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz
+          mkdir -p third_party "$RUNNER_TEMP/ff"
+          tar -xJf "$RUNNER_TEMP/ff.tar.xz" -C "$RUNNER_TEMP/ff"
+          mv "$RUNNER_TEMP"/ff/ffmpeg-* third_party/ffmpeg
+
+      - name: Install Clang, libFuzzer and Ninja
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang libclang-rt-18-dev ninja-build
+
+      - name: Build the fuzz targets
+        run: |
+          cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DREFLEKT_FUZZ=ON \
+            -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF -DREFLEKT_BUILD_CLI=OFF
+          cmake --build build-fuzz --target fuzz_scene fuzz_command_tokens
+
+      # The inputs each run found worth keeping carry over to the next run, so the fuzzers
+      # reach further over time instead of starting from the seeds every time.
+      - name: Restore the fuzz corpus
+        uses: actions/cache/restore@v6
+        with:
+          path: fuzz-corpus
+          key: fuzz-corpus-v1-${{ github.run_id }}
+          restore-keys: fuzz-corpus-v1-
+
+      - name: Fuzz
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/ffmpeg/lib
+          ASAN_OPTIONS: detect_leaks=1 halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz-corpus/scene fuzz-corpus/command_tokens fuzz-crashes
+          # Every saved input (seeds, past findings, the carried-over corpus) runs first, then
+          # two minutes of new inputs per target. A failure saves its input to fuzz-crashes.
+          ./build-fuzz/bin/fuzz_scene -max_total_time=120 -timeout=10 -rss_limit_mb=4096 \
+            -artifact_prefix=fuzz-crashes/scene- fuzz-corpus/scene library
+          ./build-fuzz/bin/fuzz_command_tokens -max_total_time=120 -timeout=10 \
+            -artifact_prefix=fuzz-crashes/command_tokens- fuzz-corpus/command_tokens \
+            tests/fuzz/seeds/command_tokens tests/fuzz/regressions/command_tokens
+
+      - name: Save the fuzz corpus
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: fuzz-corpus
+          key: fuzz-corpus-v1-${{ github.run_id }}
+
+      - name: Upload the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes
+          path: fuzz-crashes
+          if-no-files-found: ignore
+
   # ---------------------------------------------------------------------------
   # Stage 2 (parallel across 6 VMs): Sharded core tests, Studio/Transcode, Soak
   # ---------------------------------------------------------------------------
