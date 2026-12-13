@@ -9,6 +9,7 @@
 //   reflekt-cli transcode <scene.json> -i <media file> -o <output>   (the Reflekt Transcode engine)
 //   reflekt-cli store-save <scene.json>
 //   reflekt-cli store-list
+#include "oop_client.h"
 #include "synth.h"
 
 #include <reflekt/product_config.h>
@@ -47,6 +48,8 @@ const char* kUsage = R"(usage:
       --null                encode but discard output (Scene Test)
       --cancel-after N      cancel after N frames (tests partial-file cleanup)
       --static-source       repeat frame 0 (measures engine throughput without pattern generation)
+      --out-of-process      encode in reflekt-encoder.exe, as the plug-in does with REFLEKT_PR_OUT_OF_PROCESS=1
+                            (one audio track, no chapters; for benchmarks)
       --ffmpeg-dir DIR      load FFmpeg from DIR
       --log-file            also write a log file into the store's logs folder
       -v                    debug logging
@@ -84,7 +87,7 @@ struct Args {
     rk_pixel_format pix = RK_PIX_BGRA8;
     rk_field_order field = RK_FIELD_PROGRESSIVE;
     std::string audio = "stereo", range, matrix, primaries, trc;
-    bool null_out = false, log_file = false, reprobe = false, static_source = false;
+    bool null_out = false, log_file = false, reprobe = false, static_source = false, oop = false;
 };
 
 int color_value(const std::string& kind, const std::string& name) {
@@ -144,6 +147,7 @@ Args parse(int argc, char** argv) {
         else if (s == "--log-file") a.log_file = true;
         else if (s == "--reprobe") a.reprobe = true;
         else if (s == "--static-source") a.static_source = true;
+        else if (s == "--out-of-process") a.oop = true;
         else if (s == "-v") g_verbose = true;
         else if (s == "--help" || s == "-h") { fputs(kUsage, stdout); exit(0); }
         else if (a.scene.empty() && s[0] != '-') a.scene = s;
@@ -158,6 +162,60 @@ int channels_of(const std::string& layout) {
     if (layout == "stereo") return 2;
     if (layout.rfind("5.1", 0) == 0) return 6;
     if (layout.rfind("7.1", 0) == 0) return 8;
+    return 0;
+}
+
+// The same export as encode(), through reflekt-encoder.exe and the plug-in's channels.
+int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& vi, const std::vector<rk_audio_info>& ai, const std::string& scene_text) {
+    if (ai.size() > 1 || a.chapters > 0 || a.cancel_after >= 0) {
+        fputs("--out-of-process takes one audio track, no chapters and no --cancel-after\n", stderr);
+        return 2;
+    }
+    wchar_t self[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const std::u8string dir8 = std::filesystem::path(self).parent_path().u8string();
+    const std::string dir(dir8.begin(), dir8.end());
+    using clk = std::chrono::steady_clock;
+    const auto t0 = clk::now();
+    OopClient c;
+    rk_result r = c.begin(dir, rk_store_dir(ctx), scene_text, a.out, a.frames > 0 ? &vi : nullptr, ai.empty() ? nullptr : &ai[0], a.null_out);
+    if (r != RK_OK) {
+        fprintf(stderr, "export_begin failed (%d): %s\n", (int)r, c.error().c_str());
+        return 4;
+    }
+    const int ch = ai.empty() ? 0 : ai[0].channels;
+    synth::VideoBuffer vb;
+    rk_video_frame vf;
+    std::vector<std::vector<float>> abuf;
+    std::vector<const float*> aptr;
+    int64_t audio_sent = 0;
+    double t_synth = 0, t_push = 0;
+    for (int64_t n = 0; n < a.frames && r == RK_OK; ++n) {
+        auto s0 = clk::now();
+        if (!a.static_source || n == 0) synth::make_video_frame(vi, n, vb, vf);
+        else vf.pts = n * ((int64_t)vi.fps_den * vi.timebase_den) / ((int64_t)vi.fps_num * vi.timebase_num);
+        auto s1 = clk::now();
+        r = c.push_video(vf);
+        t_synth += std::chrono::duration<double>(s1 - s0).count();
+        t_push += std::chrono::duration<double>(clk::now() - s1).count();
+        int64_t audio_target = (n + 1) * (int64_t)a.rate * a.fps_d / a.fps_n;
+        while (r == RK_OK && ch > 0 && audio_sent < audio_target) {
+            int cnt = (int)std::min<int64_t>(1024, audio_target - audio_sent);
+            synth::make_audio(ch, a.rate, audio_sent, cnt, abuf);
+            aptr.clear();
+            for (auto& p : abuf) aptr.push_back(p.data());
+            r = c.push_audio(aptr.data(), ch, cnt);
+            audio_sent += cnt;
+        }
+    }
+    const rk_result fr = r == RK_OK ? c.finish() : r;
+    const double secs = std::chrono::duration<double>(clk::now() - t0).count();
+    if (fr != RK_OK) {
+        fprintf(stderr, "FAILED: %s\n", c.error().c_str());
+        return 6;
+    }
+    printf("OK frames=%lld out-of-process wall=%.2fs (start-up %.3fs, synthetic source %.2fs, push incl. back-pressure %.2fs, of which copy to shared memory %.2fs)\n",
+           (long long)a.frames, secs, c.times.startup, t_synth, t_push, c.times.copy);
     return 0;
 }
 
@@ -218,6 +276,8 @@ int encode(rk_context* ctx, const Args& a) {
     d.chapters = chapters.data();
     d.chapter_count = (uint32_t)chapters.size();
     d.flags = a.null_out ? RK_EXPORT_NULL_OUTPUT : 0;
+
+    if (a.oop) return encode_out_of_process(ctx, a, vi, ai, read_file(a.scene));
 
     auto t0 = std::chrono::steady_clock::now();
     rk_export* ex = nullptr;

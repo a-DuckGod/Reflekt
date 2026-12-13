@@ -144,6 +144,7 @@ int wmain(int argc, wchar_t** argv) {
             d.audio_count = has_audio ? 1 : 0;
             d.chapters = chapters.data();
             d.chapter_count = (uint32_t)chapters.size();
+            if (b.value("nullOutput", false)) d.flags = RK_EXPORT_NULL_OUTPUT;  // benchmarks (reflekt-cli --out-of-process --null)
             result = rk_export_begin(ctx, &d, &ex);
             if (result != RK_OK) error = ex ? rk_export_last_error(ex) : rk_context_last_error(ctx);
         }

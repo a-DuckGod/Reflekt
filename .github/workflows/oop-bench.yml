@@ -1,0 +1,81 @@
+name: Encoder process benchmark
+
+# Encoding inside the host against encoding in reflekt-encoder.exe, on GitHub's Windows runner.
+# Runs when a branch named bench-oop/<anything> is pushed. Results: the run's summary page, the
+# notices on the job, and the "oop-bench" artifact. See tests/bench/oop_bench.py.
+
+on:
+  push:
+    branches: ['bench-oop/**']
+
+concurrency:
+  group: reflekt-oop-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Inside the host vs separate process (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-ffmpeg
+
+      - name: Build reflekt-cli and reflekt-encoder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $ff = (Resolve-Path third_party/ffmpeg).Path
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DREFLEKT_FFMPEG_DIR=$ff" `
+            -DREFLEKT_BUILD_STUDIO=OFF -DREFLEKT_BUILD_PREMIERE=OFF -DREFLEKT_BUILD_TESTS=OFF
+          cmake --build build --target reflekt-cli reflekt-encoder
+
+      - name: Smoke test
+        shell: pwsh
+        run: python tests/bench/oop_bench.py --build build --out build/oop-smoke --smoke
+
+      - name: Measure
+        shell: pwsh
+        run: |
+          python tests/bench/oop_bench.py --build build --out build/oop-bench --runs 3
+          $rc = $LASTEXITCODE
+          if (Test-Path build/oop-bench/summary.md) { Get-Content build/oop-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY }
+          exit $rc
+
+      - name: What an LGPL FFmpeg build can encode
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'lgpl.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\lgpl" -Force
+          $bin = (Get-ChildItem "$env:RUNNER_TEMP\lgpl" -Directory | Select-Object -First 1).FullName + '\bin'
+          $wanted = 'libx264','libx265','libsvtav1','libaom-av1','h264_nvenc','hevc_nvenc','av1_nvenc','h264_amf','hevc_amf','av1_amf','h264_qsv','hevc_qsv','av1_qsv','prores_ks','dnxhd','ffv1','aac','libmp3lame','flac','libopus','libvpx-vp9'
+          $list = & "$bin\ffmpeg.exe" -hide_banner -encoders 2>&1 | Out-String
+          $have = $wanted | Where-Object { $list -match "\s$([regex]::Escape($_))\s" }
+          $missing = $wanted | Where-Object { $_ -notin $have }
+          Write-Host "::notice title=lgpl-build::has: $($have -join ', ')"
+          Write-Host "::notice title=lgpl-build::missing: $($missing -join ', ')"
+          Write-Host "::notice title=lgpl-build::licence line: $((& "$bin\ffmpeg.exe" -hide_banner -L 2>&1 | Select-Object -First 3) -join ' ')"
+          "## LGPL FFmpeg 8.1 build`n`nHas: $($have -join ', ')`n`nMissing: $($missing -join ', ')`n" | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oop-bench
+          path: |
+            build/oop-bench/results.json
+            build/oop-bench/summary.md
+          retention-days: 90
