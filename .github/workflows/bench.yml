@@ -26,9 +26,9 @@ on:
         default: '3'
         type: string
       sections:
-        description: 'Any of engine, formats, size, audio (Windows) and aac (Linux)'
+        description: 'Any of engine, formats, size, audio, ae (Windows) and aac (Linux)'
         required: false
-        default: 'engine,formats,size,audio,aac'
+        default: 'engine,formats,size,audio,ae,aac'
         type: string
   push:
     branches: ['bench/**']
@@ -53,8 +53,8 @@ jobs:
           if [ -z "$s" ]; then
             s=$(printf '%s' "$MESSAGE" | sed -n 's/.*\[bench: *\([a-z, ]*\)\].*/\1/p' | head -n 1 | tr -d ' ')
           fi
-          echo "sections=${s:-engine,formats,size,audio,aac}" >> "$GITHUB_OUTPUT"
-          echo "Sections: ${s:-engine,formats,size,audio,aac}"
+          echo "sections=${s:-engine,formats,size,audio,ae,aac}" >> "$GITHUB_OUTPUT"
+          echo "Sections: ${s:-engine,formats,size,audio,ae,aac}"
 
   engine:
     name: Engine, frame formats, size limit, audio (Windows)
@@ -118,6 +118,44 @@ jobs:
             build/ci-bench/results.json
             build/ci-bench/summary.md
             build/ci-bench/*.json
+          retention-days: 90
+
+  ae:
+    name: After Effects pixel conversion (Windows)
+    needs: plan
+    if: contains(needs.plan.outputs.sections, 'ae')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Times the AE output module's pixel converter against the plain one it replaced
+      # (tests/ae_pixels_reference.h), in turns, with the compiler the plug-in is built with.
+      # Fails if the two give different bytes.
+      - name: Build and run the AE pixel benchmark
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          New-Item -ItemType Directory -Force build/ae-bench | Out-Null
+          cl /nologo /O2 /std:c++17 /EHsc /Iinclude /Fobuild/ae-bench/ /Febuild/ae-bench/ae_pixels_bench.exe `
+            tests/bench/ae_pixels_bench.cpp plugin/ae/src/ae_bridge.cpp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          build/ae-bench/ae_pixels_bench.exe 15 | Tee-Object build/ae-bench/summary.md
+          $rc = $LASTEXITCODE
+          "## After Effects pixel conversion (ms per frame, best of 15)`n" | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content build/ae-bench/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY
+          exit $rc
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-ae
+          path: build/ae-bench/summary.md
           retention-days: 90
 
   aac:

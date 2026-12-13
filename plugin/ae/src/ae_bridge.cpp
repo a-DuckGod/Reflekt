@@ -5,6 +5,8 @@
 #include <cstring>
 #include <numeric>
 
+#include <smmintrin.h>  // SSE4.1, as the core's frame converters use
+
 namespace rfx::ae {
 
 // ---------------------------------------------------------------- output options
@@ -121,69 +123,152 @@ namespace {
 constexpr float kU8 = 255.0f;
 constexpr float kU16 = 32768.0f;
 
-// Integer fast path when the depth stays the same: 8 or 16 bits (max = 255 or 32768).
+// AE hands over {a, r, g, b}; the encoder wants {b, g, r, a}. One byte shuffle per 16 bytes does it.
+const __m128i kShuffle8 = _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
+const __m128i kShuffle16 = _mm_setr_epi8(6, 7, 4, 5, 2, 3, 0, 1, 14, 15, 12, 13, 10, 11, 8, 9);
+
+// 8 bits: the two divisions, looked up. unpremul[a][c] = min(255, (c*255 + a/2) / a), and
+// mul[a][c] = (c*a + 127) / 255, exactly as the plain formulas give them.
+struct Tables8 {
+    uint8_t unpremul[256][256];
+    uint8_t mul[256][256];
+    Tables8() {
+        for (uint32_t a = 0; a < 256; ++a)
+            for (uint32_t c = 0; c < 256; ++c) {
+                unpremul[a][c] = a == 0 ? 0 : a == 255 ? (uint8_t)c : (uint8_t)std::min<uint32_t>(255, (c * 255 + a / 2) / a);
+                mul[a][c] = (uint8_t)((c * a + 127) / 255);
+            }
+    }
+};
+const Tables8& tables8() {
+    static const Tables8 t;
+    return t;
+}
+
+// The whole row in BGRA order: the alpha set to opaque, or kept (clamped to Max for 16 bits).
+void shuffle_row8(const uint8_t* s, uint8_t* d, int w, bool opaque) {
+    const __m128i alpha = _mm_set1_epi32(opaque ? (int)0xFF000000u : 0);
+    int x = 0;
+    for (; x + 4 <= w; x += 4, s += 16, d += 16) {
+        __m128i v = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(s)), kShuffle8);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(d), _mm_or_si128(v, alpha));
+    }
+    for (; x < w; ++x, s += 4, d += 4) {
+        d[0] = s[3];
+        d[1] = s[2];
+        d[2] = s[1];
+        d[3] = opaque ? 255 : s[0];
+    }
+}
+void shuffle_row16(const uint16_t* s, uint16_t* d, int w, bool opaque) {
+    const __m128i max = _mm_set1_epi16((short)32768);
+    // Lanes 3 and 7 hold the alpha.
+    const __m128i amask = _mm_setr_epi16(0, 0, 0, -1, 0, 0, 0, -1);
+    int x = 0;
+    for (; x + 2 <= w; x += 2, s += 8, d += 8) {
+        __m128i v = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(s)), kShuffle16);
+        __m128i a = opaque ? max : _mm_min_epu16(v, max);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(d), _mm_blendv_epi8(v, a, amask));
+    }
+    for (; x < w; ++x, s += 4, d += 4) {
+        d[0] = s[3];
+        d[1] = s[2];
+        d[2] = s[1];
+        d[3] = opaque ? 32768 : std::min<uint16_t>(s[0], 32768);
+    }
+}
+
+// Integer path when the depth stays the same: 8 or 16 bits (max = 255 or 32768).
+// Straight alpha kept and premultiplied composited on black only reorder the channels.
 template <class T, uint32_t Max>
 void convert_int(const uint8_t* src, ptrdiff_t src_rb, int w, int h, AlphaMode mode, bool keep_alpha, uint8_t* dst,
                  ptrdiff_t dst_rb) {
+    const bool reorder_only = keep_alpha == (mode == AlphaMode::Straight);
+    const Tables8* t8 = (Max == 255 && !reorder_only) ? &tables8() : nullptr;
     for (int y = 0; y < h; ++y) {
         auto* s = reinterpret_cast<const T*>(src + y * src_rb);
         auto* d = reinterpret_cast<T*>(dst + y * dst_rb);
+        if (reorder_only) {
+            if constexpr (Max == 255)
+                shuffle_row8(s, d, w, !keep_alpha);
+            else
+                shuffle_row16(s, d, w, !keep_alpha);
+            continue;
+        }
         for (int x = 0; x < w; ++x, s += 4, d += 4) {
-            uint32_t a = std::min<uint32_t>(s[0], Max), r = s[1], g = s[2], b = s[3];
-            if (keep_alpha) {
-                if (mode == AlphaMode::Premultiplied) {
-                    if (a == 0) {
-                        r = g = b = 0;
-                    } else if (a < Max) {
-                        r = std::min<uint32_t>(Max, (r * Max + a / 2) / a);
-                        g = std::min<uint32_t>(Max, (g * Max + a / 2) / a);
-                        b = std::min<uint32_t>(Max, (b * Max + a / 2) / a);
-                    }
+            if constexpr (Max == 255) {
+                // Four opaque pixels come out the same either way: reordered only.
+                if (s[0] == 255 && x + 4 <= w && s[4] == 255 && s[8] == 255 && s[12] == 255) {
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(d),
+                                     _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(s)), kShuffle8));
+                    x += 3, s += 12, d += 12;
+                    continue;
                 }
-            } else {
-                if (mode == AlphaMode::Straight && a < Max) {
+            }
+            const uint32_t a = std::min<uint32_t>(s[0], Max);
+            uint32_t r = s[1], g = s[2], b = s[3];
+            if (keep_alpha) {  // premultiplied: back to straight for the encoder
+                if constexpr (Max == 255) {
+                    r = t8->unpremul[a][r];
+                    g = t8->unpremul[a][g];
+                    b = t8->unpremul[a][b];
+                } else if (a == 0) {
+                    r = g = b = 0;
+                } else if (a < Max) {
+                    // (c*Max + a/2) / a, by one reciprocal instead of three divisions. Adding half before
+                    // the multiply keeps the rounding off every integer, so this gives the same result for
+                    // every 16-bit value and alpha (checked for all of them).
+                    const double inv = 1.0 / a;
+                    auto unpremul = [&](uint32_t c) {
+                        return std::min<uint32_t>(Max, (uint32_t)(((double)(c * Max + a / 2) + 0.5) * inv));
+                    };
+                    r = unpremul(r), g = unpremul(g), b = unpremul(b);
+                }
+                d[3] = (T)a;
+            } else {  // straight, composited on black
+                if constexpr (Max == 255) {
+                    r = t8->mul[a][r];
+                    g = t8->mul[a][g];
+                    b = t8->mul[a][b];
+                } else if (a < Max) {
                     r = (r * a + Max / 2) / Max;
                     g = (g * a + Max / 2) / Max;
                     b = (b * a + Max / 2) / Max;
                 }
-                a = Max;
+                d[3] = (T)Max;
             }
             d[0] = (T)b;
             d[1] = (T)g;
             d[2] = (T)r;
-            d[3] = (T)a;
         }
     }
 }
 
-float load(const uint8_t* p, Depth d, int i) {
-    switch (d) {
-        case Depth::U8: return p[i] / kU8;
-        case Depth::U16: return reinterpret_cast<const uint16_t*>(p)[i] / kU16;
-        default: return reinterpret_cast<const float*>(p)[i];
-    }
+template <Depth D>
+float load(const uint8_t* p, int i) {
+    if constexpr (D == Depth::U8) return p[i] / kU8;
+    else if constexpr (D == Depth::U16) return reinterpret_cast<const uint16_t*>(p)[i] / kU16;
+    else return reinterpret_cast<const float*>(p)[i];
 }
-void store(uint8_t* p, Depth d, int i, float v) {
-    switch (d) {
-        case Depth::U8: p[i] = (uint8_t)(std::clamp(v, 0.0f, 1.0f) * kU8 + 0.5f); break;
-        case Depth::U16: reinterpret_cast<uint16_t*>(p)[i] = (uint16_t)(std::clamp(v, 0.0f, 1.0f) * kU16 + 0.5f); break;
-        default: reinterpret_cast<float*>(p)[i] = v; break;
-    }
+template <Depth D>
+void store(uint8_t* p, int i, float v) {
+    if constexpr (D == Depth::U8) p[i] = (uint8_t)(std::clamp(v, 0.0f, 1.0f) * kU8 + 0.5f);
+    else if constexpr (D == Depth::U16) reinterpret_cast<uint16_t*>(p)[i] = (uint16_t)(std::clamp(v, 0.0f, 1.0f) * kU16 + 0.5f);
+    else reinterpret_cast<float*>(p)[i] = v;
 }
-}  // namespace
 
-void argb_to_bgra(const void* src, ptrdiff_t src_rb, int w, int h, Depth sd, AlphaMode mode, bool keep_alpha, void* dst,
-                  ptrdiff_t dst_rb, Depth dd) {
-    auto* s8 = static_cast<const uint8_t*>(src);
-    auto* d8 = static_cast<uint8_t*>(dst);
-    if (sd == dd && sd == Depth::U8) return convert_int<uint8_t, 255>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb);
-    if (sd == dd && sd == Depth::U16) return convert_int<uint16_t, 32768>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb);
-    const size_t sbpp = bytes_per_pixel(sd), dbpp = bytes_per_pixel(dd);
+// Through float: 32-bit projects, and any change of depth. One copy of the loop per pair of depths,
+// so the depth checks stay out of the per-pixel work.
+template <Depth SD, Depth DD>
+void convert_float(const uint8_t* s8, ptrdiff_t src_rb, int w, int h, AlphaMode mode, bool keep_alpha, uint8_t* d8,
+                   ptrdiff_t dst_rb) {
+    constexpr size_t sbpp = SD == Depth::U8 ? 4 : SD == Depth::U16 ? 8 : 16;
+    constexpr size_t dbpp = DD == Depth::U8 ? 4 : DD == Depth::U16 ? 8 : 16;
     for (int y = 0; y < h; ++y) {
         const uint8_t* s = s8 + y * src_rb;
         uint8_t* d = d8 + y * dst_rb;
         for (int x = 0; x < w; ++x, s += sbpp, d += dbpp) {
-            float a = load(s, sd, 0), r = load(s, sd, 1), g = load(s, sd, 2), b = load(s, sd, 3);
+            float a = load<SD>(s, 0), r = load<SD>(s, 1), g = load<SD>(s, 2), b = load<SD>(s, 3);
             const float ac = std::clamp(a, 0.0f, 1.0f);
             if (keep_alpha) {
                 if (mode == AlphaMode::Premultiplied) {
@@ -204,11 +289,35 @@ void argb_to_bgra(const void* src, ptrdiff_t src_rb, int w, int h, Depth sd, Alp
                 }
                 a = 1.0f;
             }
-            store(d, dd, 0, b);
-            store(d, dd, 1, g);
-            store(d, dd, 2, r);
-            store(d, dd, 3, a);
+            store<DD>(d, 0, b);
+            store<DD>(d, 1, g);
+            store<DD>(d, 2, r);
+            store<DD>(d, 3, a);
         }
+    }
+}
+
+template <Depth SD>
+void convert_from(const uint8_t* s, ptrdiff_t src_rb, int w, int h, AlphaMode mode, bool keep_alpha, uint8_t* d,
+                  ptrdiff_t dst_rb, Depth dd) {
+    switch (dd) {
+        case Depth::U8: return convert_float<SD, Depth::U8>(s, src_rb, w, h, mode, keep_alpha, d, dst_rb);
+        case Depth::U16: return convert_float<SD, Depth::U16>(s, src_rb, w, h, mode, keep_alpha, d, dst_rb);
+        default: return convert_float<SD, Depth::F32>(s, src_rb, w, h, mode, keep_alpha, d, dst_rb);
+    }
+}
+}  // namespace
+
+void argb_to_bgra(const void* src, ptrdiff_t src_rb, int w, int h, Depth sd, AlphaMode mode, bool keep_alpha, void* dst,
+                  ptrdiff_t dst_rb, Depth dd) {
+    auto* s8 = static_cast<const uint8_t*>(src);
+    auto* d8 = static_cast<uint8_t*>(dst);
+    if (sd == dd && sd == Depth::U8) return convert_int<uint8_t, 255>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb);
+    if (sd == dd && sd == Depth::U16) return convert_int<uint16_t, 32768>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb);
+    switch (sd) {
+        case Depth::U8: return convert_from<Depth::U8>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb, dd);
+        case Depth::U16: return convert_from<Depth::U16>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb, dd);
+        default: return convert_from<Depth::F32>(s8, src_rb, w, h, mode, keep_alpha, d8, dst_rb, dd);
     }
 }
 
