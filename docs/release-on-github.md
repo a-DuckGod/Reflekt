@@ -2,8 +2,9 @@
 
 The **Reflekt release** workflow ([.github/workflows/release.yml](../.github/workflows/release.yml)) does on
 GitHub's runners what `scripts\release\release.ps1` does on your PC: it checks the version, builds, tests, builds
-`setup.exe`, signs `latest.json` with the update key and publishes the GitHub release. It can also **code-sign**
-`setup.exe` (Authenticode), so Windows shows a named publisher instead of "Unknown publisher".
+`setup.exe`, signs `latest.json` with the update key and publishes the GitHub release. It has a slot for
+**code-signing** `setup.exe` (Authenticode), so Windows shows a named publisher instead of "Unknown publisher";
+see the free options at the end.
 
 `release.ps1` keeps working as before. Use whichever you like; both publish the same three files.
 
@@ -49,47 +50,77 @@ Keep your offline backup of the key. The workflow writes it to a temporary file 
 deletes it afterwards; GitHub hides secret values in logs. Anyone who can push workflow changes to `main` *and*
 approve the `release` environment could use it, which today is only you.
 
-### 3. Code signing (optional, recommended)
+### 3. Code signing (optional)
 
-Without it, releases are exactly as today: unsigned, and SmartScreen warns on download. With it, see below.
+Without it, releases are exactly as today: unsigned, and SmartScreen warns on download. The free route is
+SignPath Foundation, below; the workflow already has a slot for signing (`scripts/release/codesign.ps1`).
 
-## Code signing: which service
+## Code signing: free options
 
-What matters for Reflekt: it's GPL-3 open source, published by one person in Turkey, built on GitHub Actions, and
-its installer contains an exporter compiled against Adobe's (non-free, non-redistributable) Premiere SDK.
+What matters for Reflekt: it's GPL-3 open source (with a section 7 exception for Adobe's SDK), published by one
+person in Turkey, built on GitHub Actions, and its installer contains an exporter compiled against Adobe's
+non-free, non-redistributable Premiere SDK headers. The SDK itself is never shipped.
 
-| | Cost | Fits Reflekt? | GitHub Actions |
+There is no free way to get a certificate in **your own name**. The free programmes sign with *their* certificate,
+so Windows shows their name as the publisher.
+
+| | Cost | Fits Reflekt? | Publisher Windows shows |
 |---|---|---|---|
-| **Certum Open Source Code Signing (cloud)** | **€49** (Certum shop, Dec 2026) | **Yes.** Made for individual open-source developers; certificate reads "Open Source Developer, *your name*". Identity check with ID documents. | Cloud key (SimplySign), so no USB token. Signs unattended with [ssign](https://crates.io/crates/ssign) and two secrets. |
-| Azure Artifact Signing (was Trusted Signing) | Basic tier, about $10 a month | **No, for now.** Only organizations in the US and Canada can sign up; individual sign-ups were paused (Microsoft Q&A, Oct 2025). | Excellent (official action). |
-| SignPath Foundation | Free | **Unlikely.** Requires every shipped component to be under an OSI licence with no proprietary code; the exporter is built against Adobe's SDK. The publisher shown is "SignPath Foundation", not you. | Excellent (their GitHub integration). |
-| SSL.com IV/OV certificate + eSigner | $129 a year + eSigner from $15 a month (about $310 a year) | Yes; individuals buy IV (individual validation). | Official, well-supported eSigner action. |
+| **SignPath Foundation** | Free | **Maybe; only they can say.** See below. | SignPath Foundation |
+| OSSign (Sweden) | Free | Unlikely for now: new applications were paused in late 2026, projects need 6 months of activity, and signing runs in OSSign's own repository, not in our workflow. | Cloudyne Systems (Scheibling Consulting AB) |
+| Microsoft Store | Free | No. The Store signs only MSIX packages for free, and an MSIX app can't install the exporter into Adobe's shared plug-ins folder. An EXE in the Store must already be signed. | Microsoft (Store installs only) |
+| Self-signed certificate | Free | No. Windows treats it like unsigned for everyone who hasn't installed it as trusted. | none |
 
-**Recommendation: Certum Open Source Code Signing in the cloud.** It's by far the cheapest option open to you, it
-names you as the publisher, and it needs no hardware. If you'd rather not depend on a small one-person tool
-(`ssign`, first released July 2026) to hold the signing seed, SSL.com is the well-trodden, pricier alternative,
-and the workflow's `codesign.ps1` is the one place that would change.
+Paid options, for reference: Certum's open-source certificate (€49, your name; the workflow already supports it,
+see the end of this page), SSL.com (an IV certificate plus their cloud signing, a few hundred dollars a year). Azure Artifact Signing takes individuals only in the US and
+Canada.
 
-What to expect from any certificate: since 2024, SmartScreen doesn't trust a new certificate instantly, not even
-an EV one. The warning changes from "Unknown publisher" to your name at once, and it goes away as the signed
-installer gets downloaded (usually a few weeks to a few months). Signing the same way every release builds that
-reputation.
+### SignPath Foundation: is the Adobe SDK a blocker?
 
-### Setting up Certum
+Their terms (signpath.org/terms) say:
+- "The project may not contain any proprietary, non open-source component", but "you may include System Libraries
+  in signed packages", as section 1 of the GPL v3 defines them. That definition covers parts of an operating system
+  or compiler, not a host application's SDK, so it doesn't clearly cover Adobe's headers.
+- "Binary artifacts must be built from source code in a verifiable way." Anyone can rebuild Studio, Transcode, the
+  CLI and the core from this repository. The exporter needs the SDK, which only Adobe hands out, so it can't be
+  rebuilt from public sources alone.
+- "The project must use an OSI-approved Open Source license without commercial dual-licensing." GPL-3 with a
+  linking exception is fine on that point; there is no commercial licence.
 
-1. Buy *Open Source Code Signing in the cloud* from Certum's shop and complete their identity check (ID
-   documents, as their support page lists). Activation instructions come by mail.
-2. Install the SimplySign app on your phone and activate the certificate. When SimplySign shows the QR code for the
-   phone, keep a copy of the **TOTP seed** (the `secret=` part of the `otpauth://` link): that is `CERTUM_OTP`. It
-   lets anyone sign as you, so treat it like the update key.
-3. In the `release` environment (step 2 above):
-   - *Environment secrets* → `CERTUM_EMAIL` (your SimplySign account e-mail) and `CERTUM_OTP` (the seed).
-   - *Environment variables* → `REFLEKT_CODESIGN` = `certum`.
+So the SDK isn't clearly allowed or clearly ruled out. Reflekt ships no Adobe code: the exporter is Reflekt's own
+GPL code, compiled against Adobe's interface headers, which is what the section 7 exception in `NOTICE.md` is for.
+SignPath decides each project on application, so the honest move is to describe this up front and let them rule.
+If they say no only because of the exporter, they might accept signing everything else; ask.
 
-From the next release on, the workflow signs `reflekt_core.dll`, `ReflektStudio.exe`, `ReflektTranscode.exe`,
-`reflekt-cli.exe`, `reflekt-encoder.exe`, `Reflekt.prm`, `setup.exe` and its uninstaller, with a Certum timestamp,
-and checks every signature before it publishes. FFmpeg and Qt DLLs are left as their makers shipped them.
-`latest.json` is written after signing, so its SHA-256 is the signed installer's.
+Their other conditions, and where Reflekt stands:
+- Already released, actively maintained, functionality described on the download page: yes.
+- No malware, uninstall support, product name and version in the files: yes.
+- "Certain verifiable reputation" for programs: Reflekt is young, so they may ask for more history first.
+- Roles (authors, reviewers, approvers), all with two-factor sign-in on GitHub and SignPath. For a one-person
+  project you hold all three.
+- A page titled "Code signing policy" on the project's home page, with their attribution line, the roles and a
+  privacy statement. Reflekt's only network traffic is the update check against GitHub, which users can turn off
+  in Settings → Updates; the policy has to say that.
+- Builds run on GitHub Actions and are handed to SignPath's own GitHub action; an approver (you) approves each
+  signing request.
 
-To sign on your PC instead: install `ssign`, set the same three environment variables, and run
-`scripts\release\ci-package.ps1` (it's what the workflow runs) or `scripts\release\codesign.ps1 <files>`.
+**Recommendation:** apply to SignPath Foundation (signpath.org) and mention the Adobe SDK in the
+application. If they accept, the workflow's packaging step sends the files to SignPath instead of `codesign.ps1`,
+which is a small change once their project settings exist. If they decline, Reflekt stays unsigned.
+
+### What unsigned means for users
+
+Windows SmartScreen shows "Windows protected your PC" on the downloaded `setup.exe`; people click **More info**,
+then **Run anyway**. For an unsigned file, SmartScreen's reputation belongs to that exact file, so every new
+version starts over and warns again until enough people have run it. The update feed itself stays safe either
+way: Reflekt checks every download against the signed `latest.json`. A signed installer (any of the above) carries its reputation from one release to the next
+instead; since 2024 even a new certificate warns at first.
+
+### Paid alternative: Certum (supported by the workflow, not set up)
+
+Certum's *Open Source Code Signing in the cloud* puts your own name on the installer for €49. If you ever want it:
+buy it and pass their identity check, activate it in the SimplySign phone app and keep the TOTP seed, then in the
+`release` environment add secrets `CERTUM_EMAIL` and `CERTUM_OTP` and the variable `REFLEKT_CODESIGN` = `certum`.
+The workflow then signs Reflekt's binaries, `setup.exe` and its uninstaller with the third-party tool
+[ssign](https://crates.io/crates/ssign) and checks every signature before publishing. FFmpeg and Qt DLLs are left as
+their makers shipped them, and `latest.json` is written after signing.
