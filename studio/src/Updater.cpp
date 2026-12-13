@@ -226,13 +226,26 @@ Updater::Updater(const QString& restartApp, QObject* parent, const QString& url,
     // no installer then (finish() also asks Windows).
     if (auto* g = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(g, &QGuiApplication::commitDataRequest, this, [this](QSessionManager&) { sessionEnding_ = true; });
-    // Automatic checks: shortly after start, then daily while the app stays open.
+    // Automatic checks: shortly after start, then every hour while the app stays open. The timer
+    // looks every 10 minutes, so a PC that slept checks soon after it wakes, and Studio and
+    // Transcode open together share one check (lastChecked is in the shared settings).
     timer_.setSingleShot(true);
     connect(&timer_, &QTimer::timeout, this, [this] {
-        if (configured() && autoCheck() && state_ != "downloading") checkNow();
-        timer_.start(24 * 3600 * 1000);
+        const bool first = !startupChecked_;
+        startupChecked_ = true;
+        if (configured() && autoCheck() && (first || checkDue(lastChecked(), QDateTime::currentDateTime())))
+            backgroundCheck();
+        timer_.start(kTickMinutes * 60 * 1000);
     });
     if (configured()) timer_.start(15000);
+}
+
+bool Updater::checkDue(const QString& lastChecked, const QDateTime& now) {
+    const QDateTime last = QDateTime::fromString(lastChecked, Qt::ISODate);
+    if (!last.isValid()) return true;
+    const qint64 ago = last.secsTo(now);
+    // A last check "in the future" means the clock moved back: check rather than wait it out.
+    return ago < -60 || ago >= kCheckEveryMinutes * 60;
 }
 
 Updater::~Updater() {
@@ -268,10 +281,22 @@ void Updater::setPreview(const QString& state, const QString& version) {
     setState(state);
 }
 
-void Updater::checkNow() {
+void Updater::checkNow() { check(false); }
+void Updater::backgroundCheck() { check(true); }
+
+// quiet (the automatic checks): the state stays as it is while checking, so the Update button
+// doesn't blink every hour, and a check that fails (offline for a moment) keeps what an earlier
+// check found. Check now shows "Checking…" and any error.
+void Updater::check(bool quiet) {
     if (!configured() || state_ == "checking" || state_ == "downloading") return;
+    if (checking_) {  // Check now during a background check: that check now reports like this one
+        if (!quiet) loud_ = true, setState("checking");
+        return;
+    }
     const QString before = state_;
-    setState("checking");
+    checking_ = true;
+    loud_ = !quiet;
+    if (!quiet) setState("checking");
     QPointer<Updater> self(this);
     const QUrl url(url_);
     const QByteArray key = key_.toLatin1();
@@ -293,11 +318,15 @@ void Updater::checkNow() {
         }
         QMetaObject::invokeMethod(qApp, [self, m, err, current, before] {
             if (!self) return;
+            self->checking_ = false;
+            const bool quiet = !self->loud_;
             shared().setValue("lastChecked", QDateTime::currentDateTime().toString(Qt::ISODate));
             const bool haveReady = before == "ready" && QFile::exists(self->downloaded_);
             if (!m.valid) {
                 // Offline for a moment: an installer already downloaded and checked stays ready.
                 if (haveReady) return self->setState("ready");
+                // A background check keeps what the last good check found.
+                if (quiet && (before == "upToDate" || before == "available")) return self->setState(before, self->error_);
                 return self->setState("error", err);
             }
             if (compareVersions(m.version, current) <= 0) return self->setState("upToDate");

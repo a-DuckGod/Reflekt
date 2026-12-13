@@ -1,5 +1,5 @@
 // Reflekt's updater, shared by Studio and Transcode (QML: `updater`).
-// Checks a signed manifest (see UpdateCheck.h) shortly after start and then daily, downloads the
+// Checks a signed manifest (see UpdateCheck.h) shortly after start and then hourly, downloads the
 // installer and checks its SHA-256. The installer runs only after the app has closed (finish()):
 //   - when the user asked for it (install(): the app closes, updates and reopens), or
 //   - with "Install updates automatically", when the user closes the app and nothing else of
@@ -9,6 +9,7 @@
 
 #include "UpdateCheck.h"
 
+#include <QDateTime>
 #include <QFuture>
 #include <QObject>
 #include <QStringList>
@@ -66,6 +67,13 @@ public:
     QString lastChecked() const;
 
     Q_INVOKABLE void checkNow();
+    // What the automatic checks run: no "checking" state, and a failed check keeps the state an
+    // earlier check found (see check()).
+    void backgroundCheck();
+    // Automatic checks run this often while the app is open, looking every kTickMinutes.
+    static constexpr int kCheckEveryMinutes = 60, kTickMinutes = 10;
+    // Whether an automatic check is due, given lastChecked (ISO time, possibly empty).
+    static bool checkDue(const QString& lastChecked, const QDateTime& now);
     // Install now: downloads the update if needed, then asks the app to close (quitRequested);
     // finish() starts the installer, which reopens the app. Refused, with the reason in error(),
     // while Premiere, Media Encoder or another Reflekt app runs.
@@ -95,6 +103,7 @@ signals:
 private:
     void setState(const QString& s, const QString& err = {});
     void download();
+    void check(bool quiet);
     QString blockedBy() const;  // why the installer can't run now, or empty
 
     QString restartApp_, url_, key_, version_;
@@ -102,6 +111,7 @@ private:
     UpdateManifest manifest_;
     double progress_ = 0;
     bool installed_ = false, installRequested_ = false, sessionEnding_ = false;
+    bool checking_ = false, loud_ = false, startupChecked_ = false;
     QTimer timer_;
     QFuture<void> work_;
     std::atomic<bool> cancel_{false};
