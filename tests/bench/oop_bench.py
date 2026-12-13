@@ -72,6 +72,7 @@ STARTUP = re.compile(r"start-up ([\d.]+)s")
 COPY = re.compile(r"copy to shared memory ([\d.]+)s")
 SYNTH = re.compile(r"synthetic source ([\d.]+)s")
 PUSH = re.compile(r"push incl. back-pressure ([\d.]+)s")
+HOSTCPU = re.compile(r"host thread cpu ([\d.]+)s")
 
 
 def run(cmd, env=None):
@@ -146,7 +147,7 @@ def measure(cli, scene, base_args, frames, runs, work, cid, variants=None):
     """variants: {name: env} for extra separate-process runs (experiments), reported as "oop-<name>"."""
     variants = variants or {}
     envs = {"in": None, "oop": None, **{f"oop-{k}": v for k, v in variants.items()}}
-    sides = {k: ({"wall": [], "synth": [], "push": []} if k == "in" else {"wall": [], "startup": [], "copy": [], "synth": [], "push": []}) for k in envs}
+    sides = {k: ({"wall": [], "synth": [], "push": [], "cpu": []} if k == "in" else {"wall": [], "startup": [], "copy": [], "synth": [], "push": [], "cpu": []}) for k in envs}
     errors = []
     order = list(envs)
     for i in range(runs):
@@ -160,7 +161,7 @@ def measure(cli, scene, base_args, frames, runs, work, cid, variants=None):
                 errors.append(f"{side}: exit {rc}: {(se or so).strip()[-500:]}")
                 continue
             sides[side]["wall"].append(float(m.group(1)))
-            for key, rx in (("synth", SYNTH), ("push", PUSH)):
+            for key, rx in (("synth", SYNTH), ("push", PUSH), ("cpu", HOSTCPU)):
                 if mm := rx.search(so):
                     sides[side][key].append(float(mm.group(1)))
             if side != "in":

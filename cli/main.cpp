@@ -166,6 +166,14 @@ int channels_of(const std::string& layout) {
 }
 
 // The same export as encode(), through reflekt-encoder.exe and the plug-in's channels.
+// EXPERIMENT (benchmark): CPU time of the calling thread, to tell a slower source from a starved one.
+double thread_cpu_s() {
+    FILETIME c, e, k, u;
+    if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
+    auto v = [](FILETIME f) { return (double)(((unsigned long long)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7; };
+    return v(k) + v(u);
+}
+
 int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& vi, const std::vector<rk_audio_info>& ai, const std::string& scene_text) {
     if (ai.size() > 1 || a.chapters > 0 || a.cancel_after >= 0) {
         fputs("--out-of-process takes one audio track, no chapters and no --cancel-after\n", stderr);
@@ -190,6 +198,7 @@ int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& 
     std::vector<const float*> aptr;
     int64_t audio_sent = 0;
     double t_synth = 0, t_push = 0;
+    const double cpu0 = thread_cpu_s();
     for (int64_t n = 0; n < a.frames && r == RK_OK; ++n) {
         auto s0 = clk::now();
         if (!a.static_source || n == 0) synth::make_video_frame(vi, n, vb, vf);
@@ -214,8 +223,8 @@ int encode_out_of_process(rk_context* ctx, const Args& a, const rk_stream_info& 
         fprintf(stderr, "FAILED: %s\n", c.error().c_str());
         return 6;
     }
-    printf("OK frames=%lld out-of-process wall=%.2fs (start-up %.3fs, synthetic source %.2fs, push incl. back-pressure %.2fs, of which copy to shared memory %.2fs)\n",
-           (long long)a.frames, secs, c.times.startup, t_synth, t_push, c.times.copy);
+    printf("OK frames=%lld out-of-process wall=%.2fs (start-up %.3fs, synthetic source %.2fs, push incl. back-pressure %.2fs, of which copy to shared memory %.2fs, host thread cpu %.2fs)\n",
+           (long long)a.frames, secs, c.times.startup, t_synth, t_push, c.times.copy, thread_cpu_s() - cpu0);
     return 0;
 }
 
@@ -297,6 +306,7 @@ int encode(rk_context* ctx, const Args& a) {
     int64_t audio_sent = 0;
     double t_synth = 0, t_push = 0;
     using clk = std::chrono::steady_clock;
+    const double cpu0 = thread_cpu_s();
     for (int64_t n = 0; n < a.frames && r == RK_OK; ++n) {
         if (n == a.cancel_after) {
             rk_export_cancel(ex);
@@ -324,14 +334,15 @@ int encode(rk_context* ctx, const Args& a) {
             fprintf(stderr, "  %lld/%d frames, %.1f fps\n", (long long)p.frames_encoded, a.frames, p.encode_fps);
         }
     }
+    const double host_cpu = thread_cpu_s() - cpu0;
     rk_result fr = rk_export_finish(ex);
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     rk_progress p{sizeof p};
     rk_export_get_progress(ex, &p);
     int rc = 0;
     if (fr == RK_OK && r == RK_OK) {
-        printf("OK frames=%lld encode_fps=%.1f wall=%.2fs (synthetic source %.2fs, push incl. back-pressure %.2fs)\n",
-               (long long)p.frames_encoded, p.encode_fps, secs, t_synth, t_push);
+        printf("OK frames=%lld encode_fps=%.1f wall=%.2fs (synthetic source %.2fs, push incl. back-pressure %.2fs, host thread cpu %.2fs)\n",
+               (long long)p.frames_encoded, p.encode_fps, secs, t_synth, t_push, host_cpu);
     } else if (fr == RK_E_CANCELLED || r == RK_E_CANCELLED) {
         printf("CANCELLED after %lld frames\n", (long long)p.frames_encoded);
         rc = 5;

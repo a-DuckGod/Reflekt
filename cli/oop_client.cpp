@@ -66,7 +66,12 @@ rk_result OopClient::begin(const std::string& exe_dir, const std::string& store,
     std::wstring cmd = L"\"" + exe + L"\" --channel " + base;
     STARTUPINFOW si{sizeof si};
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi)) {
+    DWORD flags = CREATE_NO_WINDOW;
+    if (const char* pr = getenv("REFLEKT_OOP_PRIORITY")) {  // EXPERIMENT (benchmark only)
+        if (!strcmp(pr, "below")) flags |= BELOW_NORMAL_PRIORITY_CLASS;
+        if (!strcmp(pr, "above")) flags |= ABOVE_NORMAL_PRIORITY_CLASS;
+    }
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, flags, nullptr, dir.c_str(), &si, &pi)) {
         error_ = "could not start reflekt-encoder.exe (Windows error " + std::to_string(GetLastError()) + ")";
         return RK_E_INTERNAL;
     }
