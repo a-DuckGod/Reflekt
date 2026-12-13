@@ -83,5 +83,6 @@ differ in your SDK version: the compiler names the function-block member and bot
 ## Licence
 
 Reflekt is GPL-3 with an additional permission in `NOTICE.md` for linking with Adobe's SDK
-headers. That permission currently names only the **Premiere Pro C++ SDK**; it has to name
-the **After Effects SDK** as well before a `Reflekt.aex` is shared with anyone.
+headers. That permission names both the **Premiere Pro C++ SDK** and the **After Effects SDK**,
+so a `Reflekt.aex` built from this source can be shared under the same terms as the Premiere
+plug-in. The After Effects SDK itself is not redistributed and stays out of the repository.
