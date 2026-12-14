@@ -1145,7 +1145,9 @@ private slots:
         missing.setProgram(QDir::temp().filePath("no-such-reflekt-cli.exe"));
         QSignalSpy finished(&missing, &SelfCheck::finished);
         missing.run();
-        QVERIFY(finished.wait(10000));
+        // QProcess can report a program that won't start inside run() itself, so the
+        // signal may already be in the spy before there's anything to wait for.
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 10000);
         QCOMPARE(missing.state(), QString("error"));
         QVERIFY(!missing.running());
     }
