@@ -139,7 +139,7 @@ Popup {
                 color: Theme.text
                 font.family: Theme.fontFamily
                 font.pixelSize: 16
-                selectionColor: Theme.accent
+                selectionColor: Theme.accentFill
                 selectedTextColor: Theme.textOnAccent
                 background: null
                 Keys.onDownPressed: if (results.count > 0) results.currentIndex = Math.min(results.count - 1, results.currentIndex + 1)

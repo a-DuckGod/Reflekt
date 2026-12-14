@@ -309,7 +309,7 @@ jobs:
           if (Test-Path $log) { Get-Content $log }
           exit $rc
 
-      - name: Run ReflektStudio --self-test (47 screens, 0 QML/Qt warnings)
+      - name: Run ReflektStudio --self-test (48 screens, 0 QML/Qt warnings)
         shell: pwsh
         env:
           REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-selftest
@@ -321,7 +321,7 @@ jobs:
           $p = Start-Process -FilePath .\build\bin\ReflektStudio.exe -ArgumentList '--self-test', 'build/shots' -Wait -PassThru -NoNewWindow
           $shots = @(Get-ChildItem build/shots -Filter *.png -ErrorAction SilentlyContinue).Count
           Write-Host "$shots screenshots, $($p.ExitCode) QML/Qt warning(s)"
-          if ($shots -lt 47) { Write-Error "expected 47 screenshots, got $shots" }
+          if ($shots -lt 48) { Write-Error "expected 48 screenshots, got $shots" }
           exit $p.ExitCode
 
       - name: Upload Studio self-test screenshots on failure

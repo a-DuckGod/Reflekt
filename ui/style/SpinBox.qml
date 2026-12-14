@@ -31,8 +31,8 @@ T.SpinBox {
         clip: width < implicitWidth
         font: control.font
         color: control.enabled ? Theme.text : Theme.text3
-        selectionColor: Theme.accent
-        selectedTextColor: "white"
+        selectionColor: Theme.accentFill
+        selectedTextColor: Theme.textOnAccent
         horizontalAlignment: Qt.AlignHCenter
         verticalAlignment: Qt.AlignVCenter
         readOnly: !control.editable

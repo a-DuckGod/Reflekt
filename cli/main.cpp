@@ -416,10 +416,11 @@ int self_test() {
     };
     const auto t0 = std::chrono::steady_clock::now();
     const selftest::json system = selftest::system_info(ctx);
-    auto results = selftest::run_all(ctx, o);
+    std::vector<std::string> not_run;
+    auto results = selftest::run_all(ctx, o, &not_run);
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     selftest::json report = selftest::report_json(ctx, results, system, secs, quick);
-    if (g_cancel) report["stoppedEarly"] = true;
+    if (g_cancel && !not_run.empty()) selftest::mark_stopped(report, not_run);
     if (keep) report["testFiles"] = u8str(o.work_dir);
     else fs::remove_all(o.work_dir, ec);
 
@@ -432,13 +433,14 @@ int self_test() {
     const auto& sum = report["summary"];
     if (g_progress_json) {
         selftest::json done_ev = {{"event", "done"}, {"passed", sum["passed"]}, {"failed", sum["failed"]}, {"skipped", sum["skipped"]},
-                                  {"total", sum["total"]}, {"seconds", std::round(secs)}, {"stopped", g_cancel.load()}};
+                                  {"total", sum["total"]}, {"seconds", std::round(secs)}, {"stopped", g_cancel.load()}, {"notRun", not_run.size()}};
         if (saved) done_ev["zip"] = u8str(zip);
         else done_ev["error"] = "The results couldn't be saved: " + err;
         emit(done_ev);
     } else {
         printf("\n%d passed, %d failed, %d skipped in %d min %d s\n", sum["passed"].get<int>(), sum["failed"].get<int>(),
                sum["skipped"].get<int>(), (int)secs / 60, (int)secs % 60);
+        if (!not_run.empty()) printf("Stopped before the end: %zu check(s) didn't run.\n", not_run.size());
         if (saved) printf("\nThe results are saved in:\n  %s\nPlease send this file to the Reflekt team.\n", u8str(zip).c_str());
         else fprintf(stderr, "\nThe results couldn't be saved: %s\n", err.c_str());
     }

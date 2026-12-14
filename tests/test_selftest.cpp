@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -279,6 +280,32 @@ TEST_CASE("self-test zip: summary, report, system info and redacted logs") {
         if (name.rfind("logs/", 0) == 0 && name != "logs/README.txt") log_bytes += body.size();
     CHECK(log_bytes <= 3000 + 64);
     CHECK(selftest::zip_name("0.3.3").rfind("Reflekt self-test 0.3.3 ", 0) == 0);
+}
+
+TEST_CASE("self-test: a stopped run says so, and names the checks that didn't run") {
+    NoGraphicsCard none;
+    auto o = options(true);
+    std::atomic<bool> stop{false};
+    o.cancel = &stop;
+    size_t ran = 0, planned = 0;
+    o.on_event = [&](const json& e) {
+        if (e.value("event", "") == "plan") planned = e["checks"].size();
+        if (e.value("event", "") == "result" && ++ran == 3) stop = true;  // as Stop and save after three checks
+    };
+    std::vector<std::string> not_run;
+    auto results = selftest::run_all(th::ctx(), o, &not_run);
+    REQUIRE(results.size() == 3);
+    CHECK(not_run.size() == planned - 3);
+    json report = selftest::report_json(th::ctx(), results, json{{"os", "test"}}, 5.0, true);
+    selftest::mark_stopped(report, not_run);
+    const std::string summary = selftest::summary_text(report);
+    MESSAGE(summary);
+    CHECK(summary.find("(quick run, stopped before the end)") != std::string::npos);
+    CHECK(summary.find("Stopped after 3 of " + std::to_string(planned) + " checks: " + std::to_string(planned - 3) + " checks didn't run.") !=
+          std::string::npos);
+    CHECK(summary.find("Didn't run (the self-test was stopped)") != std::string::npos);
+    CHECK(summary.find(not_run.back()) != std::string::npos);
+    CHECK(json::parse(report.dump())["notRun"].size() == planned - 3);
 }
 
 // The whole self-test as a tester runs it, printed; minutes long, so only on request:

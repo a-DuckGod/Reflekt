@@ -27,6 +27,9 @@ QtObject {
     readonly property color accentSoft: dark ? Qt.rgba(124/255, 137/255, 1, 0.16) : Qt.rgba(75/255, 91/255, 1, 0.11)
     readonly property color accentText: dark ? "#A5AEFF" : "#3C4BE0"  // accent as a text colour (5:1 on a selected row)
     readonly property color textOnAccent: "#FFFFFF"
+    // accent as a fill under textOnAccent (primary buttons, the picked segment, selected text):
+    // the dark theme's accent is too pale for white text (3:1), so it gets a deeper blue (5.3:1).
+    readonly property color accentFill: dark ? "#4E5BE6" : "#4B5BFF"
     readonly property color video: dark ? "#5AB2FF" : "#2F9BFF"
     readonly property color audio: dark ? "#3FD69A" : "#1FB57A"
     readonly property color data: dark ? "#B994FF" : "#A06BFF"

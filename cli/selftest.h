@@ -88,8 +88,9 @@ json encoders(rk_context* ctx);
 // Every check, the ones that can't run here marked skipped.
 std::vector<Check> plan(rk_context* ctx, const Options& o);
 Result run_check(rk_context* ctx, const Check& c, const Options& o);
-// plan + run_check for each, reporting progress; the results in plan order.
-std::vector<Result> run_all(rk_context* ctx, const Options& o);
+// plan + run_check for each, reporting progress; the results in plan order. When the run
+// is stopped, not_run (if given) gets the names of the checks that didn't run.
+std::vector<Result> run_all(rk_context* ctx, const Options& o, std::vector<std::string>* not_run = nullptr);
 
 // ---- the report ----
 // A description of the PC: the core's (CPU, RAM, GPUs, FFmpeg) plus, on Windows, the Windows
@@ -97,6 +98,8 @@ std::vector<Result> run_all(rk_context* ctx, const Options& o);
 json system_info(rk_context* ctx);
 json report_json(rk_context* ctx, const std::vector<Result>& results, const json& system, double seconds, bool quick);
 std::string summary_text(const json& report);
+// Marks a report as stopped before the end, with the checks that never ran.
+void mark_stopped(json& report, const std::vector<std::string>& not_run);
 
 // Replaces the user's profile folder (and its short 8.3 form, and with / or JSON's \\) with
 // %USERPROFILE%, so no user name is left in what goes into the zip.

@@ -8,7 +8,9 @@ results, the PC's hardware and software versions and Reflekt's logs as one zip t
 
 - **Reflekt Studio:** click **Self-test** in the sidebar, then **Run self-test**. The page shows
   each check as it finishes. **Stop and save** ends the run after the check under way and still
-  saves what ran. When it's done, **Show in folder** opens File Explorer at the zip.
+  saves what ran. The zip of a stopped run says so at the top of `summary.txt` ("stopped before
+  the end", and how many checks didn't run), lists those checks under "Didn't run", and has
+  `"stoppedEarly": true` and `notRun` in `report.json`. Ctrl+C on the command line does the same. When it's done, **Show in folder** opens File Explorer at the zip.
 - **Command line:** `reflekt-cli self-test` in `C:\Program Files\Reflekt\bin` (or a build's
   `build\bin`).
 
