@@ -61,7 +61,7 @@ themselves. Those steps stay in the tester checklist.
 |---|---|
 | `summary.txt` | the results to read: counts, this PC, the failures first, then every check |
 | `report.json` | the same with each check's measurements, for tools |
-| `system.json` | Windows version and build, processor, memory, graphics cards with memory and driver version, the FFmpeg version and license, Premiere Pro, Media Encoder and After Effects versions found in Program Files, and whether the Reflekt exporter is installed |
+| `system.json` | Windows version and build, processor, memory, graphics cards with memory and driver version, the FFmpeg version and license, Premiere Pro, Media Encoder and After Effects versions found in Program Files (Beta installs included; a folder an uninstall left empty is left out), and whether the Reflekt exporter is installed |
 | `logs/` | Reflekt's logs from `%LOCALAPPDATA%\Reflekt\logs`, newest first, up to 20 MB |
 
 Nothing is sent anywhere; the tester chooses whether to share the zip. The user's profile

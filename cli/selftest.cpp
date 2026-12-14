@@ -1077,11 +1077,21 @@ json system_info(rk_context* ctx) {
                         {"Adobe After Effects", "Support Files/AfterFX.exe"}};
     for (auto& e : fs::directory_iterator(adobe_dir, ec)) {
         const std::string folder = u8str(e.path().filename());
-        for (const auto& a : apps)
-            if (folder.rfind(a.prefix, 0) == 0) {
-                const std::string v = file_version(e.path() / u8path(a.exe));
-                adobe.push_back({{"app", folder}, {"version", v.empty() ? "not found" : v}});
-            }
+        for (const auto& a : apps) {
+            if (folder.rfind(a.prefix, 0) != 0) continue;
+            // A Beta install names its program "Adobe Premiere Pro (Beta).exe". A folder with
+            // no program in it is what an uninstall leaves behind: not an installed app.
+            const fs::path exe = e.path() / u8path(a.exe);
+            fs::path found;
+            for (const fs::path& p : {exe, exe.parent_path() / (exe.stem().u8string() + u8" (Beta).exe")})
+                if (fs::is_regular_file(p, ec)) {
+                    found = p;
+                    break;
+                }
+            if (found.empty()) continue;
+            const std::string v = file_version(found);
+            adobe.push_back({{"app", folder}, {"version", v.empty() ? "unknown" : v}});
+        }
     }
     j["adobe"] = adobe;
     const fs::path prm = adobe_dir / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "Reflekt" / "Reflekt.prm";
