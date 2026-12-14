@@ -4,6 +4,7 @@
 #include "loudness.h"
 #include "selftest.h"
 #include "zipwriter.h"
+#include "context.h"
 
 #include <doctest/doctest.h>
 
@@ -13,10 +14,46 @@
 #include <fstream>
 #include <sstream>
 
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
 namespace fs = std::filesystem;
 using json = nlohmann::ordered_json;
 
 namespace {
+
+// Every graphics card encoder in this FFmpeg build marked as absent, so planning the self-test
+// doesn't test-open them here. Some of FFmpeg's (Intel Quick Sync's) leave a small allocation
+// behind when they can't start, which the Linux address sanitizer build reports as a leak.
+class NoGraphicsCard {
+public:
+    NoGraphicsCard() {
+        rk_context* c = th::ctx();
+        std::lock_guard lk(c->mu);
+        void* it = nullptr;
+        while (const AVCodec* a = av_codec_iterate(&it)) {
+            if (!av_codec_is_encoder(a)) continue;
+            if (!((a->capabilities & AV_CODEC_CAP_HARDWARE) != 0 || rk::is_hw_encoder_name(a->name))) continue;
+            if (c->hw_probe.count(a->name)) continue;
+            rk_context::HwProbe p;
+            p.reason = "no graphics card in this test";
+            c->hw_probe[a->name] = p;
+            added_.emplace_back(a->name);
+        }
+    }
+    ~NoGraphicsCard() {
+        rk_context* c = th::ctx();
+        std::lock_guard lk(c->mu);
+        for (const auto& n : added_) c->hw_probe.erase(n);
+    }
+    NoGraphicsCard(const NoGraphicsCard&) = delete;
+    NoGraphicsCard& operator=(const NoGraphicsCard&) = delete;
+
+private:
+    th::FakeHardware fake_;  // H.264, HEVC and AV1 on NVIDIA, AMD and Intel
+    std::vector<std::string> added_;
+};
 
 fs::path u8p(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 
@@ -145,7 +182,7 @@ TEST_CASE("self-test report: the user's folder never appears") {
 }
 
 TEST_CASE("self-test plan: graphics card encoders this PC lacks are skipped, not failed") {
-    th::FakeHardware none;  // no graphics card encoder can run
+    NoGraphicsCard none;  // no graphics card encoder can run
     auto plan = selftest::plan(th::ctx(), options());
     int presets = 0;
     for (auto& c : plan) {
@@ -161,6 +198,7 @@ TEST_CASE("self-test plan: graphics card encoders this PC lacks are skipped, not
 }
 
 TEST_CASE("self-test: processor encoders, features, sizes and file names pass") {
+    NoGraphicsCard none;
     auto o = options();
     auto plan = selftest::plan(th::ctx(), o);
     for (const char* id : {"cpu-x264", "cpu-x265", "master-prores", "master-ffv1", "feature-size-cpu", "feature-loudness",
@@ -178,6 +216,7 @@ TEST_CASE("self-test: processor encoders, features, sizes and file names pass") 
 }
 
 TEST_CASE("self-test: a broken file is caught") {
+    NoGraphicsCard none;
     auto o = options();
     auto plan = selftest::plan(th::ctx(), o);
     selftest::Check c = find(plan, "cpu-x264");
@@ -193,6 +232,7 @@ TEST_CASE("self-test: a broken file is caught") {
 }
 
 TEST_CASE("self-test: every built-in preset passes in the quick run") {
+    NoGraphicsCard none;
     auto o = options(true);
     for (auto& c : selftest::plan(th::ctx(), o)) {
         if (c.group != "Built-in presets") continue;
@@ -202,6 +242,7 @@ TEST_CASE("self-test: every built-in preset passes in the quick run") {
 }
 
 TEST_CASE("self-test zip: summary, report, system info and redacted logs") {
+    NoGraphicsCard none;
     auto o = options();
     auto plan = selftest::plan(th::ctx(), o);
     std::vector<selftest::Result> results = {selftest::run_check(th::ctx(), find(plan, "size-small"), o),
