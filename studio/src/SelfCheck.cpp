@@ -134,16 +134,16 @@ void SelfCheck::preview(const QString& which) {
     reset();
     state_ = "running";
     const char* lines[] = {
-        R"({"event":"plan","checks":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]})",
-        R"({"event":"result","id":"gpu-h264_nvenc","group":"Graphics card encoders","name":"H.264 on NVIDIA (NVENC)","status":"pass","seconds":1.4,"detail":"h264 1920x1080 59.940 fps, 120 frames"})",
-        R"({"event":"result","id":"gpu-h264_amf","group":"Graphics card encoders","name":"H.264 on AMD (AMF)","status":"skipped","seconds":0,"detail":"not usable on this PC: no AMD graphics card"})",
-        R"({"event":"result","id":"gpu-av1_nvenc","group":"Graphics card encoders","name":"AV1 on NVIDIA (NVENC)","status":"fail","seconds":0.8,"detail":"the export failed: the driver is older than this encoder needs"})",
-        R"({"event":"result","id":"cpu-x264","group":"Processor encoders","name":"H.264 (x264)","status":"pass","seconds":0.9,"detail":"h264 1920x1080 59.940 fps, 120 frames"})",
-        R"({"event":"start","id":"cpu-x265","name":"HEVC 10-bit (x265)"})",
+        R"j({"event":"plan","checks":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]})j",
+        R"j({"event":"result","id":"gpu-h264_nvenc","group":"Graphics card encoders","name":"H.264 on NVIDIA (NVENC)","status":"pass","seconds":1.4,"detail":"h264 1920x1080 59.940 fps, 120 frames"})j",
+        R"j({"event":"result","id":"gpu-h264_amf","group":"Graphics card encoders","name":"H.264 on AMD (AMF)","status":"skipped","seconds":0,"detail":"not usable on this PC: no AMD graphics card"})j",
+        R"j({"event":"result","id":"gpu-av1_nvenc","group":"Graphics card encoders","name":"AV1 on NVIDIA (NVENC)","status":"fail","seconds":0.8,"detail":"the export failed: the driver is older than this encoder needs"})j",
+        R"j({"event":"result","id":"cpu-x264","group":"Processor encoders","name":"H.264 (x264)","status":"pass","seconds":0.9,"detail":"h264 1920x1080 59.940 fps, 120 frames"})j",
+        R"j({"event":"start","id":"cpu-x265","name":"HEVC 10-bit (x265)"})j",
     };
     for (const char* l : lines) feedLine(l);
     if (which == "done") {
-        feedLine(R"({"event":"result","id":"cpu-x265","group":"Processor encoders","name":"HEVC 10-bit (x265)","status":"pass","seconds":2.8,"detail":"hevc 1920x1080 59.940 fps, 120 frames"})");
+        feedLine(R"j({"event":"result","id":"cpu-x265","group":"Processor encoders","name":"HEVC 10-bit (x265)","status":"pass","seconds":2.8,"detail":"hevc 1920x1080 59.940 fps, 120 frames"})j");
         sawDone_ = true;
         zipPath_ = "C:/Users/Tester/Desktop/Reflekt self-test 0.3.3 2026-12-14 1540.zip";
         state_ = "done";

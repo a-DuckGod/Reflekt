@@ -1113,13 +1113,13 @@ private slots:
     void selfCheckFollowsTheProgram() {
         SelfCheck sc;
         QSignalSpy finished(&sc, &SelfCheck::finished);
-        sc.feedLine(R"({"event":"plan","checks":[{"id":"a"},{"id":"b"},{"id":"c"}]})");
+        sc.feedLine(R"j({"event":"plan","checks":[{"id":"a"},{"id":"b"},{"id":"c"}]})j");
         QCOMPARE(sc.total(), 3);
-        sc.feedLine(R"({"event":"start","id":"a","name":"H.264 (x264)"})");
+        sc.feedLine(R"j({"event":"start","id":"a","name":"H.264 (x264)"})j");
         QCOMPARE(sc.current(), QString("H.264 (x264)"));
-        sc.feedLine(R"({"event":"result","id":"a","group":"g","name":"H.264 (x264)","status":"pass","seconds":0.9,"detail":"ok"})");
-        sc.feedLine(R"({"event":"result","id":"b","group":"g","name":"AV1 on AMD (AMF)","status":"skipped","seconds":0,"detail":"no AMD card"})");
-        sc.feedLine(R"({"event":"result","id":"c","group":"g","name":"Çıktı","status":"fail","seconds":1.5,"detail":"lasts 1.00 s"})");
+        sc.feedLine(R"j({"event":"result","id":"a","group":"g","name":"H.264 (x264)","status":"pass","seconds":0.9,"detail":"ok"})j");
+        sc.feedLine(R"j({"event":"result","id":"b","group":"g","name":"AV1 on AMD (AMF)","status":"skipped","seconds":0,"detail":"no AMD card"})j");
+        sc.feedLine(R"j({"event":"result","id":"c","group":"g","name":"Çıktı","status":"fail","seconds":1.5,"detail":"lasts 1.00 s"})j");
         sc.feedLine("x265 [info]: not JSON at all");  // stray output is ignored
         QCOMPARE(sc.done(), 3);
         QCOMPARE(sc.passed(), 1);
@@ -1127,7 +1127,7 @@ private slots:
         QCOMPARE(sc.failed(), 1);
         QVERIFY(sc.current().isEmpty());
         QCOMPARE(sc.results().at(2).toMap()["name"].toString(), QString("Çıktı"));
-        sc.feedLine(R"({"event":"done","passed":1,"failed":1,"skipped":1,"total":3,"seconds":12,"stopped":false,"zip":"C:/Users/T/Desktop/Reflekt self-test 0.3.3 2026-12-14 1540.zip"})");
+        sc.feedLine(R"j({"event":"done","passed":1,"failed":1,"skipped":1,"total":3,"seconds":12,"stopped":false,"zip":"C:/Users/T/Desktop/Reflekt self-test 0.3.3 2026-12-14 1540.zip"})j");
         sc.ended(1, false);  // exit code 1: something failed, and the zip is saved
         QCOMPARE(sc.state(), QString("done"));
         QCOMPARE(sc.zipName(), QString("Reflekt self-test 0.3.3 2026-12-14 1540.zip"));
@@ -1136,7 +1136,7 @@ private slots:
     }
     void selfCheckReportsAProgramThatEndsWithoutResults() {
         SelfCheck sc;
-        sc.feedLine(R"({"event":"plan","checks":[{"id":"a"}]})");
+        sc.feedLine(R"j({"event":"plan","checks":[{"id":"a"}]})j");
         sc.ended(3, true);
         QCOMPARE(sc.state(), QString("error"));
         QVERIFY(!sc.error().isEmpty());
