@@ -316,7 +316,13 @@ jobs:
           REFLEKT_NO_MICA: '1'
         run: |
           $ErrorActionPreference = 'Stop'
-          .\build\bin\ReflektStudio.exe --self-test build/shots
+          # ReflektStudio is a window program, so PowerShell doesn't wait for it on its own.
+          # Its exit code is the number of QML/Qt warnings it saw.
+          $p = Start-Process -FilePath .\build\bin\ReflektStudio.exe -ArgumentList '--self-test', 'build/shots' -Wait -PassThru -NoNewWindow
+          $shots = @(Get-ChildItem build/shots -Filter *.png -ErrorAction SilentlyContinue).Count
+          Write-Host "$shots screenshots, $($p.ExitCode) QML/Qt warning(s)"
+          if ($shots -lt 47) { Write-Error "expected 47 screenshots, got $shots" }
+          exit $p.ExitCode
 
       - name: Upload Studio self-test screenshots on failure
         if: failure()

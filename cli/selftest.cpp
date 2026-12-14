@@ -1166,14 +1166,23 @@ std::string summary_text(const json& r) {
     if (sys.contains("ffmpeg")) s << "  FFmpeg " << sys["ffmpeg"].value("version", "") << " (" << sys["ffmpeg"].value("license", "") << ")\n";
     s << "\n";
 
+    // Windows' own Media Foundation encoders count as hardware in FFmpeg, but on a PC
+    // without a graphics card they run on the processor, so they get a line of their own.
     s << "Graphics card encoders this PC can use\n";
     bool any = false;
+    std::string mf;
     for (auto& h : r["hardwareEncoders"]) {
         if (!h.value("usable", false)) continue;
-        s << "  " << h.value("name", "") << "\n";
+        const std::string n = h.value("name", "");
+        if (n.ends_with("_mf")) {
+            mf += (mf.empty() ? "" : ", ") + n;
+            continue;
+        }
+        s << "  " << n << "\n";
         any = true;
     }
     if (!any) s << "  none usable\n";
+    if (!mf.empty()) s << "  Windows Media Foundation encoders: " << mf << "\n";
     s << "\n";
 
     auto line = [&](const json& c) {
