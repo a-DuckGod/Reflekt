@@ -13,13 +13,17 @@ add_executable(reflekt-tests
   test_robustness.cpp
   test_streaming.cpp
   test_audio_tracks.cpp
+  test_selftest.cpp
   helpers.cpp
   ${CMAKE_SOURCE_DIR}/cli/synth.cpp
+  ${CMAKE_SOURCE_DIR}/cli/selftest.cpp
+  ${CMAKE_SOURCE_DIR}/cli/zipwriter.cpp
+  ${CMAKE_SOURCE_DIR}/cli/loudness.cpp
 )
-target_link_libraries(reflekt-tests PRIVATE reflekt_core_static $<$<PLATFORM_ID:Windows>:ws2_32>)
+target_link_libraries(reflekt-tests PRIVATE reflekt_core_static "$<$<PLATFORM_ID:Windows>:ws2_32;dxgi;version;shell32;ole32>")
 reflekt_link_ffmpeg(reflekt-tests)
 # plugin/src for audio_tracks.h, the plug-in's SDK-free track split
-target_include_directories(reflekt-tests PRIVATE ${CMAKE_SOURCE_DIR}/cli ${CMAKE_SOURCE_DIR}/third_party ${CMAKE_SOURCE_DIR}/plugin/src)
+target_include_directories(reflekt-tests PRIVATE ${CMAKE_SOURCE_DIR}/cli ${CMAKE_SOURCE_DIR}/third_party ${CMAKE_SOURCE_DIR}/plugin/src ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(reflekt-tests PRIVATE
   REFLEKT_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
   REFLEKT_FFPROBE="${REFLEKT_FFMPEG_DIR}/bin/ffprobe${CMAKE_EXECUTABLE_SUFFIX}"

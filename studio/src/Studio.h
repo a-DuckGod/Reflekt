@@ -3,6 +3,7 @@
 
 #include "SceneDoc.h"
 #include "SceneTest.h"
+#include "SelfCheck.h"
 
 #include <QFileSystemWatcher>
 #include <QHash>
@@ -25,8 +26,9 @@ class Studio : public QObject {
     Q_PROPERTY(QVariantList docs READ docs NOTIFY docsChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentChanged)
     Q_PROPERTY(studio::SceneDoc* current READ current NOTIFY currentChanged)
-    Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)  // quick graph test library diff settings
+    Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)  // quick graph test library diff settings selftest
     Q_PROPERTY(studio::SceneTest* sceneTest READ sceneTest CONSTANT)
+    Q_PROPERTY(studio::SelfCheck* selfCheck READ selfCheck CONSTANT)  // the tester self-test (Self-test page)
     Q_PROPERTY(QVariantList encoders READ encoders CONSTANT)
     Q_PROPERTY(QVariantList filters READ filters CONSTANT)
     Q_PROPERTY(QVariantList muxers READ muxers CONSTANT)
@@ -61,6 +63,7 @@ public:
     QString page() const { return page_; }
     void setPage(const QString& p);
     SceneTest* sceneTest() { return &test_; }
+    SelfCheck* selfCheck() { return &selfCheck_; }
     QVariantList encoders() const { return encoders_; }
     QVariantList filters() const { return filters_; }
     QVariantList muxers() const { return muxers_; }
@@ -166,6 +169,7 @@ private:
     int current_ = -1;
     QString page_ = "quick";
     SceneTest test_;
+    SelfCheck selfCheck_;
     QFileSystemWatcher watcher_;
     QTimer rescanTimer_, toastTimer_;
     bool mica_ = false;

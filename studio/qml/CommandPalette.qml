@@ -78,6 +78,7 @@ Popup {
             { g: qsTr("Go to"), icon: "play", label: qsTr("Scene Test"), hint: "", run: () => studio.page = "test" },
             { g: qsTr("Go to"), icon: "compare", label: qsTr("Compare scenes"), hint: "", run: () => studio.page = "diff" },
             { g: qsTr("Go to"), icon: "settings", label: qsTr("Settings"), hint: "", run: () => studio.page = "settings" },
+            { g: qsTr("Go to"), icon: "checklist", label: qsTr("Self-test (check this PC and save results for testers)"), hint: "", run: () => studio.page = "selftest" },
             { g: qsTr("View"), icon: "menu", label: qsTr("Collapse or expand the sidebar"), hint: "Ctrl+B", run: () => pal.toggleSidebar() },
             { g: qsTr("View"), icon: "theme", label: qsTr("Theme: light"), hint: "", run: () => studio.theme = "light" },
             { g: qsTr("View"), icon: "theme", label: qsTr("Theme: dark"), hint: "", run: () => studio.theme = "dark" },

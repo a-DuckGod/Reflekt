@@ -74,6 +74,8 @@ To change a preset or make a new one, click **Open in Reflekt Studio…** next t
 
 Something not working? Reflekt writes a log for every export in `%LOCALAPPDATA%\Reflekt\logs\`. Please [open an issue](https://github.com/a-DuckGod/Reflekt/issues/new?template=bug_report.yml) and attach it.
 
+To check Reflekt on your PC, open Reflekt Studio and click **Self-test**. It exports short test clips with your graphics card, the processor encoders and every built-in preset, checks each file, and saves the results, system info and logs as one zip on your Desktop that you can attach to an issue ([what it checks](docs/self-test.md)).
+
 ## Build it yourself
 
 Reflekt builds with Visual Studio 2022, CMake, Qt 6.8 and a shared FFmpeg 8.1 build. Run `build.cmd`, and see [docs/development.md](docs/development.md) for the layout, the tests, benchmarks, the installer and how releases are published. GitHub Actions builds and tests every change.

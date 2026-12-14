@@ -1,5 +1,5 @@
 // Reflekt Studio entry point.
-//   ReflektStudio.exe [--scene <id>] [--page quick|graph|test|library|diff|settings] [--self-test <dir>]
+//   ReflektStudio.exe [--scene <id>] [--page quick|graph|test|library|diff|settings|selftest] [--self-test <dir>]
 #include "AiAssistant.h"
 #include "CrashHandler.h"
 #include "InputMode.h"
@@ -345,6 +345,9 @@ int main(int argc, char* argv[]) {
                              {"quick", "light", "40-new-menu-light", "!menu"},
                              {"quick", "light", "41-quick-more-options-light", "!more"},
                              {"quick", "dark", "42-quick-more-options-dark", "!more"},
+                             {"selftest", "light", "45-selftest-light"},
+                             {"selftest", "dark", "46-selftest-running-dark", "!selfcheck:running"},
+                             {"selftest", "light", "47-selftest-done-light-tr", "!selfcheck:done", "tr"},
                              // last: the update controls stay up once shown
                              {"settings", "light", "43-settings-update-available-light", "!update:available"},
                              {"quick", "dark", "44-update-ready-dark", "!update:ready"}};
@@ -390,6 +393,10 @@ int main(int argc, char* argv[]) {
                             if (auto* f = sv->property("contentItem").value<QObject*>())
                                 f->setProperty("contentY", qMax(0.0, f->property("contentHeight").toDouble() - f->property("height").toDouble()));
                     });
+            }
+            if (node.startsWith("!selfcheck")) {  // the Self-test page mid-run or done, nothing run
+                studio.selfCheck()->preview(node.section(':', 1));
+                node.clear();
             }
             if (node.startsWith("!welcome")) {  // the first-run introduction at a step
                 const int step = node.section(':', 1).toInt();
