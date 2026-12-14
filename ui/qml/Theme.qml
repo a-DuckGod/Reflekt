@@ -93,7 +93,7 @@ QtObject {
         quick: "", graph: "", theme: "", chevronRight: "", collapse: "", expand: "",
         enter: "",
         assistant: "", home: "", chevronDown: "", send: "", info: "",
-        check: "", ok: "", warning: "", error: "", edit: "", save2: "", update: ""
+        checklist: "\uE9D5", check: "", ok: "", warning: "", error: "", edit: "", save2: "", update: ""
     })
     readonly property int caption: 12
     readonly property int body: 14

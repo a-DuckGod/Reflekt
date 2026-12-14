@@ -12,6 +12,7 @@ add_library(studio_backend STATIC
   src/Estimate.cpp src/Estimate.h
   src/JsonDiff.cpp src/JsonDiff.h
   src/SceneTest.cpp src/SceneTest.h
+  src/SelfCheck.cpp src/SelfCheck.h
   src/Studio.cpp src/Studio.h
   src/Mica.cpp src/Mica.h
   src/CrashHandler.cpp src/CrashHandler.h
@@ -59,6 +60,7 @@ set(QML_FILES
   qml/LibraryPage.qml
   qml/DiffPage.qml
   qml/SettingsPage.qml
+  qml/SelfTestPage.qml
   qml/StatusBar.qml
 )
 qt_add_qml_module(ReflektStudio

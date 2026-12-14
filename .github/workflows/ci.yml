@@ -309,7 +309,7 @@ jobs:
           if (Test-Path $log) { Get-Content $log }
           exit $rc
 
-      - name: Run ReflektStudio --self-test (44 screens, 0 QML/Qt warnings)
+      - name: Run ReflektStudio --self-test (47 screens, 0 QML/Qt warnings)
         shell: pwsh
         env:
           REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-selftest
@@ -325,6 +325,39 @@ jobs:
           name: studio-selftest-shots
           path: build/shots
           retention-days: 3
+
+      - name: Upload the Self-test page screenshots
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-selftest-page-shots
+          path: build/shots/4[5-7]-selftest-*.png
+          retention-days: 7
+
+      # The tester self-test, as a tester runs it from the command line (no graphics card here,
+      # so those checks are skipped). Its zip is kept as an example of what testers send.
+      - name: Run reflekt-cli self-test
+        shell: pwsh
+        env:
+          REFLEKT_STORE_DIR: ${{ runner.temp }}/reflekt-store-selftest-cli
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'selftest-zip'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          .\build\bin\reflekt-cli.exe self-test --out $out
+          $rc = $LASTEXITCODE
+          $zip = Get-ChildItem $out -Filter 'Reflekt self-test *.zip' | Select-Object -First 1
+          if (-not $zip) { Write-Error "no zip was saved (exit code $rc)"; exit 1 }
+          Expand-Archive $zip.FullName (Join-Path $out 'unzipped')
+          Get-Content (Join-Path $out 'unzipped\summary.txt')
+          exit $rc
+
+      - name: Upload the self-test zip
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reflekt-self-test-zip
+          path: ${{ runner.temp }}/selftest-zip/*.zip
+          retention-days: 7
 
   soak-test:
     name: Leak / Soak Test
