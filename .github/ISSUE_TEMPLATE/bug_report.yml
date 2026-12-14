@@ -19,8 +19,8 @@ body:
     id: reflekt-version
     attributes:
       label: Reflekt version
-      description: The first lines of the log say it, as in "Reflekt 0.3.3 core ready".
-      placeholder: "0.3.3"
+      description: The first lines of the log say it, as in "Reflekt 0.4.0 core ready".
+      placeholder: "0.4.0"
     validations:
       required: true
 
