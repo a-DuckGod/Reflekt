@@ -5,7 +5,7 @@ import QtQuick.Controls
 Button {
     id: b
     property string kind: "secondary"
-    property color tint: Theme.accent
+    property color tint: Theme.accentFill
     property bool compact: false
     implicitHeight: compact ? 28 : Theme.controlHeight
     leftPadding: compact ? 10 : 14

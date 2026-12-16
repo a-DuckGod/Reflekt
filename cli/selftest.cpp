@@ -971,7 +971,7 @@ Result run_check(rk_context* ctx, const Check& c, const Options& o) {
     return r;
 }
 
-std::vector<Result> run_all(rk_context* ctx, const Options& o) {
+std::vector<Result> run_all(rk_context* ctx, const Options& o, std::vector<std::string>* not_run) {
     std::vector<Check> checks = plan(ctx, o);
     if (o.on_event) {
         json list = json::array();
@@ -980,7 +980,11 @@ std::vector<Result> run_all(rk_context* ctx, const Options& o) {
     }
     std::vector<Result> results;
     for (auto& c : checks) {
-        if (o.cancel && o.cancel->load()) break;
+        if (o.cancel && o.cancel->load()) {
+            if (not_run)
+                for (size_t i = results.size(); i < checks.size(); ++i) not_run->push_back(checks[i].name);
+            break;
+        }
         if (o.on_event && c.skip_reason.empty()) o.on_event({{"event", "start"}, {"id", c.id}, {"name", c.name}});
         Result r = run_check(ctx, c, o);
         if (o.on_event)
@@ -1143,13 +1147,29 @@ json report_json(rk_context* ctx, const std::vector<Result>& results, const json
     return r;
 }
 
+void mark_stopped(json& report, const std::vector<std::string>& not_run) {
+    report["stoppedEarly"] = true;
+    report["notRun"] = not_run;
+}
+
 std::string summary_text(const json& r) {
     std::ostringstream s;
     const json& sum = r["summary"];
     const int secs = r.value("seconds", 0);
-    s << "Reflekt self-test, version " << r.value("reflekt", "") << " (" << r.value("mode", "") << " run), " << r.value("finishedAt", "") << "\n\n";
-    s << "Result: " << sum.value("passed", 0) << " passed, " << sum.value("failed", 0) << " failed, " << sum.value("skipped", 0)
-      << " skipped, of " << sum.value("total", 0) << " checks, in " << secs / 60 << " min " << secs % 60 << " s\n\n";
+    const bool stopped = r.value("stoppedEarly", false);
+    const json not_run = r.contains("notRun") ? r["notRun"] : json::array();
+    s << "Reflekt self-test, version " << r.value("reflekt", "") << " (" << r.value("mode", "") << " run"
+      << (stopped ? ", stopped before the end" : "") << "), " << r.value("finishedAt", "") << "\n\n";
+    if (stopped) {
+        const int ran = sum.value("total", 0);
+        s << "Stopped after " << ran << " of " << ran + (int)not_run.size() << " checks: " << not_run.size()
+          << (not_run.size() == 1 ? " check" : " checks") << " didn't run.\n";
+        s << "Result so far: " << sum.value("passed", 0) << " passed, " << sum.value("failed", 0) << " failed, " << sum.value("skipped", 0)
+          << " skipped, in " << secs / 60 << " min " << secs % 60 << " s\n\n";
+    } else {
+        s << "Result: " << sum.value("passed", 0) << " passed, " << sum.value("failed", 0) << " failed, " << sum.value("skipped", 0)
+          << " skipped, of " << sum.value("total", 0) << " checks, in " << secs / 60 << " min " << secs % 60 << " s\n\n";
+    }
 
     const json& sys = r["system"];
     s << "This PC\n";
@@ -1218,6 +1238,10 @@ std::string summary_text(const json& r) {
             s << group << "\n";
         }
         line(c);
+    }
+    if (!not_run.empty()) {
+        s << "\nDidn't run (the self-test was stopped)\n";
+        for (auto& n : not_run) s << "  " << n.get<std::string>() << "\n";
     }
     s << "\nNot tested here: " << r.value("notTested", "") << "\n";
     return s.str();

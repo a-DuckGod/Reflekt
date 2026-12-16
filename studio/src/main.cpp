@@ -348,6 +348,7 @@ int main(int argc, char* argv[]) {
                              {"selftest", "light", "45-selftest-light"},
                              {"selftest", "dark", "46-selftest-running-dark", "!selfcheck:running"},
                              {"selftest", "light", "47-selftest-done-light-tr", "!selfcheck:done", "tr"},
+                             {"selftest", "dark", "48-selftest-done-dark", "!selfcheck:done"},
                              // last: the update controls stay up once shown
                              {"settings", "light", "43-settings-update-available-light", "!update:available"},
                              {"quick", "dark", "44-update-ready-dark", "!update:ready"}};

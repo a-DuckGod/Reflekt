@@ -81,8 +81,8 @@ T.ComboBox {
         selectByMouse: control.selectTextByMouse
         font: control.font
         color: control.enabled ? Theme.text : Theme.text3
-        selectionColor: Theme.accent
-        selectedTextColor: "white"
+        selectionColor: Theme.accentFill
+        selectedTextColor: Theme.textOnAccent
         verticalAlignment: Text.AlignVCenter
     }
 

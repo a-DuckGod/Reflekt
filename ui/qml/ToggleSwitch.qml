@@ -21,7 +21,7 @@ Switch {
         y: Math.round((sw.height - height) / 2)
         radius: height / 2
         opacity: sw.enabled ? 1 : 0.45
-        color: sw.checked ? (sw.down ? Qt.darker(Theme.accent, 1.15) : sw.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
+        color: sw.checked ? (sw.down ? Qt.darker(Theme.accentFill, 1.15) : sw.hovered ? Qt.lighter(Theme.accentFill, 1.08) : Theme.accentFill)
                           : (sw.down ? Theme.border : sw.hovered ? Theme.hover : "transparent")
         border.width: sw.checked ? 0 : 1
         border.color: sw.hovered && !sw.checked ? Theme.text2 : Theme.text3

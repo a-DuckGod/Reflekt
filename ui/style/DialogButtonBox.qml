@@ -29,13 +29,13 @@ T.DialogButtonBox {
             id: label
             text: b.text
             font: b.font
-            color: b.primary ? "white" : Theme.text
+            color: b.primary ? Theme.textOnAccent : Theme.text
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
             radius: height / 2
-            color: b.primary ? (b.down ? Qt.darker(Theme.accent, 1.15) : b.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
+            color: b.primary ? (b.down ? Qt.darker(Theme.accentFill, 1.15) : b.hovered ? Qt.lighter(Theme.accentFill, 1.08) : Theme.accentFill)
                              : (b.down ? Theme.pressedSolid : b.hovered ? Theme.hoverSolid : Theme.surfaceSolid)
             border.width: b.primary ? 0 : 1
             border.color: b.visualFocus ? Theme.accent : Theme.border

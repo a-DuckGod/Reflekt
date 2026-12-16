@@ -129,17 +129,26 @@ GlassPanel {
             border.color: Theme.border
             Behavior on color { ColorAnimation { duration: Theme.fast } }
         }
+        // Even padding all round, and every piece centred on the row: the "›" text character
+        // sat on the font's baseline, low and to the left of the box's middle.
+        leftPadding: Theme.s3
+        rightPadding: Theme.s3
+        topPadding: 0
+        bottomPadding: 0
         contentItem: RowLayout {
             spacing: Theme.s2
-            Text {
-                text: "›"
+            Icon {
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: 14
+                Layout.preferredHeight: 14
+                name: "chevronRight"
+                size: 12
                 color: Theme.text2
-                font.pixelSize: 16
                 rotation: dis.open ? 90 : 0
                 Behavior on rotation { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
             }
-            Text { text: dis.label; color: Theme.text; font.weight: Font.DemiBold }
-            Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; text: dis.note; color: Theme.text2; font.pixelSize: Theme.caption }
+            Text { Layout.alignment: Qt.AlignVCenter; verticalAlignment: Text.AlignVCenter; text: dis.label; color: Theme.text; font.weight: Font.DemiBold }
+            Text { Layout.alignment: Qt.AlignVCenter; Layout.fillWidth: true; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; text: dis.note; color: Theme.text2; font.pixelSize: Theme.caption }
         }
     }
 
