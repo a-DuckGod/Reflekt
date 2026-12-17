@@ -69,6 +69,7 @@ struct Opts {
     int max_audio = 0;  // --max-audio N: GetAudio fails above N samples (and still moves on)
     int audio_latency_ms = 0;
     int64_t audio_fail_at = -1;
+    int64_t audio_abort_at = -1;  // --audio-abort-at S: GetAudio reports Cancel from sample S on (progress never does)
     std::string audio = "stereo";
     bool zero_fps = false;
     std::string expect_error;
@@ -412,6 +413,7 @@ int g_channels = 2;
 int64_t g_audio_pos = 0;
 std::mutex g_audio_mu;
 std::vector<DWORD> g_audio_threads;  // threads GetAudio was called on
+std::atomic<int> g_audio_aborts{0};  // calls answered with Abort under --audio-abort-at
 PrSDKSequenceAudioSuite make_audio_suite() {
     PrSDKSequenceAudioSuite s{};
     s.MakeAudioRenderer = [](csSDK_uint32, PrTime, csSDK_uint32 n, PrAudioChannelLabel*, PrAudioSampleType, float, csSDK_uint32* id) -> prSuiteError {
@@ -423,6 +425,15 @@ PrSDKSequenceAudioSuite make_audio_suite() {
     s.ReleaseAudioRenderer = [](csSDK_uint32, csSDK_uint32) -> prSuiteError { return malNoError; };
     s.GetAudio = [](csSDK_uint32, csSDK_uint32 count, float** buf, char) -> prSuiteError {
         if (g_cancel_requested) return exportReturn_Abort;
+        if (g.audio_abort_at >= 0 && g_audio_pos + (int64_t)count > g.audio_abort_at) {
+            // An exporter that ignores this and asks again would spin forever: fail loudly instead.
+            if (++g_audio_aborts > 1000) {
+                printf("FAIL GetAudio was called %d times after it reported Cancel\n", g_audio_aborts.load());
+                fflush(stdout);
+                ExitProcess(1);
+            }
+            return exportReturn_Abort;
+        }
         {
             std::lock_guard lk(g_audio_mu);
             const DWORD tid = GetCurrentThreadId();
@@ -586,6 +597,7 @@ int main(int argc, char** argv) {
         else if (a == "--fast") g.fast = true;
         else if (a == "--audio-latency") g.audio_latency_ms = atoi(argv[++i]);
         else if (a == "--audio-fail-at") g.audio_fail_at = _atoi64(argv[++i]);
+        else if (a == "--audio-abort-at") g.audio_abort_at = _atoi64(argv[++i]);
         else if (a == "--zero-fps-param") g.zero_fps = true;
         else if (a == "--expect-error") g.expect_error = argv[++i];
         else if (a == "--master") g.master = atoi(argv[++i]);
@@ -780,7 +792,7 @@ int main(int argc, char** argv) {
     if (!g.expect_error.empty()) {
         check(r != malNoError, "export refused");
         check(g_last_error.find(g.expect_error) != std::string::npos, ("refusal names the problem (got: " + g_last_error + ")").c_str());
-    } else if (g.cancel_after >= 0) {
+    } else if (g.cancel_after >= 0 || g.audio_abort_at >= 0) {
         check(r == exportReturn_Abort, "export reports user cancel");
         check(g_last_error.empty(), ("cancel shows no error message" + (g_last_error.empty() ? std::string() : " (got: " + g_last_error + ")")).c_str());
     }

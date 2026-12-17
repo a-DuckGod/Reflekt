@@ -6,6 +6,7 @@
 #include <shlobj.h>
 #undef ReportEvent  // windows.h macro would rename PrSDKExporterUtilitySuite::ReportEvent
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -220,7 +221,7 @@ std::vector<SceneEntry> scenes() {
     g_last_scan = now;
     std::call_once(g_library_once, [&] { sync_library(c); });
     json list = json::parse(c.api.rk_store_list_json(c.ctx), nullptr, false);
-    g_scenes.clear();
+    std::vector<SceneEntry> fresh;
     if (list.is_array())
         for (auto& j : list) {
             SceneEntry e;
@@ -229,12 +230,19 @@ std::vector<SceneEntry> scenes() {
             e.path = j.value("path", "");
             e.revision = j.value("revision", 0LL);
             e.value = scene_value(e.id);
-            if (!e.id.empty()) g_scenes.push_back(e);
+            if (!e.id.empty()) fresh.push_back(e);
         }
-    std::sort(g_scenes.begin(), g_scenes.end(), [](auto& a, auto& b) { return a.name < b.name; });
-    std::string names;
-    for (auto& s : g_scenes) names += (names.empty() ? "" : ", ") + s.name + " (rev " + std::to_string(s.revision) + ")";
-    c.log(RK_LOG_INFO, "scene store rescanned: " + std::to_string(g_scenes.size()) + " scene(s): " + names);
+    std::sort(fresh.begin(), fresh.end(), [](auto& a, auto& b) { return a.name < b.name; });
+    // The list is read again every couple of seconds while the export settings are open; log it
+    // only when it changed, so the log isn't filled with the same line.
+    auto same = [](const SceneEntry& a, const SceneEntry& b) { return a.id == b.id && a.name == b.name && a.path == b.path && a.revision == b.revision; };
+    const bool changed = !std::equal(fresh.begin(), fresh.end(), g_scenes.begin(), g_scenes.end(), same);
+    g_scenes = std::move(fresh);
+    if (changed) {
+        std::string names;
+        for (auto& s : g_scenes) names += (names.empty() ? "" : ", ") + s.name + " (rev " + std::to_string(s.revision) + ")";
+        c.log(RK_LOG_INFO, "scene store rescanned: " + std::to_string(g_scenes.size()) + " scene(s): " + names);
+    }
     return g_scenes;
 }
 

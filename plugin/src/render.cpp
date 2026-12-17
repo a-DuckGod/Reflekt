@@ -467,9 +467,13 @@ std::vector<std::pair<rk_chapter, std::string>> read_markers(Instance& in, exDoE
     std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.first.start_us < b.first.start_us; });
     // Chapters without a duration run until the next one (or the end).
     int64_t end_us = (int64_t)((double)(rec->endTime - rec->startTime) * 1e6 / (double)tps);
-    for (size_t i = 0; i < out.size(); ++i)
+    // A marker whose duration runs past the export ends with it, so players don't show a
+    // chapter longer than the file.
+    for (size_t i = 0; i < out.size(); ++i) {
         if (out[i].first.end_us <= out[i].first.start_us)
             out[i].first.end_us = i + 1 < out.size() ? out[i + 1].first.start_us : end_us;
+        out[i].first.end_us = std::min(out[i].first.end_us, end_us);
+    }
     return out;
 }
 
@@ -880,7 +884,9 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
 
     // ---- remaining audio (audio-only exports, or the tail after the last frame) ----
     if (!job.aborted && job.error.empty() && job.audio_open) {
-        while (job.samples_sent < job.total_samples && job.error.empty()) {
+        // A Cancel seen by GetAudio sets aborted, not error: stop on either, or this loop
+        // would ask for the same audio forever and the export would never return.
+        while (job.samples_sent < job.total_samples && job.error.empty() && !job.aborted) {
             if (!job.video) {
                 float pct = (float)job.samples_sent / (float)std::max<int64_t>(1, job.total_samples);
                 prSuiteError pe = in.progress->UpdateProgressPercent(exID, pct);
@@ -890,7 +896,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                     break;
                 }
             }
-            job.pull_audio_until(job.samples_sent + (int64_t)job.max_blip * 8);
+            if (!job.pull_audio_until(job.samples_sent + (int64_t)job.max_blip * 8)) break;
         }
     }
     if (job.audio_open) in.audio->ReleaseAudioRenderer(exID, job.audio_id);
