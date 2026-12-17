@@ -83,6 +83,30 @@ private slots:
         QVERIFY(!t.observe("g", 0, m1, 9000, true));       // empty files never count
     }
 
+    // The open check (a CreateFile on the real folder) runs only once the file has been quiet
+    // long enough, not on every scan while it grows.
+    void stabilityOpensOnlyWhenQuiet() {
+        StabilityTracker t(3000);
+        int opened = 0;
+        bool writable = false;
+        auto probe = [&] { ++opened; return writable; };
+        QDateTime m1 = now, m2 = now.addSecs(1);
+        QVERIFY(!t.observe("f", 100, m1, 0, probe));
+        QVERIFY(!t.observe("f", 200, m2, 1000, probe));
+        QVERIFY(!t.observe("f", 200, m2, 2000, probe));
+        QCOMPARE(opened, 0);                               // still settling: never opened
+        QVERIFY(!t.observe("f", 200, m2, 4500, probe));    // quiet, but still open elsewhere
+        QCOMPARE(opened, 1);
+        writable = true;
+        QVERIFY(t.observe("f", 200, m2, 5000, probe));
+        QCOMPARE(opened, 2);
+        QVERIFY(!t.observe("f", 200, m2, 9000, probe));    // reported once, and not opened again
+        QCOMPARE(opened, 2);
+        t.forget("f");
+        QVERIFY(!t.observe("f", 200, m2, 9500, probe));    // forgotten: a first sight again
+        QCOMPARE(opened, 2);
+    }
+
     // Real folder, real timers: a file still being written isn't reported; once
     // closed and quiet it is, exactly once; Reflekt's outputs and non-media are ignored.
     void watchFolderEndToEnd() {

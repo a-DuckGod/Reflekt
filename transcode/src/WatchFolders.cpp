@@ -104,6 +104,7 @@ void WatchFolders::ignorePath(const QString& path) { ignored_.insert(norm(path))
 void WatchFolders::markHandled(const QString& path) {
     handled_.insert(key(path));
     queued_.remove(norm(path));
+    tracker_.forget(norm(path));  // never observed again: its handled key skips it from now on
     saveHandled();
 }
 
@@ -131,7 +132,7 @@ void WatchFolders::scanEntry(const QJsonObject& e) {
         if (n.contains("/done/") && n.startsWith(norm(folder) + "/done/")) continue;  // finished sources
         if (handled_.contains(key(p))) continue;
         QFileInfo fi(p);
-        if (tracker_.observe(n, fi.size(), fi.lastModified(), clock_.elapsed(), openableExclusively(p))) {
+        if (tracker_.observe(n, fi.size(), fi.lastModified(), clock_.elapsed(), [&p] { return openableExclusively(p); })) {
             queued_.insert(n);
             emit fileReady(p, e["id"].toString());
         }

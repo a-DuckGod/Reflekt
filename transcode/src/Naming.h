@@ -33,6 +33,9 @@ public:
     explicit StabilityTracker(qint64 quietMs = 3000) : quietMs_(quietMs) {}
     // Returns true once when the file has settled.
     bool observe(const QString& path, qint64 size, const QDateTime& modified, qint64 nowMs, bool openable);
+    // The same, but asks `openable` only once size and time have been quiet long enough, so
+    // a file that is still growing isn't opened on every scan.
+    bool observe(const QString& path, qint64 size, const QDateTime& modified, qint64 nowMs, const std::function<bool()>& openable);
     void forget(const QString& path) { seen_.remove(path); }
 
 private:
