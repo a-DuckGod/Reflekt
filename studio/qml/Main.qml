@@ -231,6 +231,7 @@ ApplicationWindow {
                             case "library": return 4
                             case "diff": return 5
                             case "settings": return 6
+                            case "selftest": return 7
                             }
                             return 0
                         }
@@ -248,7 +249,7 @@ ApplicationWindow {
                             active: visited
                         }
 
-                        // 1..6: pages
+                        // 1..7: pages
                         LazyPage { pageIndex: 1; sourceComponent: Component { QuickPage { doc: win.doc } } }
                         LazyPage {
                             pageIndex: 2
@@ -264,6 +265,7 @@ ApplicationWindow {
                         LazyPage { pageIndex: 4; sourceComponent: Component { LibraryPage { } } }
                         LazyPage { pageIndex: 5; sourceComponent: Component { DiffPage { } } }
                         LazyPage { pageIndex: 6; sourceComponent: Component { SettingsPage { } } }
+                        LazyPage { pageIndex: 7; sourceComponent: Component { SelfTestPage { } } }
                     }
                 }
             }

@@ -239,6 +239,11 @@ $f = run "audio only" "audio.json" "audio-only.mkv" @('--frames', '50', '--video
 $p = probe $f 'stream=codec_type,codec_name:format=duration'
 expect (($p -match 'codec_name=flac') -and -not ($p -match 'codec_type=video')) "FLAC only, no video stream"
 
+# Cancel seen only by GetAudio (the progress call never reports it): the export must stop
+# instead of asking for the same audio forever.
+$f = run "audio only / cancel seen by GetAudio" "audio.json" "audio-only-cancel.mkv" @('--frames', '50', '--video', 'none', '--audio-abort-at', '24000')
+expect (-not (Test-Path $f)) "cancelled, partial file deleted"
+
 # 6) user cancel -> Abort returned, partial file removed
 $f = run "cancel" "x264.json" "cancelled.mkv" @('--frames', '300', '--cancel-after', '40')
 expect (-not (Test-Path $f)) "partial file deleted"

@@ -7,6 +7,7 @@
 #include "JsonDiff.h"
 #include "QuickGen.h"
 #include "SceneDoc.h"
+#include "SelfCheck.h"
 #include "Studio.h"
 #include "UpdateCheck.h"
 #include "Updater.h"
@@ -1105,6 +1106,50 @@ private slots:
         QCOMPARE(ai.state(), QString("done"));
         QCOMPARE(int(server.requests.size()), before);
         QSettings().remove("ai");
+    }
+
+    // ---------------- Self-test page ----------------
+    // Follows reflekt-cli self-test --progress-json line by line.
+    void selfCheckFollowsTheProgram() {
+        SelfCheck sc;
+        QSignalSpy finished(&sc, &SelfCheck::finished);
+        sc.feedLine(R"j({"event":"plan","checks":[{"id":"a"},{"id":"b"},{"id":"c"}]})j");
+        QCOMPARE(sc.total(), 3);
+        sc.feedLine(R"j({"event":"start","id":"a","name":"H.264 (x264)"})j");
+        QCOMPARE(sc.current(), QString("H.264 (x264)"));
+        sc.feedLine(R"j({"event":"result","id":"a","group":"g","name":"H.264 (x264)","status":"pass","seconds":0.9,"detail":"ok"})j");
+        sc.feedLine(R"j({"event":"result","id":"b","group":"g","name":"AV1 on AMD (AMF)","status":"skipped","seconds":0,"detail":"no AMD card"})j");
+        sc.feedLine(R"j({"event":"result","id":"c","group":"g","name":"Çıktı","status":"fail","seconds":1.5,"detail":"lasts 1.00 s"})j");
+        sc.feedLine("x265 [info]: not JSON at all");  // stray output is ignored
+        QCOMPARE(sc.done(), 3);
+        QCOMPARE(sc.passed(), 1);
+        QCOMPARE(sc.skipped(), 1);
+        QCOMPARE(sc.failed(), 1);
+        QVERIFY(sc.current().isEmpty());
+        QCOMPARE(sc.results().at(2).toMap()["name"].toString(), QString("Çıktı"));
+        sc.feedLine(R"j({"event":"done","passed":1,"failed":1,"skipped":1,"total":3,"seconds":12,"stopped":false,"zip":"C:/Users/T/Desktop/Reflekt self-test 0.3.3 2026-12-14 1540.zip"})j");
+        sc.ended(1, false);  // exit code 1: something failed, and the zip is saved
+        QCOMPARE(sc.state(), QString("done"));
+        QCOMPARE(sc.zipName(), QString("Reflekt self-test 0.3.3 2026-12-14 1540.zip"));
+        QVERIFY(sc.error().isEmpty());
+        QCOMPARE(finished.count(), 1);
+    }
+    void selfCheckReportsAProgramThatEndsWithoutResults() {
+        SelfCheck sc;
+        sc.feedLine(R"j({"event":"plan","checks":[{"id":"a"}]})j");
+        sc.ended(3, true);
+        QCOMPARE(sc.state(), QString("error"));
+        QVERIFY(!sc.error().isEmpty());
+        // The program missing altogether: an error, not a page stuck on "Running".
+        SelfCheck missing;
+        missing.setProgram(QDir::temp().filePath("no-such-reflekt-cli.exe"));
+        QSignalSpy finished(&missing, &SelfCheck::finished);
+        missing.run();
+        // QProcess can report a program that won't start inside run() itself, so the
+        // signal may already be in the spy before there's anything to wait for.
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 10000);
+        QCOMPARE(missing.state(), QString("error"));
+        QVERIFY(!missing.running());
     }
 };
 

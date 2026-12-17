@@ -42,9 +42,21 @@ GlassPanel {
                 // All tabs shrink together to share the strip (never below 84 px; beyond that it scrolls).
                 width: Math.min(240, tabLabel.implicitWidth + 56, Math.max(84, (tabs.width - tabs.spacing * (tabs.count - 1)) / Math.max(1, tabs.count)))
                 radius: Theme.radiusControl
-                color: active ? Theme.surfaceSolid : tabMouse.containsMouse ? Theme.hover : "transparent"
-                border.width: active ? 1 : 0
-                border.color: Theme.border
+                // Every tab has a faint fill and edge at rest, so it reads as a tab and not as loose
+                // text; the open one is solid, with a stronger edge and an accent line under the name.
+                color: active ? Theme.surfaceSolid : tabMouse.containsMouse ? Theme.border : Theme.hover
+                border.width: 1
+                border.color: active ? Theme.borderStrong : Theme.border
+                Rectangle {
+                    visible: tab.active
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 3
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - 20
+                    height: 2
+                    radius: 1
+                    color: Theme.accent
+                }
                 Text {
                     id: tabLabel
                     anchors.left: parent.left; anchors.leftMargin: 12

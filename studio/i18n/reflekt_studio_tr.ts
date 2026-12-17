@@ -669,6 +669,11 @@
         <source>↑↓ to move · Enter to run · Esc to close</source>
         <translation>↑↓ ile gezin · Enter ile çalıştır · Esc ile kapat</translation>
     </message>
+    <message>
+        <location filename="../qml/CommandPalette.qml" line="81"/>
+        <source>Self-test (check this PC and save results for testers)</source>
+        <translation>Kendi kendine test (bu bilgisayarı denetle ve test sonuçlarını kaydet)</translation>
+    </message>
 </context>
 <context>
     <name>DiffPage</name>
@@ -2881,6 +2886,154 @@
     </message>
 </context>
 <context>
+    <name>SelfTestPage</name>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="13"/>
+        <source>Passed</source>
+        <translation>Geçti</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="13"/>
+        <source>Failed</source>
+        <translation>Başarısız</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="13"/>
+        <source>Skipped</source>
+        <translation>Atlandı</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="27"/>
+        <source>Self-test</source>
+        <translation>Kendi kendine test</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="32"/>
+        <source>Checks that Reflekt works on this PC: it exports short test clips with each graphics card encoder, the processor encoders and every built-in preset, then plays back and measures each file. When it&apos;s done, it saves one zip on your Desktop with the results, this PC&apos;s hardware and software versions, and Reflekt&apos;s logs, ready to send to the Reflekt team.</source>
+        <translation>Reflekt&apos;in bu bilgisayarda çalıştığını denetler: her ekran kartı kodlayıcısıyla, işlemci kodlayıcılarıyla ve her yerleşik hazır ayarla kısa test klipleri dışa aktarır, ardından her dosyayı oynatıp ölçer. Bitince sonuçları, bu bilgisayarın donanım ve yazılım sürümlerini ve Reflekt&apos;in günlüklerini Masaüstünüze tek bir zip olarak kaydeder; dosya Reflekt ekibine gönderilmeye hazır olur.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="39"/>
+        <source>The full run takes a few minutes and uses the graphics card and processor fully. Nothing is sent anywhere: you decide whether to share the zip. Your user name is taken out of the folder paths in it; the logs may still name files you exported before.</source>
+        <translation>Tam test birkaç dakika sürer ve ekran kartını ile işlemciyi tam yükle kullanır. Hiçbir şey bir yere gönderilmez: zip&apos;i paylaşıp paylaşmamaya siz karar verirsiniz. Kullanıcı adınız içindeki klasör yollarından çıkarılır; günlüklerde yine de daha önce dışa aktardığınız dosyaların adları geçebilir.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="48"/>
+        <source>Running…</source>
+        <translation>Çalışıyor…</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="48"/>
+        <source>Run self-test</source>
+        <translation>Testi çalıştır</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="48"/>
+        <source>Run again</source>
+        <translation>Yeniden çalıştır</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="56"/>
+        <source>Stopping…</source>
+        <translation>Durduruluyor…</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="56"/>
+        <source>Stop and save</source>
+        <translation>Durdur ve kaydet</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="65"/>
+        <source>Quick run</source>
+        <translation>Hızlı test</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="67"/>
+        <source>Quick run (about a minute, fewer checks)</source>
+        <translation>Hızlı test (yaklaşık bir dakika, daha az denetim)</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="83"/>
+        <source>Self-test progress</source>
+        <translation>Test ilerlemesi</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="96"/>
+        <source>Finishing the current check, then saving the results…</source>
+        <translation>Geçerli denetim bitiriliyor, ardından sonuçlar kaydedilecek…</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="97"/>
+        <source>Looking at this PC…</source>
+        <translation>Bu bilgisayar inceleniyor…</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="98"/>
+        <source>Check %1 of %2: %3</source>
+        <translation>Denetim %1 / %2: %3</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="99"/>
+        <source>Check %1 of %2</source>
+        <translation>Denetim %1 / %2</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="108"/>
+        <source>Passed: %1</source>
+        <translation>Geçti: %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="109"/>
+        <source>Failed: %1</source>
+        <translation>Başarısız: %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="110"/>
+        <source>Skipped: %1</source>
+        <translation>Atlandı: %1</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="126"/>
+        <source>Stopped early. The results so far are saved.</source>
+        <translation>Erken durduruldu. Şimdiye kadarki sonuçlar kaydedildi.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="127"/>
+        <source>Done. Some checks failed: the zip has the details the Reflekt team needs.</source>
+        <translation>Bitti. Bazı denetimler başarısız oldu: zip&apos;te Reflekt ekibinin ihtiyaç duyduğu ayrıntılar var.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="128"/>
+        <source>Done. Everything this PC can run passed.</source>
+        <translation>Bitti. Bu bilgisayarın çalıştırabildiği her şey geçti.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="134"/>
+        <source>Saved as “%1” on your Desktop. Please send this file to the Reflekt team.</source>
+        <translation>Masaüstünüze “%1” adıyla kaydedildi. Lütfen bu dosyayı Reflekt ekibine gönderin.</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="137"/>
+        <source>Show in folder</source>
+        <translation>Klasörde göster</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="152"/>
+        <source>Results</source>
+        <translation>Sonuçlar</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="189"/>
+        <source>%1 s</source>
+        <translation>%1 sn</translation>
+    </message>
+    <message>
+        <location filename="../qml/SelfTestPage.qml" line="200"/>
+        <source>Exporting from Premiere Pro, Media Encoder and After Effects isn&apos;t part of the self-test: those steps stay in the tester checklist.</source>
+        <translation>Premiere Pro, Media Encoder ve After Effects&apos;ten dışa aktarma bu testin parçası değil: bu adımlar test kontrol listesinde kalıyor.</translation>
+    </message>
+</context>
+<context>
     <name>SettingsPage</name>
     <message>
         <location filename="../qml/SettingsPage.qml" line="12"/>
@@ -3295,6 +3448,11 @@
         <location filename="../qml/Sidebar.qml" line="201"/>
         <source>Settings</source>
         <translation>Ayarlar</translation>
+    </message>
+    <message>
+        <location filename="../qml/Sidebar.qml" line="203"/>
+        <source>Self-test</source>
+        <translation>Kendi kendine test</translation>
     </message>
 </context>
 <context>
@@ -3864,6 +4022,29 @@
         <location filename="../src/SceneTest.cpp" line="219"/>
         <source>Failed: %1</source>
         <translation>Başarısız: %1</translation>
+    </message>
+</context>
+<context>
+    <name>studio::SelfCheck</name>
+    <message>
+        <location filename="../src/SelfCheck.cpp" line="42"/>
+        <source>The self-test program (reflekt-cli.exe) didn&apos;t start. Reinstalling Reflekt puts it back.</source>
+        <translation>Test programı (reflekt-cli.exe) başlamadı. Reflekt&apos;i yeniden kurmak onu geri getirir.</translation>
+    </message>
+    <message>
+        <location filename="../src/SelfCheck.cpp" line="125"/>
+        <source>The self-test was stopped before it could save its results.</source>
+        <translation>Test, sonuçlarını kaydedemeden durduruldu.</translation>
+    </message>
+    <message>
+        <location filename="../src/SelfCheck.cpp" line="126"/>
+        <source>The self-test closed unexpectedly. Its log is in Reflekt&apos;s log folder.</source>
+        <translation>Test beklenmedik şekilde kapandı. Günlüğü Reflekt&apos;in günlük klasöründe.</translation>
+    </message>
+    <message>
+        <location filename="../src/SelfCheck.cpp" line="127"/>
+        <source>The self-test ended without results (exit code %1).</source>
+        <translation>Test sonuç vermeden bitti (çıkış kodu %1).</translation>
     </message>
 </context>
 <context>

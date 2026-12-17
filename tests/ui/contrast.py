@@ -60,4 +60,20 @@ for name, t in THEMES.items():
             row.append(f"{tname} {worst:4.1f}{' !' if bad and required else ''}")
         print(f"  {sname:14} " + "  ".join(row))
 
+# White text on the accent fill (primary buttons, the picked segment, selected text), at rest,
+# hovered (Qt.lighter 1.08) and pressed (Qt.darker 1.15). Keep in step with Theme.accentFill.
+import colorsys
+def shade(h, f):
+    hh, s, v = colorsys.rgb_to_hsv(*hex3(h))
+    return colorsys.hsv_to_rgb(hh, s, min(1.0, v * f))
+for name, fill in (("light", "#4B5BFF"), ("dark", "#4E5BE6")):
+    states = {"rest": hex3(fill), "hovered": shade(fill, 1.08), "pressed": shade(fill, 1 / 1.15)}
+    row = []
+    for st, c in states.items():
+        r = ratio((1.0, 1.0, 1.0), c)
+        bad = r < 4.5
+        failed = failed or bad
+        row.append(f"{st} {r:4.1f}{' !' if bad else ''}")
+    print(f"== {name} white on accentFill  " + "  ".join(row))
+
 sys.exit(1 if failed else 0)

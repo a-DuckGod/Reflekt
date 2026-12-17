@@ -9,14 +9,19 @@
 //   reflekt-cli transcode <scene.json> -i <media file> -o <output>   (the Reflekt Transcode engine)
 //   reflekt-cli store-save <scene.json>
 //   reflekt-cli store-list
+//   reflekt-cli self-test [--quick] [--out DIR] [--keep] [--progress-json]   (for testers; see docs/self-test.md)
+#include "selftest.h"
 #include "synth.h"
 
 #include <reflekt/product_config.h>
 #include <reflekt/reflekt.h>
 
 #include <windows.h>
+#include <shellapi.h>
 
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -24,6 +29,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -55,6 +61,12 @@ const char* kUsage = R"(usage:
   reflekt-cli store-save <scene.json>
   reflekt-cli store-list
   reflekt-cli approve network|file|attachment <value>   approve a scene's output destination on this PC
+  reflekt-cli self-test [options]   export test clips with every encoder and preset, check the files,
+                                    and save the results, system info and logs in one zip for testers to send
+      --quick               fewer checks, smaller frames (a minute or two)
+      --out DIR             where the zip goes (default: the Desktop)
+      --keep                keep the test files (in the temp folder, the zip says where)
+      --progress-json       one JSON object per line on stdout (Reflekt Studio's Self-test button)
 )";
 
 bool g_verbose = false;
@@ -284,6 +296,158 @@ int encode(rk_context* ctx, const Args& a) {
     return rc;
 }
 
+
+// ---------------------------------------------------------------- self-test
+
+std::atomic<bool> g_cancel{false};
+
+BOOL WINAPI on_ctrl(DWORD type) {
+    if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT || type == CTRL_CLOSE_EVENT) {
+        g_cancel = true;  // finishes the check under way, then writes the zip with what ran
+        return TRUE;
+    }
+    return FALSE;
+}
+
+std::string utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+std::filesystem::path u8path(const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+std::string u8str(const std::filesystem::path& p) {
+    auto s = p.u8string();
+    return std::string(s.begin(), s.end());
+}
+
+bool g_progress_json = false;
+
+void RK_CALL on_selftest_log(void*, rk_log_level level, rk_phase, const char* msg) {
+    // Everything goes into the log file; only problems reach the console.
+    if (level <= RK_LOG_WARN && !g_progress_json) fprintf(stderr, "  %s\n", msg);
+}
+
+void emit(const selftest::json& j) {
+    printf("%s\n", j.dump(-1, ' ', false, selftest::json::error_handler_t::replace).c_str());
+    fflush(stdout);
+}
+
+int self_test() {
+    namespace fs = std::filesystem;
+    // The arguments as UTF-8: a Desktop or a folder name can hold any letter.
+    int argc = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    std::vector<std::string> args;
+    for (int i = 2; i < argc; ++i) args.push_back(utf8(wargv[i]));
+    LocalFree(wargv);
+    bool quick = false, keep = false;
+    fs::path out_dir;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--quick") quick = true;
+        else if (args[i] == "--keep") keep = true;
+        else if (args[i] == "--progress-json") g_progress_json = true;
+        else if (args[i] == "--out" && i + 1 < args.size()) out_dir = u8path(args[++i]);
+        else {
+            fprintf(stderr, "unknown argument %s\n%s", args[i].c_str(), kUsage);
+            return 2;
+        }
+    }
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    if (g_progress_json)  // Reflekt Studio's Stop button writes "stop"
+        std::thread([] {
+            char line[64];
+            while (fgets(line, sizeof line, stdin))
+                if (strncmp(line, "stop", 4) == 0) g_cancel = true;
+        }).detach();
+
+    rk_context_desc cd{};
+    cd.struct_size = sizeof cd;
+    cd.abi_version = RK_ABI_VERSION;
+    cd.host_name = "Reflekt Self-test";
+    cd.log_fn = on_selftest_log;
+    cd.log_level = RK_LOG_INFO;
+    cd.log_to_file = 1;
+    cd.log_retention_days = 14;
+    rk_context* ctx = nullptr;
+    if (rk_context_create(&cd, &ctx) != RK_OK) {
+        const std::string err = ctx ? rk_context_last_error(ctx) : "Reflekt couldn't start (FFmpeg didn't load)";
+        if (g_progress_json) emit({{"event", "error"}, {"message", err}});
+        else fprintf(stderr, "%s\n", err.c_str());
+        rk_context_destroy(ctx);
+        return 3;
+    }
+
+    // Test files go to the temp folder; earlier runs' leftovers are cleared first.
+    std::error_code ec;
+    const fs::path root = fs::temp_directory_path(ec) / "Reflekt self-test";
+    if (!keep) fs::remove_all(root, ec);
+    selftest::Options o;
+    o.quick = quick;
+    o.cancel = &g_cancel;
+    o.work_dir = root / std::to_string(GetCurrentProcessId());
+    fs::create_directories(o.work_dir, ec);
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    o.library_dir = fs::path(exe).parent_path().parent_path() / "library";  // {app}\bin\.. \library
+    if (!fs::is_directory(o.library_dir, ec)) o.library_dir = u8path(REFLEKT_SOURCE_LIBRARY);  // a build tree
+
+    size_t total = 0, done = 0;
+    o.on_event = [&](const selftest::json& e) {
+        if (g_progress_json) {
+            emit(e);
+            return;
+        }
+        const std::string ev = e.value("event", "");
+        if (ev == "plan") {
+            total = e["checks"].size();
+            printf("Reflekt %s self-test: %zu checks%s\n\n", REFLEKT_VERSION, total, quick ? " (quick run)" : "");
+        } else if (ev == "result") {
+            const std::string st = e.value("status", "");
+            const char* tag = st == "pass" ? "\x1b[32mPASS\x1b[0m" : st == "fail" ? "\x1b[31mFAIL\x1b[0m" : "\x1b[90mskip\x1b[0m";
+            printf("[%2zu/%zu] %s %s", ++done, total, tag, e.value("name", "").c_str());
+            if (st == "fail") printf(": %s", e.value("detail", "").c_str());
+            else if (st == "pass") printf(" (%.1f s)", e.value("seconds", 0.0));
+            printf("\n");
+            fflush(stdout);
+        }
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    const selftest::json system = selftest::system_info(ctx);
+    std::vector<std::string> not_run;
+    auto results = selftest::run_all(ctx, o, &not_run);
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    selftest::json report = selftest::report_json(ctx, results, system, secs, quick);
+    if (g_cancel && !not_run.empty()) selftest::mark_stopped(report, not_run);
+    if (keep) report["testFiles"] = u8str(o.work_dir);
+    else fs::remove_all(o.work_dir, ec);
+
+    if (out_dir.empty()) out_dir = selftest::default_out_dir();
+    const fs::path zip = out_dir / u8path(selftest::zip_name(REFLEKT_VERSION));
+    const fs::path logs = u8path(rk_store_dir(ctx)) / "logs";
+    rk_context_destroy(ctx);  // closes this run's log file, so the zip has all of it
+    std::string err;
+    const bool saved = selftest::write_zip(zip, report, logs, err);
+    const auto& sum = report["summary"];
+    if (g_progress_json) {
+        selftest::json done_ev = {{"event", "done"}, {"passed", sum["passed"]}, {"failed", sum["failed"]}, {"skipped", sum["skipped"]},
+                                  {"total", sum["total"]}, {"seconds", std::round(secs)}, {"stopped", g_cancel.load()}, {"notRun", not_run.size()}};
+        if (saved) done_ev["zip"] = u8str(zip);
+        else done_ev["error"] = "The results couldn't be saved: " + err;
+        emit(done_ev);
+    } else {
+        printf("\n%d passed, %d failed, %d skipped in %d min %d s\n", sum["passed"].get<int>(), sum["failed"].get<int>(),
+               sum["skipped"].get<int>(), (int)secs / 60, (int)secs % 60);
+        if (!not_run.empty()) printf("Stopped before the end: %zu check(s) didn't run.\n", not_run.size());
+        if (saved) printf("\nThe results are saved in:\n  %s\nPlease send this file to the Reflekt team.\n", u8str(zip).c_str());
+        else fprintf(stderr, "\nThe results couldn't be saved: %s\n", err.c_str());
+    }
+    if (!saved) return 3;
+    return sum["failed"].get<int>() > 0 ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -292,6 +456,7 @@ int main(int argc, char** argv) {
     HANDLE herr = GetStdHandle(STD_ERROR_HANDLE);
     if (GetConsoleMode(herr, &mode)) SetConsoleMode(herr, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 
+    if (argc >= 2 && std::string(argv[1]) == "self-test") return self_test();
     Args a = parse(argc, argv);
     rk_context_desc cd{};
     cd.struct_size = sizeof cd;

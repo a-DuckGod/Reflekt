@@ -199,6 +199,9 @@ GlassPanel {
         SectionHeader { visible: !side.collapsed; text: qsTr("Tools"); Layout.leftMargin: 10 }
         RailItem { rail: side.collapsed; glyph: "library"; label: qsTr("Preset library"); active: studio.page === "library"; onActivated: studio.page = "library" }
         RailItem { rail: side.collapsed; glyph: "settings"; label: qsTr("Settings"); active: studio.page === "settings"; onActivated: studio.page = "settings" }
+        // For testers: checks this PC's encoders and saves a zip to send. Always in view, since
+        // the tester checklist says "press Self-test".
+        RailItem { rail: side.collapsed; glyph: "checklist"; label: qsTr("Self-test"); active: studio.page === "selftest"; onActivated: studio.page = "selftest" }
         // Testing and comparing: one click away, folded so the list stays short.
         RailItem {
             visible: !side.collapsed

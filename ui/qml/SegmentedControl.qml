@@ -60,7 +60,7 @@ Rectangle {
                 readonly property real labelW: Math.ceil(bold.advanceWidth)
                 width: seg.segmentWidth > 0 ? seg.segmentWidth : labelW + (hasGlyph ? icon.implicitWidth + 6 : 0) + (seg.compact ? 20 : 24)
                 radius: Theme.radiusControl
-                color: on ? (mouse.pressed ? Qt.darker(Theme.accent, 1.15) : Theme.accent)
+                color: on ? (mouse.pressed ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill)
                           : mouse.pressed ? Theme.border : mouse.containsMouse ? Theme.hover : "transparent"
                 Behavior on color { enabled: mouse.containsMouse || mouse.pressed; ColorAnimation { duration: Theme.fast } }  // not on theme switches
 

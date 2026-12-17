@@ -84,6 +84,12 @@ build\bin\reflekt-cli.exe encode library\youtube-1080p60-nvenc-hevc.json -o buil
 
 `reflekt-cli --help` lists every option: pixel format, interlacing, colour tags, audio layout and tracks, null output, cancel, `--static-source` for benchmarks.
 
+```bash
+build\bin\reflekt-cli.exe self-test --quick --out build\out
+```
+
+The tester self-test, the same run as Studio's **Self-test** page: see [self-test.md](self-test.md).
+
 ## Premiere / Media Encoder
 ```bash
 scripts\install-dev.ps1

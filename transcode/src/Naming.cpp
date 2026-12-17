@@ -43,13 +43,19 @@ QString outputPathFor(const QString& source, const QString& sceneName, const QSt
 }
 
 bool StabilityTracker::observe(const QString& path, qint64 size, const QDateTime& modified, qint64 nowMs, bool openable) {
+    return observe(path, size, modified, nowMs, [openable] { return openable; });
+}
+
+bool StabilityTracker::observe(const QString& path, qint64 size, const QDateTime& modified, qint64 nowMs,
+                               const std::function<bool()>& openable) {
     auto it = seen_.find(path);
     if (it == seen_.end() || it->size != size || it->modified != modified) {
         seen_[path] = {size, modified, nowMs, false};
         return false;
     }
-    if (it->reported || !openable || size <= 0) return false;
+    if (it->reported || size <= 0) return false;
     if (nowMs - it->sinceMs < quietMs_) return false;
+    if (!openable()) return false;
     it->reported = true;
     return true;
 }

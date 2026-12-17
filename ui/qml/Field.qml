@@ -11,7 +11,7 @@ TextField {
     rightPadding: 10
     color: Theme.text
     placeholderTextColor: Theme.text3
-    selectionColor: Theme.accent
+    selectionColor: Theme.accentFill
     selectedTextColor: Theme.textOnAccent
     font.family: Theme.fontFamily
     font.pixelSize: Theme.body
