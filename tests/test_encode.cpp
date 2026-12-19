@@ -100,7 +100,43 @@ TEST_CASE("two video streams with size limits in one file: the smaller limit hol
     const auto size = (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
     MESSAGE("size " << size << " bytes for the smaller limit, 500000 bytes");
     CHECK(size <= 500000);
-    CHECK(size >= 375000);
+    CHECK(size >= 325000);  // x264's one-pass average keeps well inside its ceiling here
+}
+
+namespace {
+// 10 s of grain at 320x180 with x264 at crf 18, optionally with a size target.
+long long crf_size(const std::string& name, double target_mb) {
+    json g = json::object();
+    if (target_mb > 0) g["targetSizeMB"] = target_mb;
+    auto j = simple_scene("libx264", {{"global", g}, {"options", {{"preset", "ultrafast"}, {"crf", "18"}}}}, "matroska");
+    node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "40"}, {"allf", "t+u"}}}});
+    for (auto& l : j["links"])
+        if (l["from"]["node"] == "vin") l["to"]["node"] = "grain";
+    link(j, "grain", "venc");
+    EncodeOpts o;
+    o.frames = 300;
+    const auto out = out_path(name);
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    return (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+}
+}  // namespace
+
+TEST_CASE("a size target is a ceiling: constant quality stays, never above the target or the quality-only size") {
+    const long long free = crf_size("cap-crf-free.mkv", 0);
+    MESSAGE("crf 18 alone: " << free << " bytes");
+    // A target far above what the quality needs changes nothing: not a larger file (the old
+    // behaviour turned the target into the bitrate, so the file grew to fill it).
+    const long long roomy = crf_size("cap-crf-roomy.mkv", free * 4 / 1e6);
+    MESSAGE("with a target 4x that: " << roomy << " bytes");
+    CHECK(roomy <= free + free / 50);
+    // A target below what the quality needs holds the file under it (the old behaviour let
+    // crf override the target entirely).
+    const double tight_mb = free / 3 / 1e6;
+    const long long tight = crf_size("cap-crf-tight.mkv", tight_mb);
+    MESSAGE("with a target of a third: " << tight << " bytes for " << (long long)(tight_mb * 1e6));
+    CHECK(tight <= (long long)(tight_mb * 1e6));
+    CHECK(tight >= (long long)(tight_mb * 1e6 * 0.75));
 }
 
 TEST_CASE("a size target without the export's length falls back to the scene's bitrate, or explains") {
@@ -764,4 +800,44 @@ TEST_CASE("library: the graphics-card presets encode on a PC without one, on the
     check_encodes("shorts-vertical-nvenc-h264.json", "h264", "yuv420p");
     check_encodes("youtube-1080p60-av1-gpu.json", "av1", "yuv420p10le");
     check_encodes("youtube-4k60-av1-gpu.json", "av1", "yuv420p10le");
+}
+
+TEST_CASE("NVENC 4K, smallest-file preset: a size target is a ceiling (never over it, never above the quality-only size)") {
+    if (!usable_encoder("hevc_nvenc")) {
+        MESSAGE("hevc_nvenc not usable here; skipped");
+        return;
+    }
+    // Quick mode's "smallest file" HEVC: p7, CQ 19 (quality 80), 10-bit, spatial + temporal AQ.
+    const auto size_of = [](const std::string& name, double target_mb) {
+        json g = {{"g", 120}, {"bf", 3}};
+        if (target_mb > 0) g["targetSizeMB"] = target_mb;
+        auto j = simple_scene("hevc_nvenc", {{"pixelFormat", "p010le"}, {"global", g},
+                              {"options", {{"preset", "p7"}, {"rc", "vbr"}, {"cq", "19"}, {"spatial-aq", "1"}, {"temporal-aq", "1"}, {"profile", "main10"}}}},
+                              "mp4", "aac", {{"global", {{"bitrate", "192k"}}}});
+        node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "24"}, {"allf", "t+u"}}}});
+        for (auto& l : j["links"])
+            if (l["from"]["node"] == "vin") l["to"]["node"] = "grain";
+        link(j, "grain", "venc");
+        EncodeOpts o;
+        o.width = 3840;
+        o.height = 2160;
+        o.frames = 150;  // 5 s at 30 fps
+        const auto out = out_path(name);
+        auto r = encode(j, out, o);
+        REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+        return (long long)fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    };
+    const long long free = size_of("nvenc4k-free.mp4", 0);
+    MESSAGE("CQ 19 alone: " << free << " bytes");
+    const long long roomy = size_of("nvenc4k-roomy.mp4", free * 2 / 1e6);
+    MESSAGE("target 2x that: " << roomy << " bytes");
+    CHECK(roomy <= free + free / 20);  // not grown to fill the target
+    for (int div : {3, 10}) {
+        CAPTURE(div);
+        const double mb = free / div / 1e6;
+        const long long tight = size_of("nvenc4k-tight" + std::to_string(div) + ".mp4", mb);
+        MESSAGE("target 1/" << div << " (" << (long long)(mb * 1e6) << " bytes): " << tight << " bytes, " << (100.0 * tight / (mb * 1e6)) << " %");
+        CHECK(tight <= (long long)(mb * 1e6));
+        CHECK(tight >= (long long)(mb * 1e6 * 0.6));
+    }
 }

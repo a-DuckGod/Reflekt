@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 struct rk_transcode {
     rk_context* ctx = nullptr;
@@ -28,6 +29,11 @@ struct rk_transcode {
     std::atomic<int> pass{1}, passes{1};  // two-pass size limits: see rk_transcode_status
     std::atomic<int> gpu_decode{0};       // 1 while the video decodes on the GPU
     std::string pass_dir;                 // UTF-8 folder for the encoders' statistics files
+    // Size targets: a file that came out over its target is encoded again with a smaller budget.
+    double size_scale = 1.0;
+    int size_redos = 0;
+    bool size_redo = false;  // set by run_pass when the pass must run again
+    std::vector<std::string> redo_files;  // files the pass to be redone wrote (UTF-8)
     std::mutex mu;
     std::string error, error_out;
     rk_result result = RK_OK;

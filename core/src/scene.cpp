@@ -88,6 +88,32 @@ double size_target_mb(const Node& n) {
     return t != g->end() && t->is_number() && t->get<double>() > 0 ? t->get<double>() : 0;
 }
 
+namespace {
+double option_number(const Node& n, const char* key) {
+    auto o = n.data.find("options");
+    if (o == n.data.end() || !o->is_object()) return 0;
+    auto v = o->find(key);
+    if (v == o->end()) return 0;
+    if (v->is_number()) return v->get<double>();
+    if (!v->is_string()) return 0;
+    try { return std::stod(v->get<std::string>()); } catch (...) { return 0; }
+}
+bool has_option(const Node& n, const char* key) {
+    auto o = n.data.find("options");
+    return o != n.data.end() && o->is_object() && o->contains(key);
+}
+}  // namespace
+
+bool size_target_keeps_quality(const Node& n) {
+    const std::string enc = n.str("encoder");
+    auto o = n.data.find("options");
+    const std::string rc = o != n.data.end() && o->is_object() && o->contains("rc") && (*o)["rc"].is_string() ? (*o)["rc"].get<std::string>() : "";
+    if (enc.ends_with("_nvenc"))
+        return option_number(n, "cq") > 0 && (rc.empty() || rc == "vbr") && !has_option(n, "qp");
+    if (enc == "libx264" || enc == "libx265" || enc == "libsvtav1") return option_number(n, "crf") > 0 && !has_option(n, "qp");
+    return false;
+}
+
 const Node* Scene::find(const std::string& nid) const {
     for (auto& n : nodes)
         if (n.id == nid) return &n;

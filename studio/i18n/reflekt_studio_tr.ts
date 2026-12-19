@@ -2052,9 +2052,9 @@
         <translation>Ne ekran kartı kodlayıcısı ne de %1 kullanılabilir; %2 kullanılıyor.</translation>
     </message>
     <message>
-        <location filename="../src/QuickGen.cpp" line="235"/>
-        <source>Fits in %1 MB: the longer the video, the lower its bitrate.</source>
-        <translation>En fazla %1 MB: video uzadıkça bit hızı düşer.</translation>
+        <location filename="../src/QuickGen.cpp" line="239"/>
+        <source>Never larger than %1 MB, and never larger than it needs to be for this quality.</source>
+        <translation>Dosya %1 MB’ı aşmaz ve bu kalite için gerekenden daha büyük olmaz.</translation>
     </message>
     <message>
         <location filename="../src/QuickGen.cpp" line="257"/>
@@ -2159,8 +2159,8 @@
     </message>
     <message>
         <location filename="../qml/QuickOptions.qml" line="86"/>
-        <source>Always fits: the longer the video, the lower its bitrate.</source>
-        <translation>Her zaman sığar: video uzadıkça bit hızı düşer.</translation>
+        <source>A ceiling: the file stays under this size, audio included.</source>
+        <translation>Bu bir üst sınırdır. Ses dahil dosya boyutu bu sınırın altında kalır.</translation>
     </message>
     <message>
         <location filename="../qml/QuickOptions.qml" line="87"/>

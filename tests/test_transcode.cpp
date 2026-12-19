@@ -202,9 +202,9 @@ TEST_CASE("transcode: a size limit on x264/x265 runs two passes and lands just u
         const long long size = file_size_of(out);
         MESSAGE(enc << ": " << size << " bytes for a 2000000-byte target (two passes)");
         CHECK(size <= 2000000);
-        // A 2 % margin and 32 KB for headers leave 96.4 % (measured: x264 96.6, x265 95.3);
-        // one pass, with 5 %, came to 93.0.
-        CHECK(size >= 1880000);
+        // A hard ceiling leaves room for the container (1.5 %), headers (32 KB) and the rate
+        // buffer the ceiling allows above itself (1/20 of the length): about 92 % used.
+        CHECK(size >= 1780000);
         CHECK(std::stoll(ffprobe(out)["streams"][0]["nb_read_frames"].get<std::string>()) == 300);
     }
     CHECK(two_pass_folders() == folders);  // the statistics went with the job
@@ -217,6 +217,26 @@ TEST_CASE("transcode: a size limit on x264/x265 runs two passes and lands just u
     CHECK(r.status.passes == 1);
     MESSAGE("libx264: " << file_size_of(out) << " bytes for a 2000000-byte target (one pass)");
     CHECK(file_size_of(out) <= 2000000);
+}
+
+TEST_CASE("transcode: capped CRF under a size limit runs one pass; crf beside a constant QP becomes a bitrate encode") {
+    auto src = make_source("tc-2pass-src.mkv", "-f lavfi -i testsrc2=size=640x360:rate=30 -t 10 -vf noise=alls=40:allf=t+u -c:v ffv1");
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 1}}}, {"options", {{"preset", "ultrafast"}, {"crf", "18"}}}}, "mp4");
+    auto out = out_path("tc-capped-crf.mp4");
+    auto r = transcode(j, src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(r.status.passes == 1);
+    MESSAGE("capped crf: " << file_size_of(out) << " bytes for a 1000000-byte target");
+    CHECK(file_size_of(out) <= 1000000);
+    // qp would ignore any ceiling and crf would override the bitrate: both go.
+    auto k = simple_scene("libx264", {{"global", {{"targetSizeMB", 1}}}, {"options", {{"preset", "ultrafast"}, {"crf", "18"}, {"qp", "10"}}}}, "mp4");
+    auto out2 = out_path("tc-crf-qp.mp4");
+    auto r2 = transcode(k, src, out2);
+    REQUIRE_MESSAGE(r2.r == RK_OK, r2.error);
+    CHECK(r2.status.passes == 2);
+    MESSAGE("crf + qp: " << file_size_of(out2) << " bytes for a 1000000-byte target");
+    CHECK(file_size_of(out2) <= 1000000);
+    CHECK(file_size_of(out2) >= 800000);
 }
 
 TEST_CASE("transcode: cancelling the first of two passes leaves no file and no statistics") {

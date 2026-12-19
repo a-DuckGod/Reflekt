@@ -16,6 +16,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <optional>
 #include <thread>
 
 extern "C" {
@@ -127,6 +128,9 @@ struct ChainRt {
     std::thread worker;
     std::atomic<int64_t> frames_out{0};
     std::string graph_desc;
+    // Encoder options a size target replaces when the encoder opens: a value sets the option,
+    // nullopt removes the scene's (e.g. a constant QP that no bitrate ceiling can bound).
+    std::vector<std::pair<std::string, std::optional<std::string>>> size_opts;
     // Video timing totals in ms, logged when the export finishes; each is written by one thread.
     double push_wait_ms = 0;    // host thread: waiting for room in `queue`
     double filter_ms = 0;       // filter thread: buffer source + sink (the colour conversion)
@@ -161,6 +165,12 @@ struct rk_export {
     // null muxer and which runs no post-processing; 2 = the real encode from its statistics.
     int pass = 0;
     std::string pass_dir;  // UTF-8 folder for the encoders' statistics files
+    // Size targets: the budget is multiplied by this (Transcode lowers it to redo an export
+    // that came out over its target). size_over: after export_finish, the largest
+    // actual / target ratio among the files with a size target (0 = none had one).
+    double size_scale = 1.0;
+    double size_over = 0;
+    bool redo_if_oversize = false;  // the caller encodes again: skip post-processing for an oversize result
     // Transcode's GPU decoding device (not owned; it outlives the export), offered to an
     // encoder on the same kind of device: see share_decode_device in export.cpp.
     AVBufferRef* decode_device = nullptr;
@@ -194,7 +204,7 @@ namespace rk {
 // (Transcode's decoded frames) instead of the host formats in d->video.
 // pass / pass_dir: see rk_export::pass. decode_device: see rk_export::decode_device.
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt = AV_PIX_FMT_NONE, int pass = 0,
-                       const std::string& pass_dir = {}, AVBufferRef* decode_device = nullptr);
+                       const std::string& pass_dir = {}, AVBufferRef* decode_device = nullptr, double size_scale = 1.0);
 rk_result export_push_video(rk_export* ex, const rk_video_frame* f);
 rk_result export_push_frame(rk_export* ex, FramePtr f);  // one decoded frame, for every video chain
 rk_result export_push_audio_frame(rk_export* ex, uint32_t idx, FramePtr f);  // one converted fltp frame

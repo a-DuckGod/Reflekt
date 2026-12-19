@@ -251,6 +251,8 @@ bool probe_hw_decode(rk_context* ctx, const std::string& path, HwMode mode, HwDe
 // pass: 0 = the only pass, 1 = the analysis pass of two (writes nothing), 2 = the real encode of
 // two. hw: decode the video on the GPU with it. Returns false when the job ended here (failed or
 // cancelled; its state is set).
+constexpr int kMaxSizeRedos = 2;
+
 bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     Logger::set_current_phase(RK_PHASE_PRE_INIT);
     auto finish_with = [t](rk_result r, rk_transcode_state st, const std::string& err) {
@@ -405,8 +407,9 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     d.flags = t->flags & ~(RK_TRANSCODE_HW_DECODE | RK_TRANSCODE_HW_DECODE_HEVC);
     rk_export* exr = nullptr;
     t->ctx->returned().last_error.clear();  // this thread's; export_begin reports bad input there
-    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir, hw ? hw->device : nullptr);
+    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir, hw ? hw->device : nullptr, t->size_scale);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
+    if (ex) ex->redo_if_oversize = pass != 1 && t->size_redos < kMaxSizeRedos;
     if (br != RK_OK) {
         std::string msg = ex ? ex->error : "";
         if (msg.empty()) msg = t->ctx->returned().last_error;
@@ -662,6 +665,24 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     }
     t->fraction = base + span;
     if (pass == 1) return true;  // statistics written; the real encode follows
+    if (ex->redo_if_oversize && ex->size_over > 1) {
+        // The encoder went past its rate ceiling: the same encode with a budget smaller by the
+        // overshoot and 3 % more.
+        t->size_scale = std::clamp(t->size_scale * 0.97 / ex->size_over, 0.05, 1.0);  // as export.cpp uses it
+        ++t->size_redos;
+        t->size_redo = true;
+        // The oversize files this pass wrote: removed if the job is cancelled before the next.
+        t->redo_files.clear();
+        for (auto& target : ex->targets)
+            if (target->is_file) t->redo_files.push_back(target->url);
+        t->ctx->log.log(RK_LOG_WARN, "transcode: {:.0f} % of the size target; encoding again with {:.0f} % of the budget", ex->size_over * 100,
+                        t->size_scale * 100);
+        return true;
+    }
+    if (ex->size_over > 1)
+        return finish_with(RK_E_IO, RK_TRANSCODE_FAILED,
+                           std::format("The file came out at {:.0f} % of its size target even after {} more tries. "
+                                       "Raise the target or lower the quality.", ex->size_over * 100, kMaxSizeRedos));
     finish_with(RK_OK, RK_TRANSCODE_DONE, "");
     return true;
 }
@@ -674,11 +695,32 @@ bool wants_two_pass(const rk_transcode* t) {
         if (n.type != NodeType::Encoder || !n.enabled || !n.data.contains("global") || !n.data["global"].is_object()) continue;
         const json& g = n.data["global"];
         const std::string enc = n.str("encoder");
+        // Capped CRF needs no analysis pass: only a bitrate encode gets two.
         if ((enc == "libx264" || enc == "libx265") && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() &&
-            g["targetSizeMB"].get<double>() > 0 && !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>()))
+            g["targetSizeMB"].get<double>() > 0 && !size_target_keeps_quality(n) &&
+            !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>()))
             return true;
     }
     return false;
+}
+
+// Cancelled after a pass that wanted another one: the job ends here, cancelled.
+void cancelled_between_passes(rk_transcode* t) {
+    t->size_redo = false;
+    for (const std::string& f : t->redo_files) {  // what the last pass wrote, over its size target
+        std::error_code ec;
+#ifdef _WIN32
+        std::filesystem::remove(std::filesystem::path(long_path(widen(f))), ec);
+#else
+        std::filesystem::remove(std::filesystem::path(f), ec);
+#endif
+    }
+    t->redo_files.clear();
+    if (t->state != RK_TRANSCODE_RUNNING) return;
+    std::lock_guard lk(t->mu);
+    t->result = RK_E_CANCELLED;
+    t->error = "cancelled";
+    t->state = RK_TRANSCODE_CANCELLED;
 }
 
 void run(rk_transcode* t) {
@@ -694,7 +736,8 @@ void run(rk_transcode* t) {
     const HwDecode* hw = mode != HwMode::Off && probe_hw_decode(t->ctx, t->input, mode, hwdec) ? &hwdec : nullptr;
     t->gpu_decode = hw ? 1 : 0;
     if (!two) {
-        run_pass(t, 0, hw);
+        while (run_pass(t, 0, hw) && t->size_redo && !t->cancel) t->size_redo = false;
+        if (t->size_redo) cancelled_between_passes(t);
         return;
     }
     std::error_code ec;
@@ -706,7 +749,8 @@ void run(rk_transcode* t) {
     t->ctx->log.log(RK_LOG_INFO, "transcode: two passes for the size limit (statistics in {})", t->pass_dir);
     if (run_pass(t, 1, hw) && !t->cancel) {
         t->pass = 2;
-        run_pass(t, 2, hw);
+        while (run_pass(t, 2, hw) && t->size_redo && !t->cancel) t->size_redo = false;
+        if (t->size_redo) cancelled_between_passes(t);
     } else if (t->cancel && t->state == RK_TRANSCODE_RUNNING) {  // cancelled between the passes
         std::lock_guard lk(t->mu);
         t->result = RK_E_CANCELLED;

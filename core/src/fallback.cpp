@@ -99,7 +99,8 @@ Intent read_intent(const json& data, const std::string& from, const std::string&
     const bool has_bitrate = !text(g, "bitrate").empty();
     const std::string vendor = vendor_of(from);
     const std::string rc = lower(text(o, "rc"));
-    auto quality = [&](double v) { in.rc = Intent::Rc::Quality; in.q = v; };
+    bool asked_quality = false;  // the scene names a quality, not just the encoder's default
+    auto quality = [&](double v) { in.rc = Intent::Rc::Quality; in.q = v; asked_quality = true; };
     auto by_rate = [&] { in.rc = has_bitrate ? Intent::Rc::Bitrate : Intent::Rc::Quality; };
     if (vendor == "_nvenc") {
         in.speed = nvenc_speed(text(o, "preset"));
@@ -121,8 +122,9 @@ Intent read_intent(const json& data, const std::string& from, const std::string&
     } else {
         by_rate();  // Media Foundation: its own rate names; the bitrate says enough
     }
-    // A size limit sets the bitrate when the export starts (export.cpp).
-    if (g.is_object() && g.contains("targetSizeMB") && g["targetSizeMB"].is_number()) in.rc = Intent::Rc::Bitrate;
+    // A size limit sets a rate ceiling when the export starts (export.cpp): constant quality
+    // stays constant quality under it, anything else becomes a bitrate encode.
+    if (g.is_object() && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() && !asked_quality) in.rc = Intent::Rc::Bitrate;
 
     const std::string pf = data.value("pixelFormat", std::string("auto"));
     if (const AVPixFmtDescriptor* d = pf != "auto" && !pf.empty() ? av_pix_fmt_desc_get(av_get_pix_fmt(pf.c_str())) : nullptr)

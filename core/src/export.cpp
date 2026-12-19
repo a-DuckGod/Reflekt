@@ -18,6 +18,7 @@
 #include <climits>
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <future>
 #include <set>
@@ -656,37 +657,87 @@ bool build_chain(rk_export* ex, ChainRt& c) {
     return true;
 }
 
-// Bits per second an audio chain adds to its file, for a size target: the scene's bitrate,
-// else 192 kb/s for a lossy encoder at its own default, else (PCM, lossless) the uncompressed
-// rate, which lossless codecs stay under.
-int64_t audio_budget_bps(const rk_export* ex, const ChainRt& a) {
-    const Node& n = *a.chain->encoder;
-    const json g = n.data.value("global", json::object());
-    if (g.is_object() && g.contains("bitrate") && g["bitrate"].is_string()) {
-        CodecCtxPtr tmp(avcodec_alloc_context3(nullptr));
-        if (tmp && av_opt_set(tmp.get(), "b", g["bitrate"].get<std::string>().c_str(), 0) >= 0 && tmp->bit_rate > 0) return tmp->bit_rate;
-    }
-    const AVCodec* codec = avcodec_find_encoder_by_name(n.str("encoder").c_str());
-    const AVCodecDescriptor* d = codec ? avcodec_descriptor_get(codec->id) : nullptr;
-    if (d && !(d->props & AV_CODEC_PROP_LOSSLESS)) return 192'000;
-    const AudioIn& in = ex->audio_in[a.host_audio];
-    int rate = in.info.sample_rate, channels = in.info.channels;
-    const json& sr = n.data.value("sampleRate", json());
-    if (sr.is_number_integer() && sr.get<int>() > 0) rate = sr.get<int>();
-    AVChannelLayout l{};
-    if (const std::string cl = n.str("channelLayout"); !cl.empty() && av_channel_layout_from_string(&l, cl.c_str()) >= 0) channels = l.nb_channels;
-    av_channel_layout_uninit(&l);
-    const int bits = codec ? av_get_bits_per_sample(codec->id) : 0;
-    return (int64_t)rate * channels * (bits > 0 ? bits : 24);
+// Bits per second an audio chain adds to its file, for a size target. From the format the
+// encoder actually opened (audio encoders open before size-limited video), not the preset:
+// a leftover "128k" on PCM doesn't shrink uncompressed samples, and AAC's default rate
+// depends on its channel layout.
+int64_t audio_budget_bps(const ChainRt& a) {
+    const AVCodecContext* e = a.enc.get();
+    if (!e || !e->codec) return 192'000;
+    const AVCodec* codec = e->codec;
+    const auto raw = (int64_t)e->sample_rate * e->ch_layout.nb_channels;
+    const int bits = av_get_bits_per_sample(codec->id);
+    if (strncmp(codec->name, "pcm_", 4) == 0 && bits > 0) return raw * bits;
+    const AVCodecDescriptor* d = avcodec_descriptor_get(codec->id);
+    if (d && !(d->props & AV_CODEC_PROP_LOSSLESS)) return e->bit_rate > 0 ? e->bit_rate : 192'000;
+    // Lossless compression depends on the content: budget the PCM it came from.
+    const int depth = e->bits_per_raw_sample > 0 ? e->bits_per_raw_sample : 24;
+    return raw * (bits > 0 ? bits : depth);
 }
 
-// "targetSizeMB": the file this video goes into stays at or under that size (MB = 1,000,000
-// bytes, so a "10 MB" upload limit holds in MiB too). The video gets what is left per second
-// of the export once the audio in the same file and a margin are taken off: 5 % for the
-// container and single-pass rate control, which lands within a few per cent of its average,
-// and 32 KB for headers. Peaks may go 25 % over the average, inside a 2-second buffer.
+namespace {
+std::string option_of(const Node& n, const char* key) {
+    const json& o = n.data.value("options", json::object());
+    return o.is_object() && o.contains(key) && o[key].is_string() ? o[key].get<std::string>() : std::string();
+}
+bool ends_with(const char* s, const char* tail) {
+    const size_t a = strlen(s), b = strlen(tail);
+    return a >= b && strcmp(s + a - b, tail) == 0;
+}
+
+// The rate NVENC holds a constant-quality (VBR + cq) encode to when it is given no bitrate:
+// about 0.8 x the maximum bitrate of the level it picks for the frame size and rate (HEVC main
+// tier; H.264 at the base MaxBR). Measured on an RTX card with FFmpeg 8.1, cq 1 on 4 s of noise
+// (which also carries NVENC's ~0.5 s start-up overshoot, see apply_target_size): HEVC 4K30
+// 24.0 Mb/s (level 5, 25), 4K60 38.7 (5.1, 40), 1440p30 24.5 (5, 25), 1080p30 11.8 (4, 12),
+// 1080p60 19.5 (4.1, 20), 720p30 9.6 (3.1, 10); H.264 1080p30 19.4 (4, 20), 1080p60 46.6 (4.2, 50).
+// At 4K30 a 20 Mb/s max rate gave exactly the same file as none.
+// A size ceiling above it would let the encoder spend more than it does with no target, so the
+// ceiling is never set higher. 0 = unknown (AV1, a level the scene sets itself).
+int64_t nvenc_quality_rate_bps(const AVCodecContext* e) {
+    const double fps = e->framerate.num > 0 && e->framerate.den > 0 ? av_q2d(e->framerate) : 0;
+    if (fps <= 0 || e->width <= 0 || e->height <= 0) return 0;
+    const double pic = (double)e->width * e->height, rate = pic * fps;
+    if (strcmp(e->codec->name, "hevc_nvenc") == 0) {
+        struct L { double lps, size; int64_t kbps; };
+        static constexpr L levels[] = {{552960, 36864, 128},           {3686400, 122880, 1500},        {7372800, 245760, 3000},
+                                       {16588800, 552960, 6000},       {33177600, 983040, 10000},      {66846720, 2228224, 12000},
+                                       {133693440, 2228224, 20000},    {267386880, 8912896, 25000},    {534773760, 8912896, 40000},
+                                       {1069547520, 8912896, 60000},   {1069547520, 35651584, 60000},  {2139095040, 35651584, 120000},
+                                       {4278190080.0, 35651584, 240000}};
+        for (const L& l : levels)
+            if (rate <= l.lps && pic <= l.size) return l.kbps * 800;
+        return 0;
+    }
+    if (strcmp(e->codec->name, "h264_nvenc") == 0) {
+        const double mbs = std::ceil(e->width / 16.0) * std::ceil(e->height / 16.0), mbps = mbs * fps;
+        struct L { double mbps, fs; int64_t kbps; };
+        static constexpr L levels[] = {{40500, 1620, 10000},   {108000, 3600, 14000},  {216000, 5120, 20000},   {245760, 8192, 20000},
+                                       {522240, 8704, 50000},  {589824, 22080, 135000}, {983040, 36864, 240000}, {2073600, 36864, 240000},
+                                       {4177920, 139264, 240000}, {8355840, 139264, 480000}, {16711680, 139264, 800000}};
+        for (const L& l : levels)
+            if (mbps <= l.mbps && mbs <= l.fs) return l.kbps * 800;
+        return 0;
+    }
+    return 0;
+}
+}  // namespace
+
+// "targetSizeMB": a ceiling for the file this video goes into (MB = 1,000,000 bytes, so a
+// "10 MB" upload limit holds in MiB too), audio and container included.
+//
+// The guarantee comes from the encoder's rate buffer (VBV): with a ceiling of R bits/s and a
+// buffer of B bits, no stretch of T seconds holds more than R*T + B bits, so the whole video is
+// at most R*length + B. R is chosen so that, with the audio in the same file, a 1.5 % container
+// margin and 32 KB for headers, that stays under the target.
+//
+// Constant quality stays on where the encoder can cap it (NVENC VBR with cq, x264/x265 and
+// SVT-AV1 with crf): the file is then never larger than the same export without a target, and
+// only hard scenes are held down to the ceiling. Encoders without a capped-quality mode (AMF,
+// QSV, a constant QP) encode at an average just under the ceiling instead.
+//
 // Video streams in the same file share the smallest limit among them; validation refuses a
-// file where one of them has none.
+// file where one of them has none. export_finish checks the result (check_size_targets).
 bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     const Node& n = *c.chain->encoder;
     AVCodecContext* e = c.enc.get();
@@ -702,14 +753,45 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
         return false;
     }
     const double secs = (double)v.total_frames * v.fps_den / v.fps_num;
-    // Two passes (Transcode, x264/x265) land within a percent or so of the bitrate asked for,
-    // one pass within a few: a 2 % margin instead of 5 %.
-    const bool x264 = strcmp(e->codec->name, "libx264") == 0, x265 = strcmp(e->codec->name, "libx265") == 0;
-    const bool two_pass = ex->pass > 0 && !ex->pass_dir.empty() && (x264 || x265) && !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>());
-    const auto bits_for = [&](double limit_mb) { return limit_mb * 1e6 * 8 * (two_pass ? 0.98 : 0.95) - 32768.0 * 8; };
+    const char* name = e->codec->name;
+    const bool x264 = strcmp(name, "libx264") == 0, x265 = strcmp(name, "libx265") == 0, svt = strcmp(name, "libsvtav1") == 0;
+    const bool nv = ends_with(name, "_nvenc"), amf = ends_with(name, "_amf"), qsv = ends_with(name, "_qsv");
+
+    // ---- rate-control mode ----
+    const bool capped_quality = size_target_keeps_quality(n);
+    c.size_opts.clear();
+    if (!capped_quality) {
+        // A bitrate encode: no quality setting may stay to override the bitrate.
+        for (const char* k : {"crf", "cq", "qp", "global_quality", "qp_i", "qp_p", "qp_b", "init_qpI", "init_qpP", "init_qpB"})
+            c.size_opts.push_back({k, std::nullopt});
+        if (nv) c.size_opts.push_back({"rc", option_of(n, "rc") == "cbr" ? "cbr" : "vbr"});
+        if (amf) c.size_opts.push_back({"rc", "vbr_peak"});  // cqp and the quality-VBR modes ignore a peak
+    } else if (svt) {
+        // SVT-AV1's capped CRF lets peaks run 50 % over its max rate unless told otherwise.
+        const std::string own = option_of(n, "svtav1-params");
+        if (own.find("mbr-overshoot-pct") == std::string::npos)
+            c.size_opts.push_back({"svtav1-params", own.empty() ? "mbr-overshoot-pct=0" : own + ":mbr-overshoot-pct=0"});
+    }
+    // Two passes (Transcode, x264/x265) only for a bitrate encode; capped CRF needs none.
+    const bool two_pass = !capped_quality && ex->pass > 0 && !ex->pass_dir.empty() && (x264 || x265) &&
+                          !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>());
+
+    // ---- the budget ----
+    // A small buffer: it is what the file may exceed ceiling x length by, so it comes out of
+    // the budget. 1/20 of the length keeps that to about 5 %.
+    double buf_secs = std::clamp(secs / 20, 0.25, 1.0);
+    // The GPU encoders don't keep to the buffer they're given: NVENC (cq or not) overshoots its
+    // max rate by a fixed ~0.4-0.6 s of it whatever the buffer size (4K HEVC: +8 % over 5 s,
+    // +2 % over 20 s). Their reserve is at least 0.75 s.
+    if (nv || amf || qsv) buf_secs = std::max(buf_secs, 0.75);
+    const double scale = std::clamp(ex->size_scale, 0.05, 1.0);
+    const auto video_bits = [&](double limit_mb, int64_t audio_bps, int videos) {
+        return (limit_mb * 1e6 * 8 * 0.985 - 32768.0 * 8 - (double)audio_bps * secs) * scale / std::max(1, videos);
+    };
     // Per file this video goes into: the smallest limit among its video streams, less that file's
-    // audio, shared by its video streams. The tightest file sets the bitrate.
-    int64_t video = INT64_MAX, audio = 0;
+    // audio, shared by its video streams. The tightest file sets the ceiling.
+    double bits = INFINITY;
+    int64_t audio = 0;
     const double own_mb = mb;
     for (auto& [t, idx] : c.outs) {
         int64_t sum = 0;
@@ -722,29 +804,47 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
                         ++videos;
                         if (const double m = size_target_mb(*o->chain->encoder); m > 0) file_mb = std::min(file_mb, m);
                     } else if (o->host_audio >= 0) {
-                        sum += audio_budget_bps(ex, *o);
+                        sum += audio_budget_bps(*o);
                     }
                 }
-        const int64_t share = ((int64_t)(bits_for(file_mb) / secs) - sum) / std::max(1, videos);
-        if (share < video) { video = share; audio = sum; mb = file_mb; }
+        if (const double b = video_bits(file_mb, sum, videos); b < bits) { bits = b; audio = sum; mb = file_mb; }
     }
-    if (video == INT64_MAX) video = (int64_t)(bits_for(own_mb) / secs);
+    if (!std::isfinite(bits)) bits = video_bits(own_mb, 0, 1);
+    int64_t ceiling = (int64_t)(bits / (secs + buf_secs));
     constexpr int64_t kMinVideo = 64'000;
-    if (video < kMinVideo) {
-        ex->ctx->log.log(RK_LOG_WARN, "{}: {} MB is too small for {:.0f} s with {} kb/s of audio; the video gets {} kb/s, so the file will be larger",
-                         n.label, mb, secs, audio / 1000, kMinVideo / 1000);
-        video = kMinVideo;
+    if (ceiling < kMinVideo) {
+        ex->fail(std::format("{}: {} MB can't hold {:.0f} s of video with {} kb/s of audio. Raise the size target, lower the audio bitrate or "
+                             "export a shorter clip.", n.label, mb, secs, audio / 1000));
+        return false;
     }
-    e->bit_rate = video;
-    const bool svt = strcmp(e->codec->name, "libsvtav1") == 0;
-    // SVT-AV1 takes a max rate only with crf ("capped CRF") and refuses to open otherwise.
-    e->rc_max_rate = svt ? 0 : video + video / 4;
-    // Its one-pass VBR also lets the rate sag far below the target (CI: 70 % of a 10 s budget
-    // used); undershoot-pct=0 makes it correct that (83 % on the same clip, never over). Only
-    // when the scene doesn't pass SVT-AV1 parameters of its own.
-    if (const json& o = n.data.value("options", json::object()); svt && !(o.is_object() && o.contains("svtav1-params")))
-        av_opt_set(e->priv_data, "svtav1-params", "undershoot-pct=0", 0);
-    e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, video * 2);
+    // Capped quality must not spend more than the same preset without a target: the scene's own
+    // max rate, else (NVENC) the rate NVENC would hold it to.
+    int64_t quality_rate = 0;
+    if (capped_quality) {
+        CodecCtxPtr tmp(avcodec_alloc_context3(nullptr));
+        if (g.contains("maxrate") && g["maxrate"].is_string() && tmp && av_opt_set(tmp.get(), "b", g["maxrate"].get<std::string>().c_str(), 0) >= 0)
+            quality_rate = tmp->bit_rate;
+        else if (nv && option_of(n, "level").empty())
+            quality_rate = nvenc_quality_rate_bps(e);
+    }
+    const bool held_by_quality = quality_rate > 0 && quality_rate < ceiling;
+    if (held_by_quality) ceiling = quality_rate;
+    e->rc_max_rate = ceiling;
+    e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, (int64_t)(ceiling * buf_secs));
+    if (capped_quality) {
+        e->bit_rate = 0;  // the quality setting decides; the ceiling only holds hard scenes down
+    } else {
+        e->bit_rate = ceiling;  // the average may use it all: the buffer still bounds the file
+        // SVT-AV1 takes a max rate only with crf ("capped CRF") and refuses to open otherwise;
+        // its one-pass VBR also lets the rate sag far below the target (CI: 70 % of a 10 s
+        // budget used), which undershoot-pct=0 corrects (83 %, never over).
+        if (svt) {
+            e->rc_max_rate = 0;
+            e->bit_rate = ceiling - ceiling / 10;
+            if (const std::string own = option_of(n, "svtav1-params"); own.find("undershoot-pct") == std::string::npos)
+                c.size_opts.push_back({"svtav1-params", own.empty() ? "undershoot-pct=0" : own + ":undershoot-pct=0"});
+        }
+    }
     if (two_pass) {
         // The encoder's own statistics file: written in pass 1 (x264 with its fast first-pass
         // settings), read in pass 2. One per encoder node; the folder goes when the job ends.
@@ -752,8 +852,11 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
         e->flags |= ex->pass == 1 ? AV_CODEC_FLAG_PASS1 : AV_CODEC_FLAG_PASS2;
         av_opt_set(e->priv_data, x264 ? "stats" : "x265-stats", stats.c_str(), 0);
     }
-    ex->ctx->log.log(RK_LOG_INFO, "{}: fitting {} MB over {:.1f} s: video {} kb/s, audio {} kb/s{}", n.label, mb, secs, video / 1000, audio / 1000,
-                     two_pass ? std::format(" (two-pass, pass {})", ex->pass) : std::string());
+    ex->ctx->log.log(RK_LOG_INFO, "{}: at most {} MB over {:.1f} s: video {} ceiling {} kb/s, buffer {:.1f} s, audio {} kb/s{}{}{}", n.label, mb, secs,
+                     capped_quality ? "constant quality with a" : "bitrate with a", ceiling / 1000, buf_secs, audio / 1000,
+                     two_pass ? std::format(" (two-pass, pass {})", ex->pass) : std::string(),
+                     scale < 1 ? std::format(" (budget x{:.2f} after an oversize result)", scale) : std::string(),
+                     held_by_quality ? " (the preset's own limit, lower than the target needs)" : "");
     return true;
 }
 
@@ -792,6 +895,7 @@ bool open_encoder(rk_export* ex, ChainRt& c) {
     AVCodecContext* e = c.enc.get();
     const AVCodec* codec = e->codec;
     AVDictionary* opts = dict_from(enc_node.data.value("options", json::object()));
+    for (const auto& [k, v] : c.size_opts) av_dict_set(&opts, k.c_str(), v ? v->c_str() : nullptr, 0);
     int r = avcodec_open2(e, codec, &opts);
     if (opts) {
         ex->ctx->log.log(RK_LOG_WARN, "{}: options not recognised by {}: {}", enc_node.label, codec->name, leftover(opts));
@@ -1367,7 +1471,13 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
     }
 
     // ---- filter graphs + encoders (each encoder opens on its chain's worker) ----
-    for (auto& c : ex->chains)
+    // A size target subtracts the audio's real rate, so audio encoders open first. Stream
+    // indices in the files were assigned above; ex->chains keeps its order.
+    std::vector<ChainRt*> open_order;
+    for (auto& c : ex->chains) open_order.push_back(c.get());
+    if (std::any_of(open_order.begin(), open_order.end(), [](const ChainRt* c) { return c->video && size_target_mb(*c->chain->encoder) > 0; }))
+        std::stable_partition(open_order.begin(), open_order.end(), [](const ChainRt* c) { return !c->video; });
+    for (ChainRt* c : open_order)
         if (!build_chain(ex.get(), *c) || !start_worker(ex.get(), *c)) {
             join_workers(ex.get());
             close_targets(ex.get(), false);
@@ -1519,7 +1629,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
 }  // namespace
 
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt, int pass,
-                       const std::string& pass_dir, AVBufferRef* decode_device) {
+                       const std::string& pass_dir, AVBufferRef* decode_device, double size_scale) {
     PhaseScope ps(RK_PHASE_PRE_INIT);
     if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
     auto ex = std::make_unique<rk_export>();
@@ -1527,6 +1637,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
     ex->native_fmt = native_fmt;
     ex->pass = pass;
     ex->pass_dir = pass_dir;
+    ex->size_scale = size_scale;
     ex->decode_device = decode_device;
     try {
         return begin_export(ctx, d, ex, out);
@@ -1679,6 +1790,36 @@ rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* pla
     return export_push_audio_frame(ex, idx, std::move(f));
 }
 
+// After a successful export: compares each file that has a size target with that target and
+// records the largest ratio in ex->size_over. The rate ceiling should keep every file under;
+// an encoder that breaks its own buffer limit is reported here (Transcode then redoes it).
+void check_size_targets(rk_export* ex) {
+    ex->size_over = 0;
+    if (ex->pass == 1 || (ex->flags & RK_EXPORT_NULL_OUTPUT)) return;
+    for (auto& t : ex->targets) {
+        if (!t->is_file) continue;
+        double limit = 0;
+        for (auto& c : ex->chains)
+            for (auto& [t2, idx] : c->outs)
+                if (t2 == t.get() && c->video)
+                    if (const double m = size_target_mb(*c->chain->encoder); m > 0) limit = limit > 0 ? std::min(limit, m) : m;
+        if (limit <= 0) continue;
+        std::error_code ec;
+#ifdef _WIN32
+        const auto bytes = std::filesystem::file_size(std::filesystem::path(long_path(widen(t->url))), ec);
+#else
+        const auto bytes = std::filesystem::file_size(std::filesystem::path(t->url), ec);
+#endif
+        if (ec) continue;
+        const double ratio = (double)bytes / (limit * 1e6);
+        ex->size_over = std::max(ex->size_over, ratio);
+        if (ratio > 1)
+            ex->ctx->log.log(RK_LOG_WARN, "{} is {:.2f} MB, over its {} MB size target", t->url, bytes / 1e6, limit);
+        else
+            ex->ctx->log.log(RK_LOG_INFO, "{} is {:.2f} MB ({:.0f} % of its {} MB size target)", t->url, bytes / 1e6, ratio * 100, limit);
+    }
+}
+
 rk_result export_finish(rk_export* ex) {
     if (ex->finished) return ex->success ? RK_OK : RK_E_INTERNAL;
     ex->finished = true;
@@ -1702,6 +1843,7 @@ rk_result export_finish(rk_export* ex) {
         return ex->cancelled ? RK_E_CANCELLED : RK_E_IO;
     }
     ex->success = true;
+    check_size_targets(ex);
     {
         PhaseScope ps(RK_PHASE_CLOSE);
         ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, fps);
@@ -1720,7 +1862,8 @@ rk_result export_finish(rk_export* ex) {
             if (c->video) cpu += std::format(" + filter {:.1f} s", c->filter_cpu_ms / 1000);
         }
         ex->ctx->log.log(RK_LOG_INFO, "CPU time in Reflekt's threads (encoder + filter thread per chain; the host's own thread not included): {}", cpu);
-        run_postprocessing(ex, frames);
+        if (ex->redo_if_oversize && ex->size_over > 1) ex->ctx->log.log(RK_LOG_INFO, "over the size target: encoding again before post-processing");
+        else run_postprocessing(ex, frames);
     }
     return RK_OK;
 }

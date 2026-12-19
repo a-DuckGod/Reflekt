@@ -161,9 +161,12 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
             if (vencName != "libsvtav1") g["bf"] = 3;  // SVT-AV1 builds its own hierarchy; it has no B-frame count
             QJsonObject o;
             const bool nv = vencName.endsWith("_nvenc"), amf = vencName.endsWith("_amf"), qsv = vencName.endsWith("_qsv");
+            // A size ceiling takes precedence over platform rates and any saved manual bitrate.
+            const int target = s.effectiveTargetMB();
+            const bool twitchCbr = s.platform == "twitch-archive" && target == 0;
             if (nv) {
                 o["preset"] = nvPreset(s.speedVsSize);
-                if (s.platform == "twitch-archive") {
+                if (twitchCbr) {
                     o["rc"] = "cbr";
                     g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M";
                 } else {
@@ -178,7 +181,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                 // so the quality slider means the same thing on every vendor.
                 o["usage"] = "transcoding";
                 o["quality"] = amfQuality(s.speedVsSize);
-                if (s.platform == "twitch-archive") {
+                if (twitchCbr) {
                     o["rc"] = "cbr";
                     g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M";
                 } else {
@@ -190,12 +193,12 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                 if (!av1) o["profile"] = hevc ? "main10" : "high";
             } else if (qsv) {
                 o["preset"] = qsvPreset(s.speedVsSize);
-                if (s.platform == "twitch-archive") { g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M"; }
+                if (twitchCbr) { g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M"; }
                 else o["global_quality"] = qp(cq);  // ICQ: constant quality, same scale as CQ
                 if (!av1) o["profile"] = hevc ? "main10" : "high";
             } else if (vencName == "libx264" || vencName == "libx265") {
                 o["preset"] = swPreset(s.speedVsSize);
-                if (s.platform == "twitch-archive") { g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M"; }
+                if (twitchCbr) { g["bitrate"] = "6M"; g["maxrate"] = "6M"; g["bufsize"] = "12M"; }
                 else o["crf"] = QString::number(cq + (vencName == "libx265" ? 2 : 0));
             } else if (vencName == "libsvtav1") {
                 o["preset"] = QString::number(std::clamp(12 - int(std::lround(s.speedVsSize * 0.08)), 2, 12));
@@ -203,7 +206,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
             }
             // QSV leaves ICQ for a bitrate mode as soon as a maxrate is set: no cap there.
             if (s.platform == "youtube" && !qsv) { g["maxrate"] = "60M"; g["bufsize"] = "120M"; }
-            if (s.platform == "discord") {
+            if (s.platform == "discord" && target == 0) {
                 int kbps = 600 + s.quality * 14;  // 0.6 .. 2 Mb/s
                 o.remove("cq"); o.remove("crf"); o.remove("global_quality");
                 o.remove("qp_i"); o.remove("qp_p"); o.remove("qp_b");
@@ -212,7 +215,7 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
                 g["maxrate"] = QString::number(int(kbps * 1.1)) + "k";
                 g["bufsize"] = QString::number(kbps * 2) + "k";
             }
-            if (s.videoMbps > 0) {
+            if (s.videoMbps > 0 && target == 0) {
                 // A set average bitrate instead of constant quality: predictable size, peaks allowed 1.5x.
                 o.remove("cq"); o.remove("crf"); o.remove("global_quality");
                 o.remove("qp_i"); o.remove("qp_p"); o.remove("qp_b");
@@ -224,15 +227,16 @@ QuickResult generateQuick(const QuickSettings& s, const QSet<QString>& have) {
             }
             // SVT-AV1 refuses a max rate outside CRF mode ("capped CRF" is fine).
             if (vencName == "libsvtav1" && g.contains("bitrate")) g.remove("maxrate");
-            if (const int target = s.effectiveTargetMB(); target > 0) {
-                // A size limit: the core works the bitrate out from the export's length.
-                o.remove("cq"); o.remove("crf"); o.remove("global_quality");
-                o.remove("qp_i"); o.remove("qp_p"); o.remove("qp_b");
+            if (target > 0) {
+                // The core caps CQ/CRF using the export length. AMF and QSV need bitrate modes.
                 g.remove("bitrate"); g.remove("maxrate"); g.remove("bufsize");
-                if (nv) o["rc"] = "vbr";
-                if (amf) o["rc"] = "vbr_peak";
+                if (amf && o.value("rc") == "cqp") {
+                    o["rc"] = "vbr_peak";
+                    o.remove("qp_i"); o.remove("qp_p"); o.remove("qp_b");
+                }
+                if (qsv) o.remove("global_quality");
                 g["targetSizeMB"] = target;
-                r.notes << QCoreApplication::translate("Quick", "Fits in %1 MB: the longer the video, the lower its bitrate.").arg(target);
+                r.notes << QCoreApplication::translate("Quick", "Never larger than %1 MB, and never larger than it needs to be for this quality.").arg(target);
             }
             const bool tenBit = (hevc || av1) && vencName != "libopenh264";
             // The GPU encoders take 10-bit as P010; QSV takes no planar YUV at all.

@@ -91,7 +91,7 @@
         "container": { "enum": ["auto", "mp4", "mkv", "mov"], "default": "auto", "description": "File type; auto = the platform's usual one. ProRes never goes in MP4 (MOV instead)." },
         "videoMbps": { "type": "integer", "minimum": 0, "maximum": 200, "default": 0, "description": "Average video bitrate in Mb/s; 0 = constant quality from 'quality'." },
         "loudness": { "enum": ["off", "youtube", "podcast", "broadcast"], "default": "off", "description": "Evens out the sound with loudnorm: youtube -14 LUFS, podcast -16, broadcast -23 (EBU R128). Ignored by master-intermediate." },
-        "targetSizeMB": { "type": ["number", "null"], "minimum": 0, "description": "The most the file may weigh, in MB; 0 = no limit, null = the platform's default (10 for discord)." },
+        "targetSizeMB": { "type": ["number", "null"], "minimum": 0, "description": "The most the file may weigh, in MB (1,000,000 bytes), audio included; 0 = no limit, null = the platform's default (10 for discord). A ceiling: the quality setting still decides when it needs less." },
         "detached": { "type": "boolean", "description": "true once the graph was edited in Advanced mode in a way Quick mode cannot express." }
       },
       "additionalProperties": false
@@ -234,8 +234,8 @@
                 "bitrate": { "type": "string", "description": "e.g. '12M'; maps to AVCodecContext.bit_rate." },
                 "maxrate": { "type": "string" },
                 "bufsize": { "type": "string" },
-                "twoPass": { "type": "boolean", "default": true, "description": "With targetSizeMB, Reflekt Transcode encodes x264/x265 twice (an analysis pass, then the real one) to land within a percent or so of the size; false keeps one pass. Premiere exports are always one pass." },
-                "targetSizeMB": { "type": "number", "exclusiveMinimum": 0, "description": "Video encoders: keep the file at or under this many MB (1,000,000 bytes); the bitrate is set from the export's length when it starts." }
+                "twoPass": { "type": "boolean", "default": true, "description": "With targetSizeMB and no crf, Reflekt Transcode encodes x264/x265 twice (an analysis pass, then the real one) to use more of the size; false keeps one pass. Premiere exports are always one pass." },
+                "targetSizeMB": { "type": "number", "exclusiveMinimum": 0, "description": "Video encoders: the file stays at or under this many MB (1,000,000 bytes), audio included. When the export starts, a rate ceiling and buffer are set from its length so the whole file fits; cq/crf stay on under it (capped quality), a constant QP is replaced by a bitrate." }
               },
               "additionalProperties": false
             },

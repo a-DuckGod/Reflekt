@@ -96,7 +96,7 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
         }
     }
 
-    // A size target ("fit in N MB") sets the video bitrate when the export starts (export.cpp).
+    // A size target ("fit in N MB") sets a rate ceiling when the export starts (export.cpp).
     if (const json* ts = n.data.contains("global") && n.data["global"].is_object() && n.data["global"].contains("targetSizeMB")
                              ? &n.data["global"]["targetSizeMB"] : nullptr;
         ts && ts->is_number()) {
@@ -109,12 +109,17 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
                 name + " can't aim at a file size: it encodes losslessly or at a rate its profile sets. "
                        "Remove the size limit, or use an encoder that takes a bitrate, such as x264.");
         else if (const json& o = n.data.value("options", json::object()); o.is_object())
-            for (const char* k : {"crf", "cq", "qp", "global_quality", "qp_i", "qp_p", "qp_b"})
-                if (o.contains(k)) {
-                    add(Severity::Warning, "W_TARGET_SIZE_OVERRIDDEN",
-                        std::string("The option ") + k + " asks " + name + " for a constant quality, which overrides the size target; remove it to fit the size.");
-                    break;
-                }
+            // crf / cq stay on under the ceiling (capped quality). Any other quality setting (a
+            // constant QP, AMF's QPs, QSV's ICQ, cq beside a constant QP) can't be held down, so
+            // the export replaces it with a bitrate (apply_target_size).
+            if (!size_target_keeps_quality(n))
+                for (const char* k : {"crf", "cq", "qp", "global_quality", "qp_i", "qp_p", "qp_b", "init_qpI", "init_qpP", "init_qpB"})
+                    if (o.contains(k)) {
+                        add(Severity::Info, "I_TARGET_SIZE_REPLACES_QUALITY",
+                            std::string("The option ") + k + " sets a fixed quality " + name +
+                                " can't keep under a size limit, so the export replaces it with a bitrate that fits.");
+                        break;
+                    }
     }
 
     if (name == "libsvtav1" && n.data.contains("global") && n.data["global"].is_object() && n.data["global"].contains("maxrate") &&

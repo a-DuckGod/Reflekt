@@ -37,16 +37,23 @@ TEST_CASE("HDR at 8 bits warns") {
     CHECK(has_finding(findings(j), "W_HDR_8BIT", "warning"));
 }
 
-TEST_CASE("size targets: must be above 0, video only, and constant-quality options override them") {
+TEST_CASE("size targets: must be above 0, video only; crf stays, a constant QP is replaced") {
     CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 0}}}}, "mp4")), "E_TARGET_SIZE", "error"));
     CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", "10"}}}}, "mp4")), "E_FIELD_TYPE", "error"));
-    CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"crf", "20"}}}}, "mp4")),
-                      "W_TARGET_SIZE_OVERRIDDEN", "warning"));
+    auto crf = findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"crf", "20"}}}}, "mp4"));
+    CHECK_FALSE(has_finding(crf, "", "warning"));
+    CHECK_FALSE(has_finding(crf, "I_TARGET_SIZE_REPLACES_QUALITY"));
+    CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"qp", "20"}}}}, "mp4")),
+                      "I_TARGET_SIZE_REPLACES_QUALITY", "info"));
+    CHECK(has_finding(findings(simple_scene("hevc_nvenc", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"rc", "constqp"}, {"cq", "20"}}}}, "mp4")),
+                      "I_TARGET_SIZE_REPLACES_QUALITY", "info"));
+    CHECK_FALSE(has_finding(findings(simple_scene("hevc_nvenc", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"rc", "vbr"}, {"cq", "20"}}}}, "mp4")),
+                            "I_TARGET_SIZE_REPLACES_QUALITY"));
     CHECK(has_finding(findings(simple_scene("libx264", json::object(), "mp4", "aac", {{"global", {{"targetSizeMB", 10}}}})),
                       "W_TARGET_SIZE_AUDIO", "warning"));
     auto ok = findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 9.5}}}}, "mp4", "aac"));
     CHECK_FALSE(has_finding(ok, "", "error"));
-    CHECK_FALSE(has_finding(ok, "W_TARGET_SIZE_OVERRIDDEN"));
+    CHECK_FALSE(has_finding(ok, "I_TARGET_SIZE_REPLACES_QUALITY"));
 }
 
 TEST_CASE("size targets: refused where they can't hold, for the encoder or for the file") {

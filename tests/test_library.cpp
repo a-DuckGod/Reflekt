@@ -249,6 +249,12 @@ TEST_CASE("fallback: rate control carries over (constant quality, bitrate, CBR, 
         CHECK_FALSE(x["options"].contains("crf"));
         CHECK(rk::translate_encoder_data(data, "hevc_nvenc", "hevc_amf")["options"]["rc"] == "vbr_peak");
     }
+    SUBCASE("constant quality under a size limit stays constant quality (the limit is a ceiling)") {
+        json data = {{"encoder", "hevc_nvenc"}, {"media", "video"}, {"global", {{"targetSizeMB", 10}}}, {"options", {{"rc", "vbr"}, {"cq", "28"}, {"preset", "p7"}}}};
+        auto x = rk::translate_encoder_data(data, "hevc_nvenc", "libx265");
+        CHECK(x["global"]["targetSizeMB"] == 10);
+        CHECK(x["options"]["crf"] == "30");
+    }
     SUBCASE("AV1: each encoder's own quality scale") {
         json a = library_scene("youtube-1080p60-av1-gpu.json");
         const json& data = encoder_node(a)["data"];

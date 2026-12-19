@@ -83,7 +83,7 @@ ColumnLayout {
     OptionRow {
         visible: opts.tuning && opts.codec !== "prores"
         label: qsTr("File size")
-        hint: opts.targetMB > 0 ? qsTr("Always fits: the longer the video, the lower its bitrate.")
+        hint: opts.targetMB > 0 ? qsTr("A ceiling: the file stays under this size, audio included.")
             : s.platform === "discord" ? qsTr("Discord's free upload limit is 10 MB.") : qsTr("No limit; size follows the settings above.")
         SegmentedControl {
             compact: true

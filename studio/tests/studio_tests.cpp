@@ -863,8 +863,9 @@ private slots:
         QVERIFY(!noAv1.notes.isEmpty());
     }
 
-    // A size limit: the core sets the bitrate from the export's length when it starts. Discord
-    // fits its free 10 MB upload limit unless told otherwise.
+    // A size limit is a ceiling: the core sets the encoder's rate ceiling from the export's length
+    // when it starts, and constant quality stays on under it, so the file is never larger than
+    // without the limit. Discord fits its free 10 MB upload limit unless told otherwise.
     void quickTargetSize() {
         QuickSettings d; d.platform = "discord";
         QCOMPARE(d.effectiveTargetMB(), 10);
@@ -874,8 +875,21 @@ private slots:
             QCOMPARE(venc["global"].toObject()["targetSizeMB"].toInt(), 25);
             QVERIFY(!venc["global"].toObject().contains("bitrate"));
             QVERIFY(!venc["global"].toObject().contains("maxrate"));
-            for (const char* k : {"cq", "crf", "global_quality", "qp_p"}) QVERIFY2(!venc["options"].toObject().contains(k), k);
+            const QJsonObject o = venc["options"].toObject();
+            QVERIFY2(o.contains("cq") || o.contains("crf"), qPrintable(venc["encoder"].toString()));  // capped quality
         }
+        // Discord's own bitrate gives way to quality under its 10 MB ceiling.
+        const QJsonObject dv = firstOfType(generateQuick(d, allEncoders_).scene, "encoder", "video")["data"].toObject();
+        QVERIFY(dv["options"].toObject().contains("cq"));
+        QVERIFY(!dv["global"].toObject().contains("bitrate"));
+        // AMF's constant QP and QSV's ICQ have no ceiling: bitrate modes instead.
+        QuickSettings big; big.platform = "youtube"; big.targetSizeMB = 50;
+        const QJsonObject amf = firstOfType(generateQuick(big, cpuOnly_ + QSet<QString>{"hevc_amf"}).scene, "encoder", "video")["data"].toObject();
+        QCOMPARE(amf["options"].toObject()["rc"].toString(), QString("vbr_peak"));
+        for (const char* k : {"qp_i", "qp_p", "qp_b"}) QVERIFY2(!amf["options"].toObject().contains(k), k);
+        const QJsonObject qsv = firstOfType(generateQuick(big, cpuOnly_ + QSet<QString>{"hevc_qsv"}).scene, "encoder", "video")["data"].toObject();
+        QVERIFY(!qsv["options"].toObject().contains("global_quality"));
+        QCOMPARE(qsv["global"].toObject()["targetSizeMB"].toInt(), 50);
         const QJsonObject discord = generateQuick(d, allEncoders_).scene;
         QCOMPARE(firstOfType(discord, "encoder", "video")["data"].toObject()["global"].toObject()["targetSizeMB"].toInt(), 10);
         QCOMPARE(estimateSize(discord).targetSizeMB, 10.0);

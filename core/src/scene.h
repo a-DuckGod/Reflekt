@@ -74,6 +74,10 @@ struct Node {
 
 // An encoder node's size limit in MB ("global": {"targetSizeMB": N}), or 0 when it has none.
 double size_target_mb(const Node& encoder);
+// Whether a size target keeps the encoder's constant quality on under its rate ceiling
+// ("capped quality"): NVENC VBR with cq > 0, x264/x265/SVT-AV1 with crf > 0, and no constant QP.
+// Otherwise the export encodes at a bitrate under the ceiling (export.cpp apply_target_size).
+bool size_target_keeps_quality(const Node& encoder);
 
 // Whether a network output sends at the video's own pace ("realtime"), as live servers
 // expect. On unless the node turns it off; off by default only for http(s)://, which is

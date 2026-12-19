@@ -38,7 +38,7 @@ It's a free, open-source alternative to paid FFmpeg exporters such as Voukoder P
 - **Works on any PC.** Graphics-card presets use NVIDIA, AMD or Intel, whichever you have, and fall back to the processor when there's none.
 - **Every codec you need.** H.264, HEVC and AV1 for uploads; ProRes, DNxHR and FFV1 for masters; AAC, FLAC, WAV and MP3 for sound.
 - **HDR done right.** HDR10 (PQ) and HLG exports with the correct colour tags and exact white levels.
-- **Fits the file size you need.** Tell a preset "fit in 10 MB" and Reflekt works out the bitrate from the clip's length, so a Discord clip fits the free upload limit however long it is.
+- **Fits the file size you need.** Tell a preset "fit in 10 MB" and the file stays under it, audio included, however long the clip. It's a ceiling, not a target: a clip that looks right in less stays smaller.
 - **Even loudness.** One switch brings your sound to YouTube (−14 LUFS), podcast (−16) or broadcast (−23) loudness.
 - **Your markers become chapters**, and 5.1 surround comes out in the right channel order.
 - **Safe in the render queue.** A Media Encoder job keeps the preset exactly as it was when you queued it, even if you edit the preset afterwards.
