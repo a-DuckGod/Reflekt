@@ -112,10 +112,6 @@ TEST_CASE("encoder threads: ProRes, DNxHR and FFV1 write the same packets on eve
 }
 
 TEST_CASE("encoder threads: ProRes uses more than one core unless the scene says otherwise") {
-    if (std::thread::hardware_concurrency() < 4) {
-        MESSAGE("fewer than 4 logical cores: nothing to measure");
-        return;
-    }
     EncodeOpts o;
     o.width = 1920;
     o.height = 1080;
@@ -126,12 +122,17 @@ TEST_CASE("encoder threads: ProRes uses more than one core unless the scene says
     one["global"] = {{"threads", 1}};
     auto timed = [&](const json& d, const char* file) {
         const auto t0 = std::chrono::steady_clock::now();
-        REQUIRE(encode(simple_scene("prores_ks", d, "mov"), out_path(file), o).finish == RK_OK);
-        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        auto result = encode(simple_scene("prores_ks", d, "mov"), out_path(file), o);
+        REQUIRE_MESSAGE(result.finish == RK_OK, result.error);
+        const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        MESSAGE("16 frames of 1080p ProRes HQ: " << elapsed << " s on " << result.video_threads << " thread(s)");
+        return result.video_threads;
     };
-    const double t_default = timed(data, "threads-speed-default.mov"), t_one = timed(one, "threads-speed-one.mov");
-    MESSAGE("16 frames of 1080p ProRes HQ: " << t_default << " s by default, " << t_one << " s on one thread");
-    CHECK(t_default < t_one * 0.6);  // measured 5.5x on 6 cores; one thread by default would be ~1.0x
+    // Inspect the opened encoder. A wall-clock speedup also measures VM contention and sanitizer overhead.
+    const int automatic = timed(data, "threads-speed-default.mov");
+    const int explicit_one = timed(one, "threads-speed-one.mov");
+    CHECK(explicit_one == 1);
+    if (std::thread::hardware_concurrency() >= 4) CHECK(automatic > 1);
 }
 
 #ifdef _WIN32  // Windows behaviour (paths, processes, DLLs)

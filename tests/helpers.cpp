@@ -1,6 +1,7 @@
 #include "helpers.h"
 
 #include "context.h"
+#include "export.h"
 #include "store.h"
 #include "synth.h"
 #include "util.h"
@@ -183,6 +184,12 @@ EncodeResult encode(const json& sj, const std::string& out, const EncodeOpts& o)
         return res;
     }
     res.filtergraph = rk_export_filtergraph_description(ex);
+    // begin waits for the workers to open their encoders. No frames are queued yet.
+    for (const auto& chain : ex->chains) {
+        if (!chain->video || !chain->enc) continue;
+        res.video_threads = chain->enc->thread_count;
+        break;
+    }
 
     synth::VideoBuffer vb;
     rk_video_frame vf;

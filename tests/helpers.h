@@ -59,6 +59,7 @@ struct EncodeResult {
     rk_result begin = RK_OK, push = RK_OK, finish = RK_OK;
     std::string error, filtergraph;
     long long frames = 0;
+    int video_threads = 0;  // actual count after avcodec_open2
 };
 EncodeResult encode(const json& scene, const std::string& out, const EncodeOpts& o = {});
 // Approves on the test store every network URL, output file name and attachment the scene names.
