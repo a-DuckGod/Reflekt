@@ -738,6 +738,43 @@ int64_t nvenc_quality_rate_bps(const AVCodecContext* e) {
 //
 // Video streams in the same file share the smallest limit among them; validation refuses a
 // file where one of them has none. export_finish checks the result (check_size_targets).
+// x264 one-pass under a size target. Held to a strict ceiling (max rate x length + buffer
+// within the budget) its rate control collapses on grain over flat pictures: 1 MB for 5 s of
+// noisy 720p came out at 0.15-0.2 MB and smeared, in plain FFmpeg too, while a max rate a
+// quarter above the average and a 2 s buffer used 90 % of it. FFmpeg's libx264 takes new
+// rates between frames, so Reflekt steers it from what has been written: that roomy shape,
+// aimed at what is left of the budget, and a strict ceiling for the last stretch so the file
+// still lands under. Transcode re-encodes the rare file that ends up over anyway.
+struct SteerRates {
+    int64_t avg, max;
+    int buf;
+};
+SteerRates steer_rates(double bits_left, double secs_left, double secs) {
+    constexpr double kMin = 64'000;
+    const double strict_secs = std::clamp(secs / 5, 0.5, 2.0);
+    if (secs_left > strict_secs) {
+        const double avg = std::max(kMin, bits_left / secs_left);
+        return {(int64_t)avg, (int64_t)(avg * 1.25), (int)std::min(2.0 * avg, (double)INT_MAX)};
+    }
+    const double b = std::min(0.5, secs_left / 2);  // buffer, in seconds of the max rate
+    const double max = std::max(kMin, bits_left / (secs_left + b));
+    return {(int64_t)max, (int64_t)max, (int)std::min(max * b, (double)INT_MAX)};
+}
+
+void steer_size(ChainRt& c) {
+    auto& s = c.steer;
+    AVCodecContext* e = c.enc.get();
+    const double frame = e->framerate.num > 0 ? av_q2d(av_inv_q(e->framerate)) : 1.0 / 30;
+    const SteerRates r = steer_rates(s.bits - s.bytes * 8.0, std::max(s.secs - s.out_secs, frame), s.secs);
+    // libx264 reconfigures on any change in kb/s; skip the small ones.
+    const auto moved = [](int64_t now, int64_t want) { return std::abs((double)want - (double)now) > 0.02 * (double)std::max<int64_t>(now, 1); };
+    if (e->bit_rate > 0 && moved(e->bit_rate, r.avg)) e->bit_rate = r.avg;  // 0 = capped CRF: the crf stays in charge
+    if (moved(e->rc_max_rate, r.max) || moved(e->rc_buffer_size, r.buf)) {
+        e->rc_max_rate = r.max;
+        e->rc_buffer_size = r.buf;
+    }
+}
+
 bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     const Node& n = *c.chain->encoder;
     AVCodecContext* e = c.enc.get();
@@ -845,6 +882,14 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
                 c.size_opts.push_back({"svtav1-params", own.empty() ? "undershoot-pct=0" : own + ":undershoot-pct=0"});
         }
     }
+    // x264 one-pass: steered between frames instead (see steer_rates).
+    if (x264 && !two_pass && !held_by_quality) {
+        c.steer = {true, bits, secs, 0, 0.0};
+        const SteerRates r = steer_rates(bits, secs, secs);
+        if (!capped_quality) e->bit_rate = r.avg;
+        e->rc_max_rate = r.max;
+        e->rc_buffer_size = r.buf;
+    }
     if (two_pass) {
         // The encoder's own statistics file: written in pass 1 (x264 with its fast first-pass
         // settings), read in pass 2. One per encoder node; the folder goes when the job ends.
@@ -852,8 +897,11 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
         e->flags |= ex->pass == 1 ? AV_CODEC_FLAG_PASS1 : AV_CODEC_FLAG_PASS2;
         av_opt_set(e->priv_data, x264 ? "stats" : "x265-stats", stats.c_str(), 0);
     }
-    ex->ctx->log.log(RK_LOG_INFO, "{}: at most {} MB over {:.1f} s: video {} ceiling {} kb/s, buffer {:.1f} s, audio {} kb/s{}{}{}", n.label, mb, secs,
+    ex->ctx->log.log(RK_LOG_INFO, "{}: at most {} MB over {:.1f} s: video {} ceiling {} kb/s, buffer {:.1f} s, audio {} kb/s{}{}{}{}", n.label, mb, secs,
                      capped_quality ? "constant quality with a" : "bitrate with a", ceiling / 1000, buf_secs, audio / 1000,
+                     c.steer.on ? std::format(" (x264: steered from what is written, starting at {} kb/s with room to {}, strict for the end)",
+                                              e->bit_rate > 0 ? e->bit_rate / 1000 : e->rc_max_rate * 4 / 5000, e->rc_max_rate / 1000)
+                                : "",
                      two_pass ? std::format(" (two-pass, pass {})", ex->pass) : std::string(),
                      scale < 1 ? std::format(" (budget x{:.2f} after an oversize result)", scale) : std::string(),
                      held_by_quality ? " (the preset's own limit, lower than the target needs)" : "");
@@ -998,6 +1046,11 @@ void network_writer(rk_export* ex, MuxTarget* t) {
 }
 
 bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
+    if (c.steer.on) {
+        c.steer.bytes += pkt->size;
+        if (pkt->pts != AV_NOPTS_VALUE)
+            c.steer.out_secs = std::max(c.steer.out_secs, (pkt->pts + std::max<int64_t>(pkt->duration, 1)) * av_q2d(c.enc->time_base));
+    }
     for (auto& [t, idx] : c.outs) {
         if (t->dead) continue;
         PacketPtr p(av_packet_clone(pkt));
@@ -1055,6 +1108,7 @@ bool drain_encoder(rk_export* ex, ChainRt& c) {
 
 bool encode_frame(rk_export* ex, ChainRt& c, AVFrame* f) {
     const auto t0 = Clock::now();
+    if (f && c.steer.on) steer_size(c);
     int r = avcodec_send_frame(c.enc.get(), f);
     if (r < 0 && r != AVERROR_EOF) {
         ex->fail(std::string("Encoder ") + c.enc->codec->name + " rejected a frame: " + av_err(r));

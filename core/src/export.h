@@ -131,6 +131,15 @@ struct ChainRt {
     // Encoder options a size target replaces when the encoder opens: a value sets the option,
     // nullopt removes the scene's (e.g. a constant QP that no bitrate ceiling can bound).
     std::vector<std::pair<std::string, std::optional<std::string>>> size_opts;
+    // x264 one-pass under a size target: its rates are steered between frames from what has
+    // been written (see steer_size in export.cpp). Encoder thread only.
+    struct SizeSteer {
+        bool on = false;
+        double bits = 0;      // this stream's video budget
+        double secs = 0;      // the export's length
+        int64_t bytes = 0;    // its packets so far
+        double out_secs = 0;  // the media time they reach
+    } steer;
     // Video timing totals in ms, logged when the export finishes; each is written by one thread.
     double push_wait_ms = 0;    // host thread: waiting for room in `queue`
     double filter_ms = 0;       // filter thread: buffer source + sink (the colour conversion)
