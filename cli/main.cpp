@@ -622,6 +622,12 @@ int main(int argc, char** argv) {
         fputs(kUsage, stderr);
         rc = 2;
     }
+    // Flush redirected output before hardware backends shut down. In particular,
+    // a successful "hw" probe can otherwise leave a pipe or file empty on Windows.
+    if ((fflush(stdout) != 0 || ferror(stdout)) && rc == 0) {
+        fputs("could not write command output\n", stderr);
+        rc = 3;
+    }
     rk_context_destroy(ctx);
     return rc;
 }
