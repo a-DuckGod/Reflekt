@@ -1883,8 +1883,14 @@
     <name>QObject</name>
     <message>
         <location filename="../src/UpdateCheck.cpp" line="55"/>
+        <location filename="../src/UpdateCheck.cpp" line="67"/>
         <source>Cannot read %1</source>
         <translation>Okunamadı: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/UpdateCheck.cpp" line="60"/>
+        <source>SHA-256 is unavailable.</source>
+        <translation>SHA-256 kullanılamıyor.</translation>
     </message>
     <message>
         <location filename="../src/UpdateCheck.cpp" line="75"/>

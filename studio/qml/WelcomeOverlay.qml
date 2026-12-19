@@ -198,6 +198,7 @@ Popup {
                     }
                     ToggleSwitch {
                         checked: assistant.onlineEnabled
+                        enabled: !assistant.offlineForced
                         onToggled: { assistant.onlineEnabled = checked; assistant.consentAsked = true }
                         Accessible.name: qsTr("Free online AI for the assistant")
                     }

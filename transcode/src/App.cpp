@@ -53,14 +53,16 @@ QString App::coreError() const { return Core::instance().error(); }
 // ---------------------------------------------------------------- settings
 QString App::defaultScene() const {
     QString id = QSettings().value("defaultScene").toString();
-    if (id.isEmpty() && !scenes_.isEmpty()) id = scenes_.first().toMap()["id"].toString();
-    return id;
+    if (scenes_.isEmpty()) return {};
+    for (const auto& scene : scenes_)
+        if (scene.toMap()["id"].toString() == id) return id;
+    return scenes_.first().toMap()["id"].toString();
 }
 void App::setDefaultScene(const QString& id) { QSettings().setValue("defaultScene", id); emit settingsChanged(); }
 QString App::outputMode() const { return QSettings().value("outputMode", "source").toString(); }
 void App::setOutputMode(const QString& m) { QSettings().setValue("outputMode", m); emit settingsChanged(); }
 QString App::outputFolder() const { return QSettings().value("outputFolder").toString(); }
-void App::setOutputFolder(const QString& f) { QSettings().setValue("outputFolder", QDir::cleanPath(f)); emit settingsChanged(); }
+void App::setOutputFolder(const QString& f) { QSettings().setValue("outputFolder", f.isEmpty() ? QString() : QDir::cleanPath(f)); emit settingsChanged(); }
 QString App::namePattern() const { return QSettings().value("namePattern", "{name}").toString(); }
 void App::setNamePattern(const QString& p) { QSettings().setValue("namePattern", p); emit settingsChanged(); }
 int App::parallel() const { return std::clamp(QSettings().value("parallel", 1).toInt(), 1, 4); }
@@ -112,13 +114,19 @@ QString App::sceneName(const QString& id) const {
 }
 
 QString App::outputPreview(const QString& sceneId) const {
-    QString ext = "mp4";
+    QString ext = "mkv";
     for (auto& v : scenes_)
-        if (v.toMap()["id"].toString() == sceneId) ext = v.toMap()["extension"].toString();
+        if (v.toMap()["id"].toString() == sceneId) {
+            const QString e = v.toMap()["extension"].toString();
+            if (!e.isEmpty()) ext = e;
+            break;
+        }
     OutputRule rule{outputMode(), outputFolder(), namePattern()};
     QString src = rule.mode == "folder" && !rule.folder.isEmpty() ? QStringLiteral("C:/clip.mov") : QStringLiteral("C:/Videos/clip.mov");
     return QFileInfo(outputPathFor(src, sceneName(sceneId), ext, rule, QDateTime::currentDateTime(), [](const QString&) { return false; })).fileName();
 }
+
+QString App::urlToLocalPath(const QUrl& url) const { return url.toLocalFile(); }
 
 // ---------------------------------------------------------------- queue
 void App::addUrls(const QList<QUrl>& urls) {
@@ -223,6 +231,13 @@ void App::retryJob(int id) {
     j->error.clear();
     j->progress = 0;
     j->fps = 0;
+    j->frames = 0;
+    j->bytes = 0;
+    j->pass = 1;
+    j->passes = 1;
+    j->gpuDecode = false;
+    j->started = {};
+    j->finished = {};
     j->output.clear();
     jobs_.changed(id);
     probe(id, j->source);
@@ -298,10 +313,10 @@ bool App::startJob(Job& j) {
     QString ext = QString::fromUtf8(rk_scene_primary_extension(sc));
     QSet<QString> taken;
     for (auto& o : jobs_.jobs())
-        if (o.state == Job::Running && !o.output.isEmpty()) taken.insert(o.output.toLower());
+        if (o.state == Job::Running && !o.output.isEmpty()) taken.insert(QFileInfo(o.output).absoluteFilePath().toCaseFolded());
     j.output = outputPathFor(j.source, sceneJson["name"].toString(), ext.isEmpty() ? "mkv" : ext, rule,
                              QDateTime::currentDateTime(),
-                             [&](const QString& p) { return QFileInfo::exists(p) || taken.contains(p.toLower()); });
+                             [&](const QString& p) { return QFileInfo::exists(p) || taken.contains(QFileInfo(p).absoluteFilePath().toCaseFolded()); });
     watch_.ignorePath(j.output);
 
     QByteArray in = QDir::toNativeSeparators(j.source).toUtf8(), out = QDir::toNativeSeparators(j.output).toUtf8();
@@ -356,7 +371,14 @@ void App::finishJob(Job& j, rk_transcode* t) {
         if (j.state == Job::Done && we["afterSuccess"].toString() == "move") {
             QDir done(we["folder"].toString() + "/Done");
             done.mkpath(".");
-            QString dest = done.filePath(QFileInfo(j.source).fileName());
+            const QFileInfo sfi(j.source);
+            QString dest = done.filePath(sfi.fileName());
+            const QString base = sfi.completeBaseName();
+            const QString suffix = sfi.suffix();
+            for (int i = 2; QFileInfo::exists(dest) && i < 10000; ++i) {
+                const QString n = QString("%1 (%2)").arg(base, QString::number(i));
+                dest = done.filePath(suffix.isEmpty() ? n : n + "." + suffix);
+            }
             if (QFile::rename(j.source, dest)) {
                 watch_.ignorePath(dest);
                 j.source = dest;
@@ -401,7 +423,7 @@ void App::tick() {
         startJob(*j);
         jobs_.changed(j->id);
     }
-    if (active_.isEmpty() && jobs_.pending() == 0 && jobs_.rowCount() > 0 && watch_.entries().isEmpty()) {
+    if (active_.isEmpty() && jobs_.pending() == 0 && jobs_.probing() == 0 && jobs_.rowCount() > 0 && watch_.entries().isEmpty()) {
         setRunning(false);  // queue finished (with watch folders it keeps waiting)
         showToast(tr("Queue finished: %1 done, %2 failed.").arg(jobs_.done()).arg(jobs_.failed()));
     }

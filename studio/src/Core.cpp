@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QJsonDocument>
 #include <QSettings>
 
@@ -80,7 +81,14 @@ QJsonArray Core::listScenes() {
     return QJsonDocument::fromJson(QByteArray(rk_store_list_json(ctx_))).array();
 }
 
+bool Core::isSceneId(const QString& id) {
+    // Store and history paths use the same canonical UUIDs as core/src/store.cpp.
+    static const QRegularExpression uuid(R"(\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z)");
+    return uuid.match(id).hasMatch();
+}
+
 QJsonObject Core::readScene(const QString& id) {
+    if (!isSceneId(id)) return {};
     QFile f(QDir(storeDir()).filePath("scenes/" + id + ".json"));
     if (!f.open(QIODevice::ReadOnly)) return {};
     return QJsonDocument::fromJson(f.readAll()).object();

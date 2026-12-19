@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include "LocalCommand.h"
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
@@ -93,7 +94,9 @@ int main(int argc, char* argv[]) {
             QJsonObject msg{{"files", QJsonArray::fromStringList(files)}, {"scene", cli.value(sceneOpt)}, {"start", cli.isSet(startOpt)}};
             studio::allowOtherProcessToComeForward();  // we were started from the front app: pass that on
             probe.write(QJsonDocument(msg).toJson(QJsonDocument::Compact));
-            probe.waitForBytesWritten(1000);
+            probe.flush();
+            probe.disconnectFromServer();
+            if (probe.state() != QLocalSocket::UnconnectedState) probe.waitForDisconnected(1000);
             return 0;
         }
     }
@@ -123,7 +126,7 @@ int main(int argc, char* argv[]) {
     engine.loadFromModule("Reflekt.Transcode", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-    if (QGuiApplication::platformName() == "windows") {
+    if (window && QGuiApplication::platformName() == "windows") {
         // Our own title bar: give the frameless window back the snap, minimise and rounded
         // corners of a framed one (Qt drops the styles again on some state changes).
         studio::prepareFramelessWindow(window);
@@ -149,16 +152,16 @@ int main(int argc, char* argv[]) {
         QLocalServer::removeServer(serverName());
         server.listen(serverName());
         QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
-            QLocalSocket* s = server.nextPendingConnection();
-            QObject::connect(s, &QLocalSocket::readyRead, s, [&, s] {
-                QJsonObject msg = QJsonDocument::fromJson(s->readAll()).object();
-                QStringList f;
-                for (const auto& v : msg["files"].toArray()) f << v.toString();
-                if (!f.isEmpty()) appCtl.addPaths(f, msg["scene"].toString());
-                if (msg["start"].toBool()) appCtl.setRunning(true);
-                studio::bringToFront(window);
-                s->deleteLater();
-            });
+            while (QLocalSocket* s = server.nextPendingConnection()) {
+                studio::readLocalCommand(s, 1 << 20, [&](const QByteArray& bytes) {
+                    QJsonObject msg = QJsonDocument::fromJson(bytes).object();
+                    QStringList f;
+                    for (const auto& v : msg["files"].toArray()) f << v.toString();
+                    if (!f.isEmpty()) appCtl.addPaths(f, msg["scene"].toString());
+                    if (msg["start"].toBool()) appCtl.setRunning(true);
+                    if (window) studio::bringToFront(window);
+                });
+            }
         });
     }
 
@@ -176,7 +179,7 @@ int main(int argc, char* argv[]) {
                              {"settings", "light", "05-settings-light"},   {"queue", "dark", "06-queue-done-dark"},
                              {"watch", "dark", "07-watch-dark"},           {"queue", "light", "08-queue-tr", "tr"},
                              {"queue", "light", "09-update-ready-light"}};  // last: the update button stays up
-        auto* index = new int(0);
+        auto index = std::make_shared<int>(0);
         auto* timer = new QTimer(&app);
         timer->setInterval(900);
         QObject::connect(timer, &QTimer::timeout, &app, [&, index, timer, dir, shots] {

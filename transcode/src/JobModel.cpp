@@ -49,8 +49,9 @@ QVariant JobModel::data(const QModelIndex& index, int role) const {
         case EtaRole: {
             // Seconds left, from progress so far (-1 while unknown).
             if (j.state != Job::Running || j.progress < 0.02 || !j.started.isValid()) return -1;
+            const double remaining = std::max(0.0, 1.0 - j.progress);
             double elapsed = j.started.msecsTo(QDateTime::currentDateTime()) / 1000.0;
-            return int(elapsed / j.progress * (1 - j.progress));
+            return int(std::max(0.0, elapsed / j.progress * remaining));
         }
     }
     return {};

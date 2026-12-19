@@ -380,7 +380,7 @@ GlassPanel {
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text3; font.pixelSize: Theme.caption; text: qsTr("PQ or HLG here makes Premiere render in BT.2100 and the encoder write HDR tags.") }
             SectionHeader { text: qsTr("Alpha and track") }
             LCombo { label: qsTr("Alpha"); items: [{ v: "auto", t: qsTr("Auto") }, { v: "keep", t: qsTr("Keep (if the codec can)") }, { v: "drop", t: qsTr("Drop") }]; value: insp.d.alpha || "auto"; onCommit: v => insp.set("alpha", v) }
-            LText { label: qsTr("Host video track"); value: String(insp.d.track || 0); onCommit: v => insp.set("track", parseInt(v) || 0) }
+            LText { label: qsTr("Host video track"); value: String(insp.d.track || 0); check: insp.intCheck(0); onCommit: v => insp.set("track", parseInt(v) || 0) }
         }
     }
     Component {
@@ -390,7 +390,7 @@ GlassPanel {
             readonly property bool mix: !Array.isArray(insp.d.tracks)
             SectionHeader { text: qsTr("Source") }
             LSwitch { label: qsTr("Sequence mix (all tracks)"); checked: parent.mix; onCommit: v => insp.set("tracks", v ? "mix" : [0]) }
-            LText { visible: !parent.mix; label: qsTr("Host audio track number"); value: Array.isArray(insp.d.tracks) ? String(insp.d.tracks[0]) : "0"; help: qsTr("In Premiere, set the sequence's audio master to Multichannel and route each track to a channel pair: track n is master channels 2n+1 and 2n+2 (track 0 = channels 1-2)."); onCommit: v => insp.set("tracks", [parseInt(v) || 0]) }
+            LText { visible: !parent.mix; label: qsTr("Host audio track number"); value: Array.isArray(insp.d.tracks) ? String(insp.d.tracks[0]) : "0"; check: insp.intCheck(0); help: qsTr("In Premiere, set the sequence's audio master to Multichannel and route each track to a channel pair: track n is master channels 2n+1 and 2n+2 (track 0 = channels 1-2)."); onCommit: v => insp.set("tracks", [parseInt(v) || 0]) }
             LCombo { label: qsTr("5.1 speaker labels"); items: [{ v: "5.1", t: qsTr("5.1 (back surrounds)") }, { v: "5.1(side)", t: qsTr("5.1 (side surrounds)") }]; value: insp.d.layout51 || "5.1"; onCommit: v => insp.set("layout51", v) }
             SectionHeader { text: qsTr("Stream metadata") }
             LText { label: qsTr("Language (ISO 639-2, e.g. eng, tur)"); value: insp.d.language || ""; onCommit: v => insp.set("language", v) }
@@ -424,7 +424,7 @@ GlassPanel {
             spacing: Theme.s2
             readonly property string fmtName: insp.d.format || ""
             readonly property var opts: studio.muxerOptions(fmtName)
-            FileDialog { id: attachDialog; title: qsTr("Attach a file (fonts, cover art…)"); onAccepted: { const p = selectedFile.toString().replace("file:///", ""); const a = (insp.d.attachments || []).slice(); a.push({ path: p }); insp.set("attachments", a); insp.doc.setDestinationTrusted("attachment", p, true) } }
+            FileDialog { id: attachDialog; title: qsTr("Attach a file (fonts, cover art…)"); onAccepted: { const p = studio.urlToLocalPath(selectedFile); if (p === "") return; const a = (insp.d.attachments || []).slice(); a.push({ path: p }); insp.set("attachments", a); insp.doc.setDestinationTrusted("attachment", p, true) } }
             LCombo {
                 label: qsTr("Container")
                 items: studio.muxers.filter(m => ["mp4", "mov", "matroska", "webm", "mxf", "avi", "mpegts", "flv", "wav", "flac", "mp3", "gif", "webp", "image2", "apng", "nut", "ogg", "adts"].indexOf(m.name) >= 0).map(m => ({ v: m.name, t: m.name + " — " + m.longName }))
@@ -845,8 +845,8 @@ GlassPanel {
                             readonly property var pair: hdr.md[modelData[0]] || [0, 0]
                             Layout.fillWidth: true
                             Text { text: prim.modelData[1]; color: Theme.text2; Layout.preferredWidth: 80 }
-                            Field { Layout.fillWidth: true; text: String(prim.pair[0]); invalid: isNaN(parseFloat(text)); Accessible.name: prim.modelData[1] + " x"; onEditingFinished: if (!invalid) hdr.setMd(prim.modelData[0], [parseFloat(text), prim.pair[1]]) }
-                            Field { Layout.fillWidth: true; text: String(prim.pair[1]); invalid: isNaN(parseFloat(text)); Accessible.name: prim.modelData[1] + " y"; onEditingFinished: if (!invalid) hdr.setMd(prim.modelData[0], [prim.pair[0], parseFloat(text)]) }
+                            Field { Layout.fillWidth: true; text: String(prim.pair[0]); invalid: text.trim() === "" || !isFinite(Number(text)); Accessible.name: prim.modelData[1] + " x"; onEditingFinished: if (!invalid) hdr.setMd(prim.modelData[0], [Number(text), prim.pair[1]]) }
+                            Field { Layout.fillWidth: true; text: String(prim.pair[1]); invalid: text.trim() === "" || !isFinite(Number(text)); Accessible.name: prim.modelData[1] + " y"; onEditingFinished: if (!invalid) hdr.setMd(prim.modelData[0], [prim.pair[0], Number(text)]) }
                         }
                     }
                     RowLayout {

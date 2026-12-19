@@ -1,6 +1,7 @@
 // Unit tests for Reflekt Transcode's pure logic: media detection, output naming,
 // watch-folder stability.
 #include "Core.h"
+#include "JobModel.h"
 #include "Naming.h"
 #include "WatchFolders.h"
 
@@ -27,6 +28,13 @@ private slots:
         QVERIFY(!isMediaFile("notes.txt"));
         QVERIFY(!isMediaFile("download.mp4.part"));
         QVERIFY(!isMediaFile("noext"));
+    }
+
+    void skipUnpublishedExports() {
+        QVERIFY(!isMediaFile("C:/inbox/.reflekt-098abcde-67606566.partial/movie.mp4"));
+        QVERIFY(!isMediaFile(".reflekt-00000000-FFFFFFFF.partial/clip.mkv"));
+        QVERIFY(isMediaFile("C:/inbox/.reflekt-home.partial/movie.mp4"));
+        QVERIFY(isMediaFile("C:/inbox/published/movie.mp4"));
     }
 
     void nextToSource() {
@@ -68,6 +76,33 @@ private slots:
     void emptyPatternFallsBack() {
         OutputRule r{"source", "", "   "};
         QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mkv", r, now, none), QString("C:/v/clip.mkv"));
+    }
+
+    void trailingDotsAndRelativeSourceCollision() {
+        OutputRule trailing{"source", "", "{name}..."};
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mp4", trailing, now, none), QString("C:/v/clip.mp4"));
+        OutputRule dotOnly{"source", "", ".."};
+        QCOMPARE(outputPathFor("C:/v/clip.mov", "S", "mp4", dotOnly, now, none), QString("C:/v/clip.mp4"));
+        OutputRule rel{"folder", ".", "{name}"};
+        const QString src = QDir(".").absoluteFilePath("clip.mp4");
+        QCOMPARE(QFileInfo(outputPathFor(src, "S", "mp4", rel, now, none)).fileName(), QString("clip (Reflekt).mp4"));
+    }
+
+    void jobModelCountsAndEtaClamp() {
+        JobModel m;
+        Job a; a.source = "a.mp4"; a.state = Job::Probing;
+        Job b; b.source = "b.mp4"; b.state = Job::Cancelled;
+        Job c; c.source = "c.mp4"; c.state = Job::Running; c.progress = 1.25; c.started = QDateTime::currentDateTime().addSecs(-10);
+        m.add(a);
+        m.add(b);
+        const int cid = m.add(c);
+        QCOMPARE(m.probing(), 1);
+        QCOMPARE(m.cancelled(), 1);
+        QCOMPARE(m.running(), 1);
+        QCOMPARE(m.data(m.index(2), JobModel::EtaRole).toInt(), 0);
+        m.removeFinished();
+        QCOMPARE(m.cancelled(), 0);
+        QVERIFY(m.find(cid) != nullptr);
     }
 
     void stability() {
@@ -163,6 +198,7 @@ private slots:
         const QString changedKey = keyOf(changed, 50, QFileInfo(changed).lastModified().toMSecsSinceEpoch());  // stale size
         const QString deletedKey = keyOf(folder.filePath("deleted.mp4"), 10, 1);
         const QString offlineKey = keyOf(folder.filePath("offline-share/clip.mp4"), 10, 1);  // folder unreachable
+        const QString malformedKey = QStringLiteral("onlyonebar|123");
         // The core context (and its store folder) is created once per process, by whichever
         // test gets there first.
         const QString storeDir = studio::Core::instance().storeDir();
@@ -170,7 +206,7 @@ private slots:
         QDir().mkpath(storeDir);
         QFile list(QDir(storeDir).filePath("transcode-watch.json"));
         QVERIFY(list.open(QIODevice::WriteOnly));
-        list.write(QJsonDocument(QJsonArray{keptKey, changedKey, deletedKey, offlineKey}).toJson());
+        list.write(QJsonDocument(QJsonArray{keptKey, changedKey, deletedKey, offlineKey, malformedKey}).toJson());
         list.close();
 
         WatchFolders w(nullptr, 100, 20);
@@ -178,6 +214,30 @@ private slots:
         QSet<QString> saved;
         for (const auto& v : QJsonDocument::fromJson(list.readAll()).array()) saved.insert(v.toString());
         QCOMPARE(saved, (QSet<QString>{keptKey, offlineKey}));
+    }
+
+    void watchFolderEmptyOutputFolderDoesNotIgnoreCwd() {
+        QTemporaryDir store, folder;
+        qputenv("REFLEKT_STORE_DIR", store.path().toUtf8());
+        QCoreApplication::setOrganizationName("Reflekt");
+        QCoreApplication::setApplicationName("Reflekt Transcode Tests");
+        QSettings().remove("watchFolders");
+        WatchFolders w(nullptr, 50, 20);
+        QSignalSpy ready(&w, &WatchFolders::fileReady);
+        const QString id = w.add(folder.path());
+        w.setField(id, "outputFolder", "");
+        w.setField(id, "outputMode", "folder");
+        const QString oldCwd = QDir::currentPath();
+        struct RestoreCwd {
+            QString dir;
+            ~RestoreCwd() { QDir::setCurrent(dir); }
+        } restore{oldCwd};
+        QVERIFY(QDir::setCurrent(folder.path()));
+        QFile clip(folder.filePath("clip.mp4"));
+        QVERIFY(clip.open(QIODevice::WriteOnly));
+        clip.write(QByteArray(1024, 'z'));
+        clip.close();
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 2000);
     }
 };
 

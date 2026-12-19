@@ -150,7 +150,7 @@ Item {
                 PillButton { compact: true; kind: "ghost"; text: qsTr("Copy log"); enabled: page.t.log.length > 0; onClicked: { studio.copyText(page.t.logText()); studio.showToast(qsTr("Log copied")) } }
                 PillButton { compact: true; kind: "ghost"; text: qsTr("Clear"); enabled: page.t.log.length > 0 && !page.t.running; onClicked: page.t.clearLog() }
                 PillButton { compact: true; kind: "ghost"; text: qsTr("Log folder"); onClicked: studio.openLogFolder() }
-                PillButton { compact: true; kind: "ghost"; visible: page.t.outputPath !== "" && !page.t.nullOutput; text: qsTr("Show file"); onClicked: studio.openFolder(page.t.outputPath) }
+                PillButton { compact: true; kind: "ghost"; visible: page.t.outputPath !== "" && !page.t.nullOutput; text: qsTr("Show file"); onClicked: studio.revealFile(page.t.outputPath) }
             }
             Text { visible: page.t.result !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.t.success ? Theme.text : Theme.err; text: page.t.result }
 

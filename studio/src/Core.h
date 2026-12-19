@@ -36,6 +36,7 @@ public:
     QString libraryDir();  // installed <bin>\..\library, else the source tree's library/
 
     QJsonArray listScenes();
+    static bool isSceneId(const QString& id);
     QJsonObject readScene(const QString& id);  // {} if missing
     bool saveScene(const QJsonObject& scene, qint64 expectedRevision, qint64* outRevision, QString* err);
     int syncLibrary();

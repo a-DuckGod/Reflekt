@@ -52,7 +52,7 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
                 QJsonObject o = d["options"].toObject();
                 int sw = o["w"].toString().toInt(), sh = o["h"].toString().toInt();
                 if (sh > 0 && sw > 0) { w = sw; h = sh; }
-                else if (sh > 0) { w = int(std::lround(double(width) * sh / height / 2)) * 2; h = sh; }
+                else if (sh > 0 && height > 0) { w = int(std::lround(double(width) * sh / height / 2)) * 2; h = sh; }
             }
             if (d["filter"] == "fps") {
                 const double v = d["options"].toObject()["fps"].toString().toDouble();
@@ -72,7 +72,8 @@ SizeEstimate estimateSize(const QJsonObject& scene, int width, int height, doubl
         QString enc = d["encoder"].toString();
         if (d["media"] == "audio") {
             double br = parseRate(g["bitrate"].toString());
-            int ch = d["channelLayout"].toString() == "5.1" ? 6 : d["channelLayout"].toString() == "mono" ? 1 : 2;
+            const QString layout = d["channelLayout"].toString();
+            int ch = layout.startsWith("7.1") ? 8 : layout.startsWith("5.1") ? 6 : layout == "mono" ? 1 : 2;
             int rate = d["sampleRate"].toInt(48000);
             if (enc.startsWith("pcm_")) br = rate * ch * (enc.contains("24") ? 24 : enc.contains("32") ? 32 : 16);
             // Lossless packs real-world 24-bit audio to about half: ~1.1 Mb/s for 48 kHz stereo.

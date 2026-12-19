@@ -29,10 +29,12 @@ struct Job {
 class JobModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countsChanged)
+    Q_PROPERTY(int probing READ probing NOTIFY countsChanged)
     Q_PROPERTY(int pending READ pending NOTIFY countsChanged)
     Q_PROPERTY(int running READ running NOTIFY countsChanged)
     Q_PROPERTY(int done READ done NOTIFY countsChanged)
     Q_PROPERTY(int failed READ failed NOTIFY countsChanged)
+    Q_PROPERTY(int cancelled READ cancelled NOTIFY countsChanged)
 
 public:
     enum Role {
@@ -51,10 +53,12 @@ public:
     void changed(int id);            // emit dataChanged for that row
     void remove(int id);
     void removeFinished();
+    int probing() const { return countState(Job::Probing); }
     int pending() const { return countState(Job::Pending); }
     int running() const { return countState(Job::Running); }
     int done() const { return countState(Job::Done); }
     int failed() const { return countState(Job::Failed); }
+    int cancelled() const { return countState(Job::Cancelled); }
     static QString stateName(Job::State s);
 
 signals:

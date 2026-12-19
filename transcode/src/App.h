@@ -84,6 +84,7 @@ public:
     Q_INVOKABLE void copyText(const QString& text);
     Q_INVOKABLE QString sceneName(const QString& id) const;
     Q_INVOKABLE QString outputPreview(const QString& sceneId) const;  // example output name for the settings row
+    Q_INVOKABLE QString urlToLocalPath(const QUrl& url) const;
     Q_INVOKABLE void showToast(const QString& text);
 
 signals:

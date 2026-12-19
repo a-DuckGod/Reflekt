@@ -8,9 +8,12 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
+#include <QSaveFile>
 #include <QQmlEngine>
 #include <QRegularExpression>
 #include <QSettings>
@@ -155,6 +158,7 @@ void Studio::loadLibrary() {
         QFile f(fi.filePath());
         if (!f.open(QIODevice::ReadOnly)) continue;
         QJsonObject s = QJsonDocument::fromJson(f.readAll()).object();
+        if (s.isEmpty()) continue;
         // A hardware encoder this PC lacks is only missing when nothing stands in for it: the core
         // swaps an NVENC preset to AMF, Quick Sync or the processor (I_ENCODER_FALLBACK).
         Validation v = Core::instance().validate(s);
@@ -284,13 +288,18 @@ QVariantMap Studio::previewQuick(const QVariantMap& settings) const {
     const QuickResult r = generateQuick(QuickSettings::fromJson(QJsonObject::fromVariantMap(settings)), usableEncoders());
     const SizeEstimate e = estimateSize(r.scene);
     QString video, container;
+    bool cappedQuality = false;
     for (const auto& v : r.scene["nodes"].toArray()) {
         const QJsonObject n = v.toObject(), d = n["data"].toObject();
-        if (n["type"] == "encoder" && d["media"] == "video") video = d["encoder"].toString();
+        if (n["type"] == "encoder" && d["media"] == "video") {
+            video = d["encoder"].toString();
+            const auto options = d["options"].toObject();
+            cappedQuality = options.contains("cq") || options.contains("crf");
+        }
         if (n["type"] == "muxer") container = d["format"].toString();
     }
     return {{"mbPerMinute", e.targetSizeMB > 0 ? 0.0 : e.mbPerMinute}, {"low", e.lowMbPerMinute}, {"high", e.highMbPerMinute},
-            {"targetSizeMB", e.targetSizeMB}, {"notes", r.notes}, {"video", video}, {"container", container}};
+            {"targetSizeMB", e.targetSizeMB}, {"cappedQuality", cappedQuality}, {"notes", r.notes}, {"video", video}, {"container", container}};
 }
 
 QString Studio::newQuickScene(const QVariantMap& settings, const QString& name, const QString& description) {
@@ -346,6 +355,7 @@ bool Studio::renameScene(const QString& id, const QString& name) {
 }
 
 bool Studio::deleteScene(const QString& id) {
+    if (!Core::isSceneId(id)) return false;
     int i = docIndex(id);
     if (i >= 0) closeDoc(i);
     QString path = Core::instance().storeDir() + "/scenes/" + id + ".json";
@@ -357,9 +367,8 @@ bool Studio::deleteScene(const QString& id) {
 }
 
 QString Studio::storeIdFor(const QString& fileId) {
-    static const QRegularExpression uuid("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
     const QString id = fileId.trimmed().toLower();
-    return uuid.match(id).hasMatch() && id != QStringLiteral("00000000-0000-0000-0000-000000000000") ? id : QString();
+    return Core::isSceneId(id) && id != QStringLiteral("00000000-0000-0000-0000-000000000000") ? id : QString();
 }
 
 QString Studio::importScene(const QUrl& file) {
@@ -369,7 +378,7 @@ QString Studio::importScene(const QUrl& file) {
         return {};
     }
     QJsonObject s = QJsonDocument::fromJson(f.readAll()).object();
-    if (s.isEmpty()) {
+    if (s.isEmpty() || !s.value("nodes").isArray()) {
         showToast(tr("That file is not a Reflekt scene."));
         return {};
     }
@@ -393,8 +402,9 @@ QString Studio::importScene(const QUrl& file) {
 bool Studio::exportScene(const QString& id, const QUrl& file) {
     int i = docIndex(id);
     QJsonObject s = i >= 0 ? docs_[i]->document() : Core::instance().readScene(id);
-    QFile f(file.toLocalFile());
-    bool ok = !s.isEmpty() && f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(QJsonDocument(s).toJson()) > 0;
+    const QByteArray bytes = QJsonDocument(s).toJson();
+    QSaveFile f(file.toLocalFile());
+    bool ok = !s.isEmpty() && f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
     showToast(ok ? tr("Exported to %1").arg(QDir::toNativeSeparators(file.toLocalFile())) : tr("Export failed."));
     return ok;
 }
@@ -428,19 +438,25 @@ QString Studio::useLibraryScene(const QString& id) {
 }
 
 QVariantList Studio::revisions(const QString& id) const {
+    if (!Core::isSceneId(id)) return {};
     QVariantList out;
     QJsonObject cur = Core::instance().readScene(id);
     if (!cur.isEmpty())
         out << QVariantMap{{"revision", cur["revision"].toInteger()}, {"label", tr("rev %1 (current)").arg(cur["revision"].toInteger())}};
     QDir hist(Core::instance().storeDir() + "/history/" + id);
     QList<int> revs;
-    for (const auto& fi : hist.entryInfoList({"*.json"}, QDir::Files)) revs << fi.baseName().toInt();
+    for (const auto& fi : hist.entryInfoList({"*.json"}, QDir::Files)) {
+        bool ok = false;
+        const int r = fi.completeBaseName().toInt(&ok);
+        if (ok && r > 0 && fi.completeBaseName() == QString::number(r)) revs << r;
+    }
     std::sort(revs.begin(), revs.end(), std::greater<int>());
     for (int r : revs) out << QVariantMap{{"revision", r}, {"label", tr("rev %1").arg(r)}};
     return out;
 }
 
 static QJsonObject loadRevision(const QString& id, int rev) {
+    if (!Core::isSceneId(id)) return {};
     QJsonObject cur = Core::instance().readScene(id);
     if (rev <= 0 || cur["revision"].toInteger() == rev) return cur;
     QFile f(Core::instance().storeDir() + "/history/" + id + "/" + QString::number(rev) + ".json");
@@ -521,6 +537,13 @@ void Studio::openFolder(const QString& path) {
     QDir().mkpath(path);
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
+void Studio::revealFile(const QString& path) const {
+    if (path.isEmpty()) return;
+    QFileInfo fi(path);
+    if (fi.exists()) QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(fi.absoluteFilePath())});
+    else QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absolutePath()));
+}
+QString Studio::urlToLocalPath(const QUrl& url) const { return url.toLocalFile(); }
 void Studio::showToast(const QString& text) {
     toast_ = text;
     emit toastChanged();

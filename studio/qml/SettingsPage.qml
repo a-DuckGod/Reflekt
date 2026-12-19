@@ -10,7 +10,7 @@ Item {
     FolderDialog {
         id: ffDialog
         title: qsTr("Folder with Reflekt's FFmpeg DLLs")
-        onAccepted: studio.ffmpegDir = selectedFolder.toString().replace("file:///", "")
+        onAccepted: { const p = studio.urlToLocalPath(selectedFolder); if (p !== "") studio.ffmpegDir = p }
     }
 
     ScrollView {

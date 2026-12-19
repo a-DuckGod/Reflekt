@@ -130,6 +130,8 @@ public:
     Q_INVOKABLE void copyText(const QString& text);
     Q_INVOKABLE void openLogFolder();
     Q_INVOKABLE void openFolder(const QString& path);
+    Q_INVOKABLE void revealFile(const QString& path) const;
+    Q_INVOKABLE QString urlToLocalPath(const QUrl& url) const;
     Q_INVOKABLE void showToast(const QString& text);
     Q_INVOKABLE QString quickPlatformName(const QString& id) const;
     Q_INVOKABLE QStringList quickPlatforms() const;

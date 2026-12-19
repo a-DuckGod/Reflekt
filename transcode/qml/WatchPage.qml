@@ -12,14 +12,17 @@ Item {
     FolderDialog {
         id: addDialog
         title: qsTr("Folder to watch")
-        onAccepted: app.watch.add(selectedFolder.toString().replace("file:///", ""))
+        onAccepted: { const p = app.urlToLocalPath(selectedFolder); if (p !== "") app.watch.add(p) }
     }
     FolderDialog {
         id: outDialog
         title: qsTr("Output folder")
         onAccepted: {
-            app.watch.setField(page.pickingOutputFor, "outputFolder", selectedFolder.toString().replace("file:///", ""))
-            app.watch.setField(page.pickingOutputFor, "outputMode", "folder")
+            const p = app.urlToLocalPath(selectedFolder)
+            if (p !== "") {
+                app.watch.setField(page.pickingOutputFor, "outputFolder", p)
+                app.watch.setField(page.pickingOutputFor, "outputMode", "folder")
+            }
         }
     }
 

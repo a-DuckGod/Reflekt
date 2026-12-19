@@ -102,10 +102,12 @@ void SceneTest::run(const QJsonObject& scene) {
         QMetaObject::invokeMethod(this, [this, level, phase, text] { append(level, phase, text); }, Qt::QueuedConnection);
     });
     QByteArray json = QJsonDocument(scene).toJson(QJsonDocument::Compact);
-    future_ = QtConcurrent::run([this, json, out] { work(json, out); });
+    const Config cfg{width_, height_, fpsNum_, fpsDen_, pixelFormat_, fieldOrder_, colorRange_, colorSpace_,
+                     transfer_, audioLayout_, audioTracks_, sampleRate_, frames_};
+    future_ = QtConcurrent::run([this, json, out, cfg] { work(json, out, cfg); });
 }
 
-void SceneTest::work(const QByteArray& sceneJson, const QString& outPath) {
+void SceneTest::work(const QByteArray& sceneJson, const QString& outPath, const Config& cfg) {
     using clock = std::chrono::steady_clock;
     Core& core = Core::instance();
     auto finish = [this](bool ok, const QString& text, const QString& graph, const QString& path) {
@@ -128,31 +130,40 @@ void SceneTest::work(const QByteArray& sceneJson, const QString& outPath) {
     if (rk_scene_load_json(core.ctx(), sceneJson.constData(), &sc) != RK_OK)
         return finish(false, QString::fromUtf8(rk_context_last_error(core.ctx())), {}, {});
 
+    const int fpsNum = std::max(1, cfg.fpsNum);
+    const int fpsDen = std::max(1, cfg.fpsDen);
+    const int sampleRate = std::max(1, cfg.sampleRate);
+    const int frames = std::max(0, cfg.frames);
+
     rk_stream_info vi{};
     vi.struct_size = sizeof vi;
-    vi.width = width_;
-    vi.height = height_;
+    vi.width = cfg.width;
+    vi.height = cfg.height;
     vi.par_num = vi.par_den = 1;
-    vi.fps_num = fpsNum_;
-    vi.fps_den = fpsDen_;
-    vi.timebase_num = fpsDen_;
-    vi.timebase_den = fpsNum_;
-    vi.field_order = fieldOrder_ == "tff" ? RK_FIELD_TFF : fieldOrder_ == "bff" ? RK_FIELD_BFF : RK_FIELD_PROGRESSIVE;
-    vi.pixel_format = pixValue(pixelFormat_);
-    vi.color_range = rangeValue(colorRange_);
-    vi.color_space = spaceValue(colorSpace_);
-    vi.color_primaries = primValue(colorSpace_);
-    vi.color_transfer = trcValue(transfer_);
-    vi.total_frames = frames_;
+    vi.fps_num = fpsNum;
+    vi.fps_den = fpsDen;
+    vi.timebase_num = fpsDen;
+    vi.timebase_den = fpsNum;
+    vi.field_order = cfg.fieldOrder == "tff" ? RK_FIELD_TFF : cfg.fieldOrder == "bff" ? RK_FIELD_BFF : RK_FIELD_PROGRESSIVE;
+    vi.pixel_format = pixValue(cfg.pixelFormat);
+    vi.color_range = rangeValue(cfg.colorRange);
+    vi.color_space = spaceValue(cfg.colorSpace);
+    vi.color_primaries = primValue(cfg.colorSpace);
+    vi.color_transfer = trcValue(cfg.transfer);
+    vi.total_frames = frames;
 
-    const int ch = audioLayout_ == "none" ? 0 : audioLayout_ == "mono" ? 1 : audioLayout_.startsWith("5.1") ? 6 : 2;
-    QByteArray layout = audioLayout_.toUtf8();
+    const int ch = cfg.audioLayout == "none" ? 0 : cfg.audioLayout == "mono" ? 1 : cfg.audioLayout.startsWith("5.1") ? 6 : 2;
+    QByteArray layout = cfg.audioLayout.toUtf8();
     std::vector<rk_audio_info> ai;
-    for (int t = 0; ch && t < std::max(1, audioTracks_); ++t)
-        ai.push_back({sizeof(rk_audio_info), sampleRate_, ch, layout.constData(), 1, audioTracks_ > 1 ? t : -1});
+    for (int t = 0; ch && t < std::max(1, cfg.audioTracks); ++t)
+        ai.push_back({sizeof(rk_audio_info), sampleRate, ch, layout.constData(), 1, cfg.audioTracks > 1 ? t : -1});
 
     QString path = outPath;
-    if (!path.isEmpty()) path.chop(4), path += "." + QString::fromUtf8(rk_scene_primary_extension(sc));
+    if (!path.isEmpty()) {
+        const QString ext = QString::fromUtf8(rk_scene_primary_extension(sc));
+        path.chop(4);
+        path += "." + (ext.isEmpty() ? QStringLiteral("mkv") : ext);
+    }
     QByteArray pathUtf8 = path.toUtf8();
     rk_export_desc d{};
     d.struct_size = sizeof d;
@@ -181,17 +192,17 @@ void SceneTest::work(const QByteArray& sceneJson, const QString& outPath) {
     int64_t sent = 0;
     auto t0 = clock::now();
     auto lastUi = t0;
-    for (int n = 0; n < frames_ && r == RK_OK; ++n) {
+    for (int n = 0; n < frames && r == RK_OK; ++n) {
         if (cancel_) {
             rk_export_cancel(ex);
             break;
         }
         synth::make_video_frame(vi, n, vb, vf);
         r = rk_export_push_video(ex, &vf);
-        int64_t target = int64_t(n + 1) * sampleRate_ * fpsDen_ / fpsNum_;
+        int64_t target = int64_t(n + 1) * sampleRate * fpsDen / fpsNum;
         while (r == RK_OK && ch && sent < target) {
             int cnt = int(std::min<int64_t>(1024, target - sent));
-            synth::make_audio(ch, sampleRate_, sent, cnt, planes);
+            synth::make_audio(ch, sampleRate, sent, cnt, planes);
             ptrs.clear();
             for (auto& p : planes) ptrs.push_back(p.data());
             for (uint32_t t = 0; t < ai.size() && r == RK_OK; ++t) r = rk_export_push_audio(ex, t, ptrs.data(), cnt);

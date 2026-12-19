@@ -5,6 +5,8 @@
 #include "Core.h"
 #include "Estimate.h"
 #include "JsonDiff.h"
+#include "LocalCommand.h"
+#include <QLocalServer>
 #include "QuickGen.h"
 #include "SceneDoc.h"
 #include "SelfCheck.h"
@@ -182,6 +184,10 @@ class StudioTests : public QObject {
 private slots:
     void initTestCase() {
         QVERIFY(store_.isValid());
+        // Exercise real settings without depending on registry permissions or previous runs.
+        QCoreApplication::setOrganizationName("Reflekt Tests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, store_.path());
         qputenv("REFLEKT_STORE_DIR", store_.path().toUtf8());
         // The updater's switches and downloads stay out of the user's own (registry, %TEMP%).
         QVERIFY(updates_.isValid());
@@ -1164,6 +1170,116 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 10000);
         QCOMPARE(missing.state(), QString("error"));
         QVERIFY(!missing.running());
+    }
+
+    void readOnlySceneRejectsMutationsAndExportChecksWrite() {
+        QJsonObject future = loadLibrary("youtube-1080p60-nvenc-hevc.json");
+        future["schemaVersion"] = 99;
+        SceneDoc ro(future);
+        QVERIFY(ro.readOnly());
+        QVERIFY(ro.addNode("filter", {{"filter", "scale"}, {"media", "video"}}, 0, 0).isEmpty());
+        QVERIFY(!ro.connectNodes("vin", "venc"));
+        QVERIFY(!ro.save());
+        QVERIFY(!ro.exportTo(QDir(store_.path()).filePath("no-such-dir/scene.json")));
+        const QString okPath = QDir(store_.path()).filePath("exported-scene.json");
+        QVERIFY(ro.exportTo(okPath));
+        QFile f(okPath);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(f.readAll()).object()["schemaVersion"].toInt(), 99);
+    }
+
+    void studioRejectsTraversalAndGarbageImportAndDecodesUrls() {
+        QVERIFY(Core::instance().readScene("../escape").isEmpty());
+        QVERIFY(Core::instance().readScene("").isEmpty());
+        Studio st(nullptr);
+        QVERIFY(!st.deleteScene("../escape"));
+        QVERIFY(st.revisions("../scenes").isEmpty());
+        QVERIFY(!Core::isSceneId("C:other"));
+        QVERIFY(!Core::isSceneId("00000000-0000-4000-8000-0000000000d9\\file"));
+        const auto preview = st.previewQuick({{"platform", "youtube"}, {"preferHardware", false}, {"targetSizeMB", 10}});
+        QVERIFY(preview["cappedQuality"].toBool());
+        QCOMPARE(st.urlToLocalPath(QUrl::fromLocalFile(QString::fromUtf8("C:/Yeni Klas\u00f6r/a #1.mp4"))),
+                 QString::fromUtf8("C:/Yeni Klas\u00f6r/a #1.mp4"));
+        // Arbitrary JSON without nodes[] must be rejected by importScene.
+        const QString junk = QDir(store_.path()).filePath("junk.json");
+        QFile f(junk);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"hello":"world"})");
+        f.close();
+        QVERIFY(st.importScene(QUrl::fromLocalFile(junk)).isEmpty());
+        // Non-numeric history files must not appear as rev 0.
+        const QString sid = "00000000-0000-4000-8000-0000000000d9";
+        QJsonObject s = loadLibrary("discord-small-nvenc-h264.json");
+        s["id"] = sid;
+        s["revision"] = 0;
+        QString err;
+        QVERIFY2(Core::instance().saveScene(s, 0, nullptr, &err), qPrintable(err));
+        QDir().mkpath(Core::instance().storeDir() + "/history/" + sid);
+        QFile stray(Core::instance().storeDir() + "/history/" + sid + "/notes.json");
+        QVERIFY(stray.open(QIODevice::WriteOnly));
+        stray.write("{}");
+        stray.close();
+        const QVariantList revs = st.revisions(sid);
+        for (const auto& rv : revs) QVERIFY(rv.toMap()["revision"].toInt() > 0);
+    }
+
+    void updateUrlAndSha256Hardening() {
+        QVERIFY(!allowedUrl(QUrl("https:///nohost/latest.json")));
+        const QByteArray badSha = QJsonDocument(QJsonObject{{"version", "1.0"}, {"url", "https://updates.example.com/a.exe"},
+                                                            {"sha256", "not-hex!" + QString(64, '0')}}).toJson();
+        QVERIFY(!parseManifest(badSha).valid);
+        const QByteArray malformed = QJsonDocument(QJsonObject{{"version", "1.0"}, {"url", "https://updates.example.com/a.exe"},
+                                                                {"sha256", QString(63, 'a') + "!"}}).toJson();
+        QVERIFY(!parseManifest(malformed).valid);
+        const QByteArray paddedSha = QJsonDocument(QJsonObject{{"version", "1.0"}, {"url", "https://updates.example.com/a.exe"},
+                                                              {"sha256", QString(64, 'a') + " "}}).toJson();
+        QVERIFY(parseManifest(paddedSha).valid);  // surrounding whitespace trimmed
+    }
+
+    void estimateHandlesSideSurroundAndZeroHeight() {
+        QJsonObject s;
+        s["nodes"] = QJsonArray{
+            QJsonObject{{"id", "aenc"}, {"type", "encoder"}, {"data", QJsonObject{{"media", "audio"}, {"encoder", "pcm_s24le"},
+                        {"channelLayout", "5.1(side)"}, {"sampleRate", 48000}}}}};
+        s["links"] = QJsonArray{};
+        const SizeEstimate e51 = estimateSize(s);
+        QVERIFY(e51.valid);
+        QCOMPARE(e51.audioKbps, 48000.0 * 6 * 24 / 1000.0);
+
+        s["nodes"] = QJsonArray{
+            QJsonObject{{"id", "aenc"}, {"type", "encoder"}, {"data", QJsonObject{{"media", "audio"}, {"encoder", "pcm_s24le"},
+                        {"channelLayout", "7.1"}, {"sampleRate", 48000}}}}};
+        QCOMPARE(estimateSize(s).audioKbps, 48000.0 * 8 * 24 / 1000.0);
+        const auto scaled = QJsonDocument::fromJson(R"({
+            "nodes":[{"id":"scale","type":"filter","data":{"filter":"scale","options":{"h":"720"}}},
+                     {"id":"enc","type":"encoder","data":{"media":"video","encoder":"libx264"}}],
+            "links":[{"from":{"node":"scale"},"to":{"node":"enc"}}]
+        })").object();
+        QVERIFY(!estimateSize(scaled, 1920, 0, 60).valid);
+    }
+
+    void localCommandAcceptsSplitMessagesAndRejectsOversize() {
+        QLocalServer server;
+        QVERIFY(server.listen(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+        QList<QByteArray> commands;
+        for (const QByteArray tail : {QByteArray("clip"), QByteArray("longer")}) {
+            QLocalSocket client;
+            client.connectToServer(server.serverName());
+            QVERIFY(client.waitForConnected(2000));
+            QTRY_VERIFY(server.hasPendingConnections());
+            QPointer<QLocalSocket> peer = server.nextPendingConnection();
+            readLocalCommand(peer, 9, [&](const QByteArray& data) { commands << data; });
+            QSignalSpy received(peer, &QLocalSocket::readyRead);
+            QCOMPARE(client.write("open "), 5);
+            client.flush();
+            QTRY_VERIFY(!received.isEmpty());
+            QCOMPARE(peer->bytesAvailable(), 0);
+            QCOMPARE(commands.size(), tail == "clip" ? 0 : 1);
+            QCOMPARE(client.write(tail), tail.size());
+            client.disconnectFromServer();
+            QTRY_VERIFY(peer.isNull());
+        }
+        QCOMPARE(commands, QList<QByteArray>{"open clip"});
     }
 };
 

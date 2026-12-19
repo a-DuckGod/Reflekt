@@ -70,7 +70,13 @@ private:
 
     QTimer logTimer_;
     bool logPending_ = false;
-    void work(const QByteArray& sceneJson, const QString& outPath);
+    struct Config {
+        int width = 1920, height = 1080, fpsNum = 60000, fpsDen = 1001;
+        QString pixelFormat, fieldOrder, colorRange, colorSpace, transfer;
+        QString audioLayout;
+        int audioTracks = 1, sampleRate = 48000, frames = 300;
+    };
+    void work(const QByteArray& sceneJson, const QString& outPath, const Config& cfg);
 
     bool running_ = false, success_ = false;
     std::atomic<bool> cancel_{false};

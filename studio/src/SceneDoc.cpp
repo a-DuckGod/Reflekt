@@ -4,6 +4,7 @@
 #include "QuickGen.h"
 
 #include <QFile>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -336,6 +337,7 @@ void SceneDoc::moveNode(const QString& id, double x, double y) {
 }
 
 QString SceneDoc::addNode(const QString& type, const QVariantMap& data, double x, double y) {
+    if (readOnly()) return {};
     QString base = type == "input.video" ? "vin" : type == "input.audio" ? "ain" : type == "filter" ? "flt" : type == "encoder" ? "enc"
                  : type == "muxer" ? "mux" : type.startsWith("output") ? "out" : "post";
     QString id = nextId(base);
@@ -405,7 +407,7 @@ QString SceneDoc::canConnect(const QString& fromId, const QString& toId) const {
 }
 
 bool SceneDoc::connectNodes(const QString& fromId, const QString& toId) {
-    if (!canConnect(fromId, toId).isEmpty()) return false;
+    if (readOnly() || !canConnect(fromId, toId).isEmpty()) return false;
     const bool toMux = nodeObj(toId)["type"] == "muxer";
     apply(tr("Connect"), [&](QJsonObject& d) {
         QJsonArray links;
@@ -550,20 +552,26 @@ void SceneDoc::onStoreChanged() {
 }
 
 bool SceneDoc::exportTo(const QString& filePath) const {
-    QFile f(filePath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(QJsonDocument(doc_).toJson(QJsonDocument::Indented));
-    return true;
+    const QByteArray bytes = QJsonDocument(doc_).toJson(QJsonDocument::Indented);
+    QSaveFile f(filePath);
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
 }
 
 }  // namespace studio
 
 namespace studio {
 bool SceneDoc::overwriteStore() {
+    const QJsonObject oldSaved = saved_;
+    const QJsonObject oldBase = diskBase_;
     QJsonObject disk = Core::instance().readScene(sceneId());
     saved_["revision"] = disk.isEmpty() ? 0 : disk["revision"].toInteger();
     diskBase_ = disk;  // the user chose to replace what's there
-    return save();
+    if (!save()) {
+        saved_ = oldSaved;
+        diskBase_ = oldBase;
+        return false;
+    }
+    return true;
 }
 
 QString SceneDoc::ffmpegArgs(const QString& id) const {

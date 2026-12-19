@@ -23,7 +23,7 @@ Item {
     FolderDialog {
         id: outFolderDialog
         title: qsTr("Output folder")
-        onAccepted: { app.outputFolder = selectedFolder.toString().replace("file:///", ""); app.outputMode = "folder" }
+        onAccepted: { const p = app.urlToLocalPath(selectedFolder); if (p !== "") { app.outputFolder = p; app.outputMode = "folder" } }
     }
 
     DropArea {
@@ -109,7 +109,7 @@ Item {
             Item { Layout.fillWidth: true }
             PillButton { compact: true; text: qsTr("Add files… (Ctrl+O)"); onClicked: fileDialog.open() }
             PillButton { compact: true; text: qsTr("Add folder…"); onClicked: addFolderDialog.open() }
-            PillButton { compact: true; kind: "ghost"; text: qsTr("Clear finished"); enabled: app.jobs.done + app.jobs.failed > 0; onClicked: app.clearFinished() }
+            PillButton { compact: true; kind: "ghost"; text: qsTr("Clear finished"); enabled: app.jobs.done + app.jobs.failed + app.jobs.cancelled > 0; onClicked: app.clearFinished() }
             PillButton { compact: true; kind: "ghost"; text: qsTr("Log folder"); onClicked: app.openLogFolder() }
         }
 

@@ -15,10 +15,14 @@ Item {
     readonly property var rows: visible && aId !== "" && bId !== "" ? studio.diff(aId, aRev, bId, bRev) : []
 
     function reloadRevisions() {
+        const fallback = studio.current ? studio.current.sceneId : (studio.scenes.length ? studio.scenes[0].id : "")
+        if (!studio.scenes.some(s => s.id === aId)) aId = fallback
+        if (!studio.scenes.some(s => s.id === bId)) bId = aId
         const newestB = bRevs.length && bRev === bRevs[0].revision  // follow the newest revision if it was selected
-        aRevs = studio.revisions(aId)
-        bRevs = studio.revisions(bId)
-        if (newestB && bRevs.length) bRev = bRevs[0].revision
+        aRevs = aId ? studio.revisions(aId) : []
+        bRevs = bId ? studio.revisions(bId) : []
+        if (aRevs.length && !aRevs.some(r => r.revision === aRev)) aRev = aRevs.length > 1 ? aRevs[1].revision : aRevs[0].revision
+        if (bRevs.length && (newestB || !bRevs.some(r => r.revision === bRev))) bRev = bRevs[0].revision
     }
     onVisibleChanged: if (visible) reloadRevisions()
     Connections { target: studio; function onScenesChanged() { if (page.visible) page.reloadRevisions() } }

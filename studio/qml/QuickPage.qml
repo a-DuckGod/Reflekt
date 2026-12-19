@@ -172,7 +172,8 @@ Item {
                         leftText: qsTr("Smaller file")
                         rightText: qsTr("Visually lossless")
                         onMoved: { page.quality = Math.round(value); page.changed() }
-                        enabled: (page.videoMbps === 0 && page.targetMB === 0) || page.codec === "prores"
+                        enabled: page.codec === "prores" || (page.targetMB > 0
+                                 ? studio.previewQuick(page.settings()).cappedQuality : page.videoMbps === 0)
                     }
                     LabeledSlider {
                         Layout.fillWidth: true

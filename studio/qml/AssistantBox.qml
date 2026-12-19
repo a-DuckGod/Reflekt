@@ -312,7 +312,8 @@ Rectangle {
                 valueText: value >= 90 ? qsTr("Looks like the original") : value >= 70 ? qsTr("High") : value >= 40 ? qsTr("Balanced") : qsTr("Small")
                 leftText: qsTr("Smaller file")
                 rightText: qsTr("Visually lossless")
-                enabled: (!(box.draft.videoMbps > 0) && draftOptions.targetMB === 0) || box.draft.codec === "prores"
+                enabled: box.draft.codec === "prores" || (draftOptions.targetMB > 0
+                         ? !!box.preview.cappedQuality : !(box.draft.videoMbps > 0))
                 onMoved: box.setDraft("quality", Math.round(value))
             }
             LabeledSlider {

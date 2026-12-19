@@ -12,8 +12,12 @@ bool isMediaFile(const QString& path) {
         "mp4", "m4v", "mov", "mkv", "webm", "avi", "mxf", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "wmv", "flv", "3gp",
         "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aif", "aiff", "ac3", "eac3", "dts", "caf",
         "gif", "y4m", "dv", "nut", "ivf", "hevc", "h264", "264", "265", "prores"};
-    QString e = QFileInfo(path).suffix().toLower();
-    return exts.contains(e);
+    if (!exts.contains(QFileInfo(path).suffix().toLower())) return false;
+    // Exports retain their real extension in a private folder until publication.
+    // Never re-import a working file, including one left behind by a crashed host.
+    static const QRegularExpression stage(R"((?:^|/)\.reflekt-[0-9a-f]{8}-[0-9a-f]{8}\.partial/)",
+                                          QRegularExpression::CaseInsensitiveOption);
+    return !stage.match(QDir::fromNativeSeparators(path)).hasMatch();
 }
 
 QString outputPathFor(const QString& source, const QString& sceneName, const QString& ext, const OutputRule& rule,
@@ -29,11 +33,12 @@ QString outputPathFor(const QString& source, const QString& sceneName, const QSt
     static const QRegularExpression bad(R"([<>:"/\\|?*\x00-\x1F])");
     name.replace(bad, "_");
     name = name.trimmed();
-    if (name.isEmpty()) name = src.completeBaseName();
+    while (name.endsWith('.') || name.endsWith(' ')) name.chop(1);  // Windows rejects trailing dots and spaces
+    if (name.isEmpty() || name == "." || name == "..") name = src.completeBaseName();
 
     auto build = [&](const QString& n) { return QDir::cleanPath(dir + "/" + n + "." + ext); };
     QString out = build(name);
-    if (QDir::cleanPath(out).compare(QDir::cleanPath(src.absoluteFilePath()), Qt::CaseInsensitive) == 0) {
+    if (QDir::cleanPath(QFileInfo(out).absoluteFilePath()).compare(QDir::cleanPath(src.absoluteFilePath()), Qt::CaseInsensitive) == 0) {
         name += " (Reflekt)";
         out = build(name);
     }

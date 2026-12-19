@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSaveFile>
 #include <QSettings>
 #include <QUuid>
 
@@ -121,7 +122,8 @@ void WatchFolders::scanNow() {
 void WatchFolders::scanEntry(const QJsonObject& e) {
     const QString folder = e["folder"].toString();
     if (!QFileInfo(folder).isDir()) return;
-    const QString out = e["outputMode"].toString() == "folder" ? norm(e["outputFolder"].toString()) : QString();
+    const QString outFolder = e["outputFolder"].toString();
+    const QString out = e["outputMode"].toString() == "folder" && !outFolder.isEmpty() ? norm(outFolder) : QString();
     QDirIterator it(folder, QDir::Files | QDir::NoDotAndDotDot,
                     e["subfolders"].toBool() ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);
     while (it.hasNext()) {
@@ -166,7 +168,9 @@ void WatchFolders::loadHandled() {
     // (an offline share or drive), so its files aren't queued again when it comes back.
     for (const auto& v : arr) {
         const QString k = v.toString();
-        const int sizeBar = k.lastIndexOf('|', k.lastIndexOf('|') - 1);
+        const int mtimeBar = k.lastIndexOf('|');
+        if (mtimeBar <= 0) continue;  // not a key we wrote
+        const int sizeBar = k.lastIndexOf('|', mtimeBar - 1);
         if (sizeBar <= 0) continue;  // not a key we wrote
         const QString path = k.left(sizeBar);
         const QFileInfo fi(path);
@@ -178,8 +182,11 @@ void WatchFolders::loadHandled() {
 void WatchFolders::saveHandled() {
     QJsonArray arr;
     for (auto& k : handled_) arr << k;
-    QFile f(handledFile());
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    QSaveFile f(handledFile());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        f.commit();
+    }
 }
 
 }  // namespace transcode

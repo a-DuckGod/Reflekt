@@ -14,10 +14,10 @@
 #include <QElapsedTimer>
 #include <QFont>
 #include <QFontDatabase>
-#include <QFontDatabase>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include "LocalCommand.h"
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMutex>
@@ -107,7 +107,9 @@ int main(int argc, char* argv[]) {
         if (probe.waitForConnected(300)) {
             studio::allowOtherProcessToComeForward();  // we were started from the front app: pass that on
             probe.write(("open " + cli.value(sceneOpt)).toUtf8());
-            probe.waitForBytesWritten(1000);
+            probe.flush();
+            probe.disconnectFromServer();
+            if (probe.state() != QLocalSocket::UnconnectedState) probe.waitForDisconnected(1000);
             return 0;
         }
     }
@@ -156,7 +158,7 @@ int main(int argc, char* argv[]) {
     engine.loadFromModule("Reflekt.Studio", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-    if (QGuiApplication::platformName() == "windows") {
+    if (window && QGuiApplication::platformName() == "windows") {
         // Qt sets the window style again when it shows the window (and on some state changes),
         // which drops the bits we add: re-apply them whenever the visibility changes.
         studio::prepareFramelessWindow(window);
@@ -182,16 +184,16 @@ int main(int argc, char* argv[]) {
         QLocalServer::removeServer(serverName());
         server.listen(serverName());
         QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
-            QLocalSocket* s = server.nextPendingConnection();
-            QObject::connect(s, &QLocalSocket::readyRead, s, [&, s] {
-                QString msg = QString::fromUtf8(s->readAll());
-                if (msg.startsWith("open ")) {
-                    QString id = msg.mid(5).trimmed();
-                    if (!id.isEmpty()) studio.openScene(id);
-                }
-                studio::bringToFront(window);
-                s->deleteLater();
-            });
+            while (QLocalSocket* s = server.nextPendingConnection()) {
+                studio::readLocalCommand(s, 65536, [&](const QByteArray& bytes) {
+                    QString msg = QString::fromUtf8(bytes);
+                    if (msg.startsWith("open ")) {
+                        QString id = msg.mid(5).trimmed();
+                        if (!id.isEmpty()) studio.openScene(id);
+                    }
+                    if (window) studio::bringToFront(window);
+                });
+            }
         });
     }
 

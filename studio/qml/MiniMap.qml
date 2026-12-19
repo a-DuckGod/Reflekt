@@ -48,7 +48,7 @@ Rectangle {
     }
     MouseArea {
         anchors.fill: parent
-        function go(mouse) { mm.navigate(mm.bounds.x + (mouse.x - 4) / mm.k, mm.bounds.y + (mouse.y - 4) / mm.k) }
+        function go(mouse) { if (mm.k > 0) mm.navigate(mm.bounds.x + (mouse.x - 4) / mm.k, mm.bounds.y + (mouse.y - 4) / mm.k) }
         onPressed: mouse => go(mouse)
         onPositionChanged: mouse => go(mouse)
     }
