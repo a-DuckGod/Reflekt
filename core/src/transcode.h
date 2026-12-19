@@ -33,8 +33,8 @@ struct rk_transcode {
     double size_scale = 1.0;
     int size_redos = 0;
     bool size_redo = false;  // set by run_pass when the pass must run again
-    std::vector<std::string> redo_files;  // files the pass to be redone wrote (UTF-8)
     std::mutex mu;
+    rk_export* active_export = nullptr;  // under mu, from successful begin through finish
     std::string error, error_out;
     rk_result result = RK_OK;
 };

@@ -18,6 +18,7 @@ using json = nlohmann::ordered_json;
 // as it is, a float only when it is whole and fits, anything else `fallback`. (Reading a float
 // like 1e300 straight into an integer is undefined behaviour in C++.)
 inline long long whole_or(const json& v, long long fallback) {
+    if (v.is_number_unsigned() && v.get<uint64_t>() > INT64_MAX) return fallback;
     if (v.is_number_integer()) return v.get<long long>();
     if (v.is_number_float()) {
         const double d = v.get<double>();

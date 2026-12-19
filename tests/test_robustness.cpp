@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #ifdef _WIN32
+#include "export.h"
 #include <windows.h>
 #include <psapi.h>
 #endif
@@ -202,7 +203,11 @@ TEST_CASE("errors: the disk stops taking writes mid-export: a reason, no hang, n
     rk_export* ex = nullptr;
     REQUIRE(rk_export_begin(ctx(), &d, &ex) == RK_OK);
 
-    HANDLE other = CreateFileW(wide(out).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(ex->targets.size() == 1);
+    const auto staged = ex->targets.front()->staging_path;
+    REQUIRE(!staged.empty());
+    CHECK_FALSE(fs::exists(wide(out)));
+    HANDLE other = CreateFileW(staged.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     REQUIRE(other != INVALID_HANDLE_VALUE);
     OVERLAPPED at{};
     at.Offset = 512 * 1024;  // the first half megabyte goes through
@@ -232,6 +237,8 @@ TEST_CASE("errors: the disk stops taking writes mid-export: a reason, no hang, n
     CHECK(finished != RK_OK);
     CHECK(secs < 20);             // and didn't hang
     CHECK_MESSAGE(error.find("write-fails.mkv") != std::string::npos, error);
+    CHECK_FALSE(fs::exists(staged));
+    CHECK_FALSE(fs::exists(staged.parent_path()));
     CHECK_FALSE(fs::exists(wide(out)));
 }
 #endif  // _WIN32

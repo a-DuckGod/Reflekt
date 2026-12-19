@@ -23,7 +23,9 @@ bool ready(rk_context* ctx) { return ctx && ctx->ffmpeg.loaded; }
 extern "C" {
 
 RK_API rk_result RK_CALL rk_context_create(const rk_context_desc* desc, rk_context** out) {
-    if (!desc || !out || desc->abi_version != RK_ABI_VERSION) return RK_E_INVALID_ARG;
+    if (!out) return RK_E_INVALID_ARG;
+    *out = nullptr;
+    if (!desc || desc->struct_size < offsetof(rk_context_desc, log_level) || desc->abi_version != RK_ABI_VERSION) return RK_E_INVALID_ARG;
     try {
         auto* ctx = new rk_context();
         *out = ctx;
@@ -254,12 +256,13 @@ RK_API rk_result RK_CALL rk_export_begin(rk_context* ctx, const rk_export_desc* 
     if (!ready(ctx)) return RK_E_FFMPEG_MISSING;
     if (!out) return RK_E_INVALID_ARG;
     *out = nullptr;
+    if (!d || d->struct_size < sizeof(rk_export_desc)) return RK_E_INVALID_ARG;
     try { return rk::export_begin(ctx, d, out); }
     RK_GUARD(return RK_E_INTERNAL)
 }
 
 RK_API rk_result RK_CALL rk_export_push_video(rk_export* ex, const rk_video_frame* f) {
-    if (!ex) return RK_E_INVALID_ARG;
+    if (!ex || !f || f->struct_size < sizeof(rk_video_frame)) return RK_E_INVALID_ARG;
     try { return rk::export_push_video(ex, f); }
     RK_GUARD(return RK_E_INTERNAL)
 }
@@ -282,7 +285,15 @@ RK_API void RK_CALL rk_export_cancel(rk_export* ex) {
 
 RK_API void RK_CALL rk_export_get_progress(rk_export* ex, rk_progress* p) {
     if (!ex || !p) return;
-    try { rk::export_progress(ex, p); }
+    try {
+        rk_progress current{sizeof current};
+        rk::export_progress(ex, &current);
+        const auto size = p->struct_size;
+        if (size >= offsetof(rk_progress, frames_encoded) + sizeof(p->frames_encoded)) p->frames_encoded = current.frames_encoded;
+        if (size >= offsetof(rk_progress, encode_fps) + sizeof(p->encode_fps)) p->encode_fps = current.encode_fps;
+        if (size >= offsetof(rk_progress, bytes_written) + sizeof(p->bytes_written)) p->bytes_written = current.bytes_written;
+        if (size >= offsetof(rk_progress, phase) + sizeof(p->phase)) p->phase = current.phase;
+    }
     RK_GUARD(return)
 }
 
@@ -325,26 +336,29 @@ RK_API rk_result RK_CALL rk_transcode_start(rk_context* ctx, const rk_transcode_
     if (!ready(ctx)) return RK_E_FFMPEG_MISSING;
     if (!out) return RK_E_INVALID_ARG;
     *out = nullptr;
+    if (!d || d->struct_size < sizeof(rk_transcode_desc)) return RK_E_INVALID_ARG;
     try { return rk::transcode_start(ctx, d, out); }
     RK_GUARD(return RK_E_INTERNAL)
 }
 
 RK_API void RK_CALL rk_transcode_get_status(rk_transcode* t, rk_transcode_status* s) {
     if (!t || !s) return;
-    s->state = (rk_transcode_state)t->state.load();
-    s->fraction = t->fraction;
-    s->frames_encoded = t->frames;
-    s->encode_fps = t->fps;
-    s->bytes_written = t->bytes;
-    if (s->struct_size >= offsetof(rk_transcode_status, gpu_decode) + sizeof(s->gpu_decode)) {
-        s->pass = t->pass;
-        s->passes = t->passes;
-        s->gpu_decode = t->gpu_decode;
-    }
+    const auto size = s->struct_size;
+    if (size >= offsetof(rk_transcode_status, state) + sizeof(s->state)) s->state = (rk_transcode_state)t->state.load();
+    if (size >= offsetof(rk_transcode_status, fraction) + sizeof(s->fraction)) s->fraction = t->fraction;
+    if (size >= offsetof(rk_transcode_status, frames_encoded) + sizeof(s->frames_encoded)) s->frames_encoded = t->frames;
+    if (size >= offsetof(rk_transcode_status, encode_fps) + sizeof(s->encode_fps)) s->encode_fps = t->fps;
+    if (size >= offsetof(rk_transcode_status, bytes_written) + sizeof(s->bytes_written)) s->bytes_written = t->bytes;
+    if (size >= offsetof(rk_transcode_status, pass) + sizeof(s->pass)) s->pass = t->pass;
+    if (size >= offsetof(rk_transcode_status, passes) + sizeof(s->passes)) s->passes = t->passes;
+    if (size >= offsetof(rk_transcode_status, gpu_decode) + sizeof(s->gpu_decode)) s->gpu_decode = t->gpu_decode;
 }
 
 RK_API void RK_CALL rk_transcode_cancel(rk_transcode* t) {
-    if (t) t->cancel = true;
+    if (!t) return;
+    t->cancel = true;
+    std::lock_guard lk(t->mu);
+    if (t->active_export) rk::export_cancel(t->active_export);
 }
 
 RK_API rk_result RK_CALL rk_transcode_wait(rk_transcode* t) {
@@ -363,7 +377,7 @@ RK_API const char* RK_CALL rk_transcode_last_error(rk_transcode* t) {
 
 RK_API void RK_CALL rk_transcode_destroy(rk_transcode* t) {
     if (!t) return;
-    t->cancel = true;
+    rk_transcode_cancel(t);
     if (t->worker.joinable()) t->worker.join();
     delete t;
 }

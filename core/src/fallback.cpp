@@ -99,8 +99,7 @@ Intent read_intent(const json& data, const std::string& from, const std::string&
     const bool has_bitrate = !text(g, "bitrate").empty();
     const std::string vendor = vendor_of(from);
     const std::string rc = lower(text(o, "rc"));
-    bool asked_quality = false;  // the scene names a quality, not just the encoder's default
-    auto quality = [&](double v) { in.rc = Intent::Rc::Quality; in.q = v; asked_quality = true; };
+    auto quality = [&](double v) { in.rc = Intent::Rc::Quality; in.q = v; };
     auto by_rate = [&] { in.rc = has_bitrate ? Intent::Rc::Bitrate : Intent::Rc::Quality; };
     if (vendor == "_nvenc") {
         in.speed = nvenc_speed(text(o, "preset"));
@@ -124,9 +123,14 @@ Intent read_intent(const json& data, const std::string& from, const std::string&
     }
     // A size limit sets a rate ceiling when the export starts (export.cpp): constant quality
     // stays constant quality under it, anything else becomes a bitrate encode.
-    if (g.is_object() && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() && !asked_quality) in.rc = Intent::Rc::Bitrate;
+    if (g.is_object() && g.contains("targetSizeMB") && g["targetSizeMB"].is_number()) {
+        Node source;
+        source.data = data;
+        source.data["encoder"] = from;
+        if (!size_target_keeps_quality(source)) in.rc = Intent::Rc::Bitrate;
+    }
 
-    const std::string pf = data.value("pixelFormat", std::string("auto"));
+    const std::string pf = text(data, "pixelFormat");
     if (const AVPixFmtDescriptor* d = pf != "auto" && !pf.empty() ? av_pix_fmt_desc_get(av_get_pix_fmt(pf.c_str())) : nullptr)
         in.depth = d->comp[0].depth > 8 ? 10 : 8;
     else if (lower(text(o, "profile")).find("10") != std::string::npos)
@@ -181,7 +185,7 @@ json translate_encoder_data(const json& data, const std::string& from, const std
     json o = json::object();
 
     // ---- pixel format: the same bit depth in the form the new encoder takes ----
-    const std::string pf = data.value("pixelFormat", std::string("auto"));
+    const std::string pf = text(data, "pixelFormat");
     if (pf.empty() || pf == "auto" || is_plain_420(pf)) {
         if (in.depth == 10) out["pixelFormat"] = gpu ? "p010le" : "yuv420p10le";
         else if (in.depth == 8) out["pixelFormat"] = qsv ? "nv12" : "yuv420p";  // QSV takes no planar YUV
@@ -289,7 +293,7 @@ std::vector<EncoderSubstitution> apply_encoder_fallbacks(rk_context* ctx, Scene&
             if (!runs_here(cand)) return false;
             translated = translate_encoder_data(n.data, from, cand);
             // The new encoder must take the pixel format (a 4:4:4 NVENC scene can't go to Quick Sync).
-            const std::string pf = translated.value("pixelFormat", std::string("auto"));
+            const std::string pf = text(translated, "pixelFormat");
             if (pf.empty() || pf == "auto") return true;
             const AVCodec* c = avcodec_find_encoder_by_name(cand.c_str());
             const AVPixelFormat want = av_get_pix_fmt(pf.c_str());

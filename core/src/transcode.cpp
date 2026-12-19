@@ -4,6 +4,7 @@
 #include "fallback.h"
 #include "util.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <random>
@@ -407,14 +408,30 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     d.flags = t->flags & ~(RK_TRANSCODE_HW_DECODE | RK_TRANSCODE_HW_DECODE_HEVC);
     rk_export* exr = nullptr;
     t->ctx->returned().last_error.clear();  // this thread's; export_begin reports bad input there
-    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir, hw ? hw->device : nullptr, t->size_scale);
+    rk_result br = export_begin(t->ctx, &d, &exr, native, pass, t->pass_dir, hw ? hw->device : nullptr, t->size_scale, t->input);
     std::unique_ptr<rk_export, void (*)(rk_export*)> ex(exr, export_destroy);
-    if (ex) ex->redo_if_oversize = pass != 1 && t->size_redos < kMaxSizeRedos;
     if (br != RK_OK) {
         std::string msg = ex ? ex->error : "";
         if (msg.empty()) msg = t->ctx->returned().last_error;
         return finish_with(br, RK_TRANSCODE_FAILED, msg.empty() ? "The export could not start." : msg);
     }
+
+    // Cancellation must reach a blocked writer even when the decoder is done
+    // and this thread is waiting in export_finish. Unpublish before destroying ex.
+    struct ActiveExport {
+        rk_transcode* job;
+        ~ActiveExport() {
+            std::lock_guard lk(job->mu);
+            job->active_export = nullptr;
+        }
+    } active{t};
+    {
+        std::lock_guard lk(t->mu);
+        t->active_export = ex.get();
+    }
+    // A second attempt would broadcast a live output all over again.
+    ex->redo_if_oversize = pass != 1 && t->size_redos < kMaxSizeRedos &&
+                           std::all_of(ex->targets.begin(), ex->targets.end(), [](const auto& target) { return target->is_file; });
 
     // ---- decode loop ----
     PacketPtr pkt(checked(av_packet_alloc()));
@@ -530,7 +547,7 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
             err = "Cannot allocate converted audio samples: " + av_err(ar);
             return false;
         }
-        int n = swr_convert(a.swr.get(), fl->data, out_n, in, in_n);
+        int n = swr_convert(a.swr.get(), fl->extended_data, out_n, in, in_n);
         if (n < 0) {
             err = "Cannot convert audio samples: " + av_err(n);
             return false;
@@ -658,7 +675,8 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
     if (t->cancel || decode_failed) export_cancel(ex.get());
     rk_result fr = export_finish(ex.get());
     report();
-    if (t->cancel) return finish_with(RK_E_CANCELLED, RK_TRANSCODE_CANCELLED, "cancelled");
+    if (t->cancel && (fr != RK_OK || pass == 1 || ex->size_over > 1))
+        return finish_with(RK_E_CANCELLED, RK_TRANSCODE_CANCELLED, "cancelled");
     if (decode_failed || fr != RK_OK) {
         std::string msg = !err.empty() ? err : (ex->error.empty() ? "The export failed." : ex->error);
         return finish_with(decode_failed ? RK_E_IO : fr, RK_TRANSCODE_FAILED, msg);
@@ -671,18 +689,10 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
         t->size_scale = std::clamp(t->size_scale * 0.97 / ex->size_over, 0.05, 1.0);  // as export.cpp uses it
         ++t->size_redos;
         t->size_redo = true;
-        // The oversize files this pass wrote: removed if the job is cancelled before the next.
-        t->redo_files.clear();
-        for (auto& target : ex->targets)
-            if (target->is_file) t->redo_files.push_back(target->url);
         t->ctx->log.log(RK_LOG_WARN, "transcode: {:.0f} % of the size target; encoding again with {:.0f} % of the budget", ex->size_over * 100,
                         t->size_scale * 100);
         return true;
     }
-    if (ex->size_over > 1)
-        return finish_with(RK_E_IO, RK_TRANSCODE_FAILED,
-                           std::format("The file came out at {:.0f} % of its size target even after {} more tries. "
-                                       "Raise the target or lower the quality.", ex->size_over * 100, kMaxSizeRedos));
     finish_with(RK_OK, RK_TRANSCODE_DONE, "");
     return true;
 }
@@ -691,13 +701,14 @@ bool run_pass(rk_transcode* t, int pass, const HwDecode* hw) {
 // Transcode can read its file twice, Premiere can't. Not for Scene Test, which writes nothing.
 bool wants_two_pass(const rk_transcode* t) {
     if (t->flags & RK_EXPORT_NULL_OUTPUT) return false;
-    for (const auto& n : t->scene.scene.nodes) {
-        if (n.type != NodeType::Encoder || !n.enabled || !n.data.contains("global") || !n.data["global"].is_object()) continue;
+    const auto graph = resolve_graph(t->scene.scene);
+    for (const auto& chain : graph.chains) {
+        const Node& n = *chain.encoder;
+        if (n.media() != Media::Video || size_target_mb(n) <= 0) continue;
         const json& g = n.data["global"];
         const std::string enc = n.str("encoder");
         // Capped CRF needs no analysis pass: only a bitrate encode gets two.
-        if ((enc == "libx264" || enc == "libx265") && g.contains("targetSizeMB") && g["targetSizeMB"].is_number() &&
-            g["targetSizeMB"].get<double>() > 0 && !size_target_keeps_quality(n) &&
+        if ((enc == "libx264" || enc == "libx265") && !size_target_keeps_quality(n) &&
             !(g.contains("twoPass") && g["twoPass"].is_boolean() && !g["twoPass"].get<bool>()))
             return true;
     }
@@ -707,15 +718,6 @@ bool wants_two_pass(const rk_transcode* t) {
 // Cancelled after a pass that wanted another one: the job ends here, cancelled.
 void cancelled_between_passes(rk_transcode* t) {
     t->size_redo = false;
-    for (const std::string& f : t->redo_files) {  // what the last pass wrote, over its size target
-        std::error_code ec;
-#ifdef _WIN32
-        std::filesystem::remove(std::filesystem::path(long_path(widen(f))), ec);
-#else
-        std::filesystem::remove(std::filesystem::path(f), ec);
-#endif
-    }
-    t->redo_files.clear();
     if (t->state != RK_TRANSCODE_RUNNING) return;
     std::lock_guard lk(t->mu);
     t->result = RK_E_CANCELLED;
@@ -728,7 +730,7 @@ void run(rk_transcode* t) {
     if (two) {  // the bitrate comes from the length: without one, the passes couldn't agree
         std::string err;
         InputPtr ic = open_input(t->input, err);
-        two = ic && ic->duration > 0;
+        two = ic && ic->duration > 0 && best_video(ic.get()) >= 0;
     }
     // Probed once for both passes; the device lives as long as the job.
     HwDecode hwdec;
@@ -742,22 +744,34 @@ void run(rk_transcode* t) {
     }
     std::error_code ec;
     std::random_device rd;
-    const auto dir = std::filesystem::temp_directory_path(ec) / std::format(L"reflekt-2pass-{:08x}{:08x}", rd(), rd());
-    std::filesystem::create_directories(dir, ec);
-    t->pass_dir = narrow(dir.wstring());
+    const auto temp = std::filesystem::temp_directory_path(ec);
+    const auto dir = temp / std::format("reflekt-2pass-{:08x}{:08x}", rd(), rd());
+    // Only remove a directory this job actually created, including on exceptions.
+    if (ec || !std::filesystem::create_directory(dir, ec)) {
+        std::lock_guard lk(t->mu);
+        t->result = RK_E_IO;
+        t->error = "Cannot create a temporary folder for two-pass encoding. Check the temporary folder and free disk space.";
+        t->state = RK_TRANSCODE_FAILED;
+        return;
+    }
+    struct Cleanup {
+        const std::filesystem::path& folder;
+        ~Cleanup() {
+            std::error_code ignored;
+            std::filesystem::remove_all(folder, ignored);
+        }
+    } cleanup{dir};
+    const auto utf8 = dir.u8string();
+    t->pass_dir.assign(utf8.begin(), utf8.end());
     t->passes = 2;
     t->ctx->log.log(RK_LOG_INFO, "transcode: two passes for the size limit (statistics in {})", t->pass_dir);
     if (run_pass(t, 1, hw) && !t->cancel) {
         t->pass = 2;
         while (run_pass(t, 2, hw) && t->size_redo && !t->cancel) t->size_redo = false;
         if (t->size_redo) cancelled_between_passes(t);
-    } else if (t->cancel && t->state == RK_TRANSCODE_RUNNING) {  // cancelled between the passes
-        std::lock_guard lk(t->mu);
-        t->result = RK_E_CANCELLED;
-        t->error = "cancelled";
-        t->state = RK_TRANSCODE_CANCELLED;
+    } else if (t->cancel) {
+        cancelled_between_passes(t);
     }
-    std::filesystem::remove_all(dir, ec);
 }
 
 }  // namespace
@@ -817,7 +831,8 @@ rk_result transcode_start(rk_context* ctx, const rk_transcode_desc* d, rk_transc
     if (!d || !d->scene || !d->input_path || !out) return RK_E_INVALID_ARG;
     auto t = std::make_unique<rk_transcode>();
     t->ctx = ctx;
-    t->scene = *d->scene;
+    t->scene.ctx = d->scene->ctx;
+    t->scene.scene = d->scene->scene;  // leave caller-owned result buffers on the caller's thread
     // Swapped here rather than in each pass's export, so the two-pass choice and the decoder
     // see the encoder that will run (fallback.h).
     for (const auto& sub : apply_encoder_fallbacks(ctx, t->scene.scene))

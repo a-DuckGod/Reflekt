@@ -12,6 +12,9 @@
 #include <windows.h>
 #else
 #include <ctime>
+#include <cerrno>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <thread>
 #endif
 
@@ -21,7 +24,7 @@
 #include <filesystem>
 #include <cmath>
 #include <future>
-#include <set>
+#include <random>
 
 extern "C" {
 #include <libavfilter/buffersink.h>
@@ -30,6 +33,7 @@ extern "C" {
 #include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
+#include <libavutil/mem.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/spherical.h>
@@ -241,7 +245,7 @@ AVSampleFormat choose_sample_fmt(const AVCodec* c, const std::string& wanted) {
 }
 
 int choose_sample_rate(const AVCodec* c, const json& want, int host_rate) {
-    int r = want.is_number_integer() ? want.get<int>() : host_rate;
+    int r = int_or(want, host_rate);
     auto rates = supported<int>(c, AV_CODEC_CONFIG_SAMPLE_RATE);
     if (rates.empty() || std::find(rates.begin(), rates.end(), r) != rates.end()) return r;
     if (std::find(rates.begin(), rates.end(), 48000) != rates.end()) return 48000;
@@ -548,11 +552,11 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         c.enc->color_trc = col.trc;
     } else {
         AudioIn& ai = ex->audio_in[c.host_audio];
-        AVChannelLayout src_layout{};
-        av_channel_layout_copy(&src_layout, &ai.layout);
+        AVChannelLayout& src_layout = c.src_layout;
+        if (av_channel_layout_copy(&src_layout, &ai.layout) < 0) throw std::bad_alloc();
         // "5.1" vs "5.1(side)" relabel (same order, different speaker labels).
         std::string want51 = in_node.str("layout51");
-        if (!want51.empty() && (ai.layout_str == "5.1" || ai.layout_str == "5.1(side)") && want51 != ai.layout_str) {
+        if ((want51 == "5.1" || want51 == "5.1(side)") && (ai.layout_str == "5.1" || ai.layout_str == "5.1(side)") && want51 != ai.layout_str) {
             av_channel_layout_uninit(&src_layout);
             av_channel_layout_from_string(&src_layout, want51.c_str());
         }
@@ -568,7 +572,6 @@ bool build_chain(rk_export* ex, ChainRt& c) {
         int sr = choose_sample_rate(codec, enc_node.data.value("sampleRate", json()), ai.info.sample_rate);
         std::string layout = choose_layout(codec, enc_node.str("channelLayout"), src_layout);
         tail = std::format("aformat=sample_fmts={}:sample_rates={}:channel_layouts={}", av_get_sample_fmt_name(sf), sr, layout);
-        c.src_layout = src_layout;  // takes ownership
         c.enc.reset(checked(avcodec_alloc_context3(codec)));
     }
 
@@ -749,23 +752,29 @@ struct SteerRates {
     int64_t avg, max;
     int buf;
 };
-SteerRates steer_rates(double bits_left, double secs_left, double secs) {
+SteerRates steer_rates(const ChainRt::SizeSteer& s, double secs_left) {
+    const double bits_left = s.bits - s.bytes * 8.0;
+    const double secs = s.secs;
     constexpr double kMin = 64'000;
+    // The remaining budget can get very large per second near EOF. x264 takes
+    // signed integer kb/s. Capped CRF must also keep the preset's own VBV limits.
+    const double max_rate = s.max_rate > 0 ? std::min<double>((double)s.max_rate, INT_MAX * 1000.0) : INT_MAX * 1000.0;
+    const double max_buf = s.max_buf > 0 ? s.max_buf : INT_MAX;
     const double strict_secs = std::clamp(secs / 5, 0.5, 2.0);
     if (secs_left > strict_secs) {
-        const double avg = std::max(kMin, bits_left / secs_left);
-        return {(int64_t)avg, (int64_t)(avg * 1.25), (int)std::min(2.0 * avg, (double)INT_MAX)};
+        const double avg = std::min(max_rate, std::max(kMin, bits_left / secs_left));
+        return {(int64_t)avg, (int64_t)std::min(avg * 1.25, max_rate), (int)std::min(2.0 * avg, max_buf)};
     }
     const double b = std::min(0.5, secs_left / 2);  // buffer, in seconds of the max rate
-    const double max = std::max(kMin, bits_left / (secs_left + b));
-    return {(int64_t)max, (int64_t)max, (int)std::min(max * b, (double)INT_MAX)};
+    const double max = std::min(max_rate, std::max(kMin, bits_left / (secs_left + b)));
+    return {(int64_t)max, (int64_t)max, (int)std::min(max * b, max_buf)};
 }
 
 void steer_size(ChainRt& c) {
     auto& s = c.steer;
     AVCodecContext* e = c.enc.get();
     const double frame = e->framerate.num > 0 ? av_q2d(av_inv_q(e->framerate)) : 1.0 / 30;
-    const SteerRates r = steer_rates(s.bits - s.bytes * 8.0, std::max(s.secs - s.out_secs, frame), s.secs);
+    const SteerRates r = steer_rates(s, std::max(s.secs - s.out_secs, frame));
     // libx264 reconfigures on any change in kb/s; skip the small ones.
     const auto moved = [](int64_t now, int64_t want) { return std::abs((double)want - (double)now) > 0.02 * (double)std::max<int64_t>(now, 1); };
     if (e->bit_rate > 0 && moved(e->bit_rate, r.avg)) e->bit_rate = r.avg;  // 0 = capped CRF: the crf stays in charge
@@ -847,27 +856,28 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
         if (const double b = video_bits(file_mb, sum, videos); b < bits) { bits = b; audio = sum; mb = file_mb; }
     }
     if (!std::isfinite(bits)) bits = video_bits(own_mb, 0, 1);
-    int64_t ceiling = (int64_t)(bits / (secs + buf_secs));
+    const double rate = bits / (secs + buf_secs);
+    if (!std::isfinite(rate) || rate >= (double)INT64_MAX) {
+        ex->fail(n.label + ": the size target is too large for this clip. Lower it or remove the limit.");
+        return false;
+    }
     constexpr int64_t kMinVideo = 64'000;
-    if (ceiling < kMinVideo) {
+    if (rate < kMinVideo) {
         ex->fail(std::format("{}: {} MB can't hold {:.0f} s of video with {} kb/s of audio. Raise the size target, lower the audio bitrate or "
                              "export a shorter clip.", n.label, mb, secs, audio / 1000));
         return false;
     }
     // Capped quality must not spend more than the same preset without a target: the scene's own
     // max rate, else (NVENC) the rate NVENC would hold it to.
-    int64_t quality_rate = 0;
-    if (capped_quality) {
-        CodecCtxPtr tmp(avcodec_alloc_context3(nullptr));
-        if (g.contains("maxrate") && g["maxrate"].is_string() && tmp && av_opt_set(tmp.get(), "b", g["maxrate"].get<std::string>().c_str(), 0) >= 0)
-            quality_rate = tmp->bit_rate;
-        else if (nv && option_of(n, "level").empty())
-            quality_rate = nvenc_quality_rate_bps(e);
-    }
+    int64_t ceiling = (int64_t)rate;
+    int64_t quality_rate = capped_quality ? e->rc_max_rate : 0;
+    const int quality_buf = quality_rate > 0 ? e->rc_buffer_size : 0;
+    if (capped_quality && quality_rate <= 0 && nv && option_of(n, "level").empty())
+        quality_rate = nvenc_quality_rate_bps(e);
     const bool held_by_quality = quality_rate > 0 && quality_rate < ceiling;
     if (held_by_quality) ceiling = quality_rate;
     e->rc_max_rate = ceiling;
-    e->rc_buffer_size = (int)std::min<int64_t>(INT_MAX, (int64_t)(ceiling * buf_secs));
+    e->rc_buffer_size = (int)std::min(quality_buf > 0 ? (double)quality_buf : (double)INT_MAX, ceiling * buf_secs);
     if (capped_quality) {
         e->bit_rate = 0;  // the quality setting decides; the ceiling only holds hard scenes down
     } else {
@@ -884,8 +894,8 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     }
     // x264 one-pass: steered between frames instead (see steer_rates).
     if (x264 && !two_pass && !held_by_quality) {
-        c.steer = {true, bits, secs, 0, 0.0};
-        const SteerRates r = steer_rates(bits, secs, secs);
+        c.steer = {true, bits, secs, 0, 0.0, quality_rate, quality_buf};
+        const SteerRates r = steer_rates(c.steer, secs);
         if (!capped_quality) e->bit_rate = r.avg;
         e->rc_max_rate = r.max;
         e->rc_buffer_size = r.buf;
@@ -893,9 +903,16 @@ bool apply_target_size(rk_export* ex, ChainRt& c, const json& g) {
     if (two_pass) {
         // The encoder's own statistics file: written in pass 1 (x264 with its fast first-pass
         // settings), read in pass 2. One per encoder node; the folder goes when the job ends.
-        const std::string stats = ex->pass_dir + "/" + n.id + ".stats";
+        // IDs are arbitrary scene text, not filesystem components. The resolved
+        // chain index is unique within this job and stable across its two passes.
+        const std::string stats = std::format("{}/{}.stats", ex->pass_dir, c.chain - ex->graph.chains.data());
         e->flags |= ex->pass == 1 ? AV_CODEC_FLAG_PASS1 : AV_CODEC_FLAG_PASS2;
-        av_opt_set(e->priv_data, x264 ? "stats" : "x265-stats", stats.c_str(), 0);
+        const char* key = x264 ? "stats" : "x265-stats";
+        if (int r = av_opt_set(e->priv_data, key, stats.c_str(), 0); r < 0) {
+            ex->fail(n.label + ": cannot set the two-pass statistics file: " + av_err(r));
+            return false;
+        }
+        c.size_opts.emplace_back(key, std::nullopt);  // scene options must not override this job's file
     }
     ex->ctx->log.log(RK_LOG_INFO, "{}: at most {} MB over {:.1f} s: video {} ceiling {} kb/s, buffer {:.1f} s, audio {} kb/s{}{}{}{}", n.label, mb, secs,
                      capped_quality ? "constant quality with a" : "bitrate with a", ceiling / 1000, buf_secs, audio / 1000,
@@ -1002,7 +1019,7 @@ void network_writer(rk_export* ex, MuxTarget* t) {
     Clock::time_point wall0;
     double media0 = 0;
     while (t->packets->pop(p)) {
-        if (t->dead) continue;  // drain without writing
+        if (t->dead || ex->cancelled || ex->failed) continue;  // drain without writing
         if (t->realtime && !ex->cancelled && !ex->failed) {
             const int64_t ts = p->dts != AV_NOPTS_VALUE ? p->dts : p->pts;
             if (ts != AV_NOPTS_VALUE) {
@@ -1027,6 +1044,7 @@ void network_writer(rk_export* ex, MuxTarget* t) {
                 }
             }
         }
+        if (ex->cancelled || ex->failed || t->dead) continue;  // cancelled during the pacing wait
         std::lock_guard lk(t->mu);
         int r = av_interleaved_write_frame(t->oc, p.get());
         p.reset();
@@ -1093,6 +1111,10 @@ bool write_packet(rk_export* ex, ChainRt& c, AVPacket* pkt) {
 
 bool drain_encoder(rk_export* ex, ChainRt& c) {
     PacketPtr pkt = make_packet();
+    if (!pkt) {
+        ex->fail("Out of memory receiving an encoded packet.");
+        return false;
+    }
     while (true) {
         int r = avcodec_receive_packet(c.enc.get(), pkt.get());
         if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
@@ -1256,6 +1278,155 @@ bool start_worker(rk_export* ex, ChainRt& c) {
     return res.get();
 }
 
+std::filesystem::path output_path(const std::string& path) {
+#ifdef _WIN32
+    return std::filesystem::path(long_path(widen(path)));
+#else
+    return std::filesystem::path(path);
+#endif
+}
+
+// Inspect without following symlinks/reparse points. Never replace a directory, indirection,
+// or a file that changed identity or was edited while the encode ran.
+bool read_output_version(const std::filesystem::path& path, MuxTarget::OutputVersion& version, std::error_code& ec, [[maybe_unused]] bool preflight = false) {
+    version = {};
+    ec.clear();
+#ifdef _WIN32
+    // Request replacement access without changing the file. An attributes-only
+    // open bypasses Windows sharing checks, even on an exclusively locked file.
+    const DWORD access = FILE_READ_ATTRIBUTES | (preflight ? DELETE : 0);
+    HANDLE f = CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return true;
+        ec.assign((int)error, std::system_category()); return false;
+    }
+    BY_HANDLE_FILE_INFORMATION id{};
+    FILE_BASIC_INFO basic{};
+    const bool got = GetFileInformationByHandle(f, &id) && GetFileInformationByHandleEx(f, FileBasicInfo, &basic, sizeof basic);
+    const auto error = got ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(f);
+    if (!got) { ec.assign((int)error, std::system_category()); return false; }
+    if (id.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) {
+        ec = std::make_error_code(std::errc::invalid_argument); return false;
+    }
+    version.stamp = {id.dwVolumeSerialNumber, (uint64_t(id.nFileIndexHigh) << 32) | id.nFileIndexLow,
+                     (uint64_t(id.nFileSizeHigh) << 32) | id.nFileSizeLow, uint64_t(basic.CreationTime.QuadPart),
+                     uint64_t(basic.LastWriteTime.QuadPart), uint64_t(basic.ChangeTime.QuadPart), id.dwFileAttributes};
+#else
+    struct stat st{};
+    if (lstat(path.c_str(), &st) != 0) {
+        if (errno == ENOENT) return true;
+        ec.assign(errno, std::generic_category()); return false;
+    }
+    if (!S_ISREG(st.st_mode)) { ec = std::make_error_code(std::errc::invalid_argument); return false; }
+#ifdef __APPLE__
+    const auto mt = st.st_mtimespec, ct = st.st_ctimespec;
+#else
+    const auto mt = st.st_mtim, ct = st.st_ctim;
+#endif
+    version.stamp = {uint64_t(st.st_dev), uint64_t(st.st_ino), uint64_t(st.st_size),
+                     uint64_t(mt.tv_sec), uint64_t(mt.tv_nsec), uint64_t(ct.tv_sec), uint64_t(ct.tv_nsec), uint64_t(st.st_mode)};
+#endif
+    version.exists = true;
+    return true;
+}
+
+bool stage_output(MuxTarget& t, std::string& io, std::error_code& ec) {
+    std::error_code path_error;
+    auto absolute = std::filesystem::absolute(output_path(t.url), path_error);
+    if (path_error) { ec = path_error; return false; }
+    t.output_path = std::move(absolute);
+    if (!read_output_version(t.output_path, t.initial_output, ec, true)) return false;
+    std::random_device random;
+    for (int attempt = 0; attempt < 12; ++attempt) {
+        auto dir = t.output_path.parent_path() / std::format(".reflekt-{:08x}-{:08x}.partial", random(), random());
+        auto file = dir / t.output_path.filename();   // preserve filename/extension and MOV fast-start lookup
+#ifdef _WIN32
+        dir = long_path(dir.wstring());
+        file = long_path(file.wstring());
+#endif
+#ifdef _WIN32
+        const bool made = CreateDirectoryW(dir.c_str(), nullptr) != 0;
+        const auto error = made ? ERROR_SUCCESS : GetLastError();
+        if (!made && error != ERROR_ALREADY_EXISTS) { ec.assign((int)error, std::system_category()); return false; }
+#else
+        const bool made = mkdir(dir.c_str(), 0700) == 0;
+        if (!made && errno != EEXIST) { ec.assign(errno, std::generic_category()); return false; }
+#endif
+        if (!made) continue;
+        t.staging_dir = std::move(dir);  // ownership starts only after exclusive creation
+        t.staging_path = std::move(file);
+#ifdef _WIN32
+        io = narrow(t.staging_path.wstring());
+#else
+        io = t.staging_path.string();
+#endif
+        return true;
+    }
+    ec = std::make_error_code(std::errc::file_exists);
+    return false;
+}
+
+void remove_stage(MuxTarget& t) noexcept {
+    // Remove only the one known file and our empty directory. Never sweep neighboring exports.
+    std::error_code ec;
+    if (!t.staging_path.empty()) {
+        std::filesystem::remove(t.staging_path, ec);
+        if (!ec) t.staging_path.clear();
+    }
+    if (t.staging_path.empty() && !t.staging_dir.empty()) {
+        std::filesystem::remove(t.staging_dir, ec);
+        if (!ec) t.staging_dir.clear();
+    }
+}
+
+std::mutex file_publish_mu;  // two finishes in this process cannot both pass the same snapshot
+
+bool destination_unchanged(MuxTarget& t, std::error_code& ec) {
+    MuxTarget::OutputVersion now;
+    if (!read_output_version(t.output_path, now, ec)) return false;
+    if (now == t.initial_output) return true;
+    ec = std::make_error_code(std::errc::file_exists);
+    return false;
+}
+
+bool commit_output(MuxTarget& t, std::error_code& ec) {
+    if (!destination_unchanged(t, ec)) return false;
+#ifdef _WIN32
+    if (!MoveFileExW(t.staging_path.c_str(), t.output_path.c_str(), t.initial_output.exists ? MOVEFILE_REPLACE_EXISTING : 0)) {
+        ec.assign((int)GetLastError(), std::system_category()); return false;
+    }
+#else
+    if (t.initial_output.exists) {
+        if (rename(t.staging_path.c_str(), t.output_path.c_str()) != 0) { ec.assign(errno, std::generic_category()); return false; }
+    } else {
+        // link() refuses any file created during the check-to-publish interval, unlike rename().
+        if (link(t.staging_path.c_str(), t.output_path.c_str()) != 0) { ec.assign(errno, std::generic_category()); return false; }
+    }
+#endif
+    remove_stage(t);
+    return true;
+}
+
+bool publish_outputs(rk_export* ex) {
+    const std::lock_guard serial(file_publish_mu);
+    std::error_code ec;
+    // Detect known collisions before committing any output. The rename itself is per file.
+    for (auto& t : ex->targets)
+        if (t->created_file && !destination_unchanged(*t, ec)) {
+            ex->fail("Output changed during export or cannot be inspected: " + t->url + " (" + ec.message() + ")");
+            return false;
+        }
+    for (auto& t : ex->targets)
+        if (t->created_file && !commit_output(*t, ec)) {
+            ex->fail("Cannot publish output " + t->url + ": " + ec.message());
+            return false;
+        }
+    return true;
+}
+
 void close_targets(rk_export* ex, bool write_trailer) {
     PhaseScope ps(RK_PHASE_CLOSE);
     for (auto& t : ex->targets) {
@@ -1269,25 +1440,28 @@ void close_targets(rk_export* ex, bool write_trailer) {
                 else ex->ctx->log.log(RK_LOG_WARN, "finalising {} failed: {}", t->url, av_err(r));
             }
         }
-        if (!(t->oc->oformat->flags & AVFMT_NOFILE)) avio_closep(&t->oc->pb);
+        if (!(t->oc->oformat->flags & AVFMT_NOFILE) && t->oc->pb) {
+            t->final_bytes = std::max<int64_t>(0, avio_tell(t->oc->pb));
+            const int r = avio_closep(&t->oc->pb);
+            if (write_trailer && r >= 0 && t->created_file) {
+                // A seekable muxer may finish by patching headers, away from EOF.
+                std::error_code ec;
+                const auto bytes = std::filesystem::file_size(t->staging_path, ec);
+                if (!ec) t->final_bytes = (int64_t)bytes;
+                else ex->fail("Cannot check the completed output " + t->url + ": " + ec.message());
+            }
+            if (write_trailer && r < 0 && !t->dead) {
+                if (t->fail_on_error) ex->fail("Closing " + t->url + " failed: " + av_err(r));
+                else ex->ctx->log.log(RK_LOG_WARN, "closing {} failed: {}", t->url, av_err(r));
+            }
+        }
         avformat_free_context(t->oc);
         t->oc = nullptr;
     }
 }
 
 void delete_partial_files(rk_export* ex) {
-    for (auto& t : ex->targets)
-        if (t->is_file && t->created_file) {
-#ifdef _WIN32
-            if (DeleteFileW(long_path(widen(t->url)).c_str())) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
-            else if (GetLastError() != ERROR_FILE_NOT_FOUND)
-                ex->ctx->log.log(RK_LOG_WARN, "could not remove partial file {} (Windows error {})", t->url, GetLastError());
-#else
-            std::error_code ec;
-            if (std::filesystem::remove(std::filesystem::path(t->url), ec)) ex->ctx->log.log(RK_LOG_INFO, "removed partial file {}", t->url);
-            else if (ec) ex->ctx->log.log(RK_LOG_WARN, "could not remove partial file {} ({})", t->url, ec.message());
-#endif
-        }
+    for (auto& t : ex->targets) remove_stage(*t);
 }
 
 // After a successful export: tokens describing the result, then each enabled
@@ -1323,13 +1497,34 @@ void join_workers(rk_export* ex) {
 
 }  // namespace
 
+MuxTarget::~MuxTarget() {
+    stop_writer();
+    remove_stage(*this);
+}
+
 // ---------------------------------------------------------------- public
 
 namespace {
 
+// Existing files can have more than one name (links). Also compare names before
+// opening the first output: neither output need exist yet.
+bool same_file(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code ec;
+    if (std::filesystem::equivalent(a, b, ec)) return true;
+    auto left = std::filesystem::absolute(a, ec);
+    if (ec) return a == b;
+    auto right = std::filesystem::absolute(b, ec);
+    if (ec) return a == b;
+#ifdef _WIN32
+    return CompareStringOrdinal(left.lexically_normal().c_str(), -1, right.lexically_normal().c_str(), -1, TRUE) == CSTR_EQUAL;
+#else
+    return left.lexically_normal() == right.lexically_normal();
+#endif
+}
+
 // export_begin's body. Every path that returns a handle hands `ex` to *out; export_begin
 // cleans up if a scene value of the wrong type throws part-way.
-rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr<rk_export>& ex, rk_export** out) {
+rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr<rk_export>& ex, rk_export** out, const std::string& input_path) {
     // Input problems are reported through rk_context_last_error (no export handle exists yet).
     auto bad_input = [ctx](const std::string& msg) {
         ctx->log.log(RK_LOG_ERROR, "{}", msg);
@@ -1340,6 +1535,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
     ex->host_path = d->host_output_path ? d->host_output_path : "";
     ex->flags = d->flags;
     if (d->video) {
+        if (d->video->struct_size < sizeof(rk_stream_info)) return bad_input("Incomplete video settings from the host.");
         ex->has_video = true;
         ex->video = *d->video;
         if (ex->video.fps_num <= 0 || ex->video.fps_den <= 0 || ex->video.width <= 0 || ex->video.height <= 0) {
@@ -1354,8 +1550,11 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
             return bad_input(std::format("The host's pixel format ({}) is not supported.", (int)ex->video.pixel_format));
         }
     }
+    if (d->audio_count && !d->audio) return bad_input("The host supplied an audio count but no audio inputs.");
+    if (d->chapter_count && !d->chapters) return bad_input("The host supplied a chapter count but no chapters.");
     for (uint32_t i = 0; i < d->audio_count; ++i) {
-        AudioIn ai;
+        if (d->audio[i].struct_size < sizeof(rk_audio_info)) return bad_input("Incomplete audio settings from the host.");
+        AudioIn& ai = ex->audio_in.emplace_back();
         ai.info = d->audio[i];
         ai.layout_str = ai.info.channel_layout ? ai.info.channel_layout : "";
         if (ai.layout_str.empty() || av_channel_layout_from_string(&ai.layout, ai.layout_str.c_str()) < 0) {
@@ -1364,13 +1563,13 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
             av_channel_layout_describe(&ai.layout, b, sizeof b);
             ai.layout_str = b;
         }
-        if (ai.layout.nb_channels != ai.info.channels || ai.info.sample_rate <= 0) {
+        if (ai.info.channels <= 0 || ai.layout.nb_channels != ai.info.channels || ai.info.sample_rate <= 0) {
             return bad_input(std::format("Invalid audio settings from the host (input {}): {} channels, layout '{}', {} Hz.", i,
                                          ai.info.channels, ai.layout_str, ai.info.sample_rate));
         }
-        ex->audio_in.push_back(ai);
     }
     for (uint32_t i = 0; i < d->chapter_count; ++i) {
+        if (d->chapters[i].struct_size < sizeof(rk_chapter)) return bad_input("Incomplete chapter settings from the host.");
         ex->chapter_titles.push_back(d->chapters[i].title ? d->chapters[i].title : "");
         ex->chapters.push_back(d->chapters[i]);
     }
@@ -1464,7 +1663,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
     // into a folder "Clips" (which usually doesn't exist, so the export failed).
     TokenContext file_tc = tc;
     file_tc.scene = sanitize_component(tc.scene);
-    std::set<std::string> used_paths;
+    std::vector<std::filesystem::path> used_paths;
     for (auto& rm : ex->graph.muxers) {
         std::vector<std::pair<int, size_t>> streams;  // (pin, rt chain)
         for (auto& in : rm.inputs)
@@ -1488,10 +1687,16 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                         ex->fail(o->label + ": no output path (the host gave none and the node has no filename).");
                         break;
                     }
-                    if (!used_paths.insert(t->url).second) {
+                    const auto path = output_path(t->url);
+                    if (!input_path.empty() && same_file(path, output_path(input_path))) {
+                        ex->fail(o->label + ": this output would overwrite the input file '" + input_path + "'. Choose another output name.");
+                        break;
+                    }
+                    if (std::any_of(used_paths.begin(), used_paths.end(), [&](const auto& other) { return same_file(other, path); })) {
                         ex->fail(o->label + ": two outputs would write the same file '" + t->url + "'. Use a filename token to tell them apart.");
                         break;
                     }
+                    used_paths.push_back(path);
                 }
             } else {
                 t->url = o->str("url");
@@ -1620,7 +1825,22 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
                 if (proto && strcmp(proto, "srt") == 0 && !av_dict_get(popts, "linger", nullptr, 0))
                     av_dict_set(&popts, "linger", "5", 0);
             }
-            int r = avio_open2(&t->oc->pb, t->url.c_str(), AVIO_FLAG_WRITE, &t->oc->interrupt_callback, &popts);
+            std::string io = t->url;
+            if (t->is_file) {
+                std::error_code ec;
+                if (!stage_output(*t, io, ec)) {
+                    ex->fail("Cannot prepare output " + t->url + ": " + ec.message());
+                    av_dict_free(&popts);
+                    break;
+                }
+                // MP4 fast-start reopens AVFormatContext::url during the trailer, so it must
+                // also see the staging file, not the previous destination.
+                char* url = av_strdup(io.c_str());
+                if (!url) { av_dict_free(&popts); throw std::bad_alloc(); }
+                av_freep(&t->oc->url);
+                t->oc->url = url;
+            }
+            int r = avio_open2(&t->oc->pb, io.c_str(), AVIO_FLAG_WRITE, &t->oc->interrupt_callback, &popts);
             av_dict_free(&popts);
             if (r < 0) {
                 if (t->fail_on_error) {
@@ -1683,7 +1903,7 @@ rk_result begin_export(rk_context* ctx, const rk_export_desc* d, std::unique_ptr
 }  // namespace
 
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt, int pass,
-                       const std::string& pass_dir, AVBufferRef* decode_device, double size_scale) {
+                       const std::string& pass_dir, AVBufferRef* decode_device, double size_scale, const std::string& input_path) {
     PhaseScope ps(RK_PHASE_PRE_INIT);
     if (!d || !d->scene || !out) return RK_E_INVALID_ARG;
     auto ex = std::make_unique<rk_export>();
@@ -1694,7 +1914,7 @@ rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out
     ex->size_scale = size_scale;
     ex->decode_device = decode_device;
     try {
-        return begin_export(ctx, d, ex, out);
+        return begin_export(ctx, d, ex, out, input_path);
     } catch (const std::exception& e) {
         // A scene value of the wrong type (say "bitrate": 8000000 instead of "8M") throws from
         // the JSON library, possibly after some encoder workers started. Stop them before the
@@ -1721,7 +1941,7 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
     ex->frames_pushed++;
     if (ex->direct_vuya) {
         const rk_stream_info& v = ex->video;
-        if (!fr->planes[0] || std::abs(fr->strides[0]) < 4 * v.width) {
+        if (!fr->planes[0] || std::abs((int64_t)fr->strides[0]) < 4LL * v.width) {
             if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
             ex->fail("Bad video frame: missing plane or stride too small");
             return RK_E_INVALID_ARG;
@@ -1746,12 +1966,12 @@ rk_result export_push_video(rk_export* ex, const rk_video_frame* fr) {
             if (!ex->vuya) ex->vuya = std::make_unique<Vuya420Converter>(vuya_threads());
             ex->vuya->convert(host.get(), f.get());
         }
+        f->pts = fr->pts;  // the release callback may recycle the frame descriptor too
         if (fr->flags & RK_FRAME_KEEP_REFERENCE && fr->release) fr->release(fr->release_user, fr);
         if (!ok) {
             ex->fail("Out of memory converting a video frame.");
             return RK_E_INTERNAL;
         }
-        f->pts = fr->pts;
         f->sample_aspect_ratio = {v.par_num > 0 ? v.par_num : 1, v.par_den > 0 ? v.par_den : 1};
         ex->push_import_ms += ms_since(t0);
         return export_push_frame(ex, std::move(f));
@@ -1839,6 +2059,13 @@ rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* pla
     if (ex->failed || !ex->started) return RK_E_INTERNAL;
     if (idx >= ex->audio_in.size() || !planes || n <= 0) return RK_E_INVALID_ARG;
     AudioIn& ai = ex->audio_in[idx];
+    const int count = ai.info.planar_float ? ai.info.channels : 1;
+    for (int i = 0; i < count; ++i) {
+        if (!planes[i]) {
+            ex->fail(std::format("Bad audio input {}: missing sample plane {}.", idx, i));
+            return RK_E_INVALID_ARG;
+        }
+    }
     FramePtr f = import_audio_frame(ai.layout, ai.info.sample_rate, planes, ai.info.planar_float, n, ai.next_pts);
     if (!f) return RK_E_OUT_OF_MEMORY;
     return export_push_audio_frame(ex, idx, std::move(f));
@@ -1849,22 +2076,16 @@ rk_result export_push_audio(rk_export* ex, uint32_t idx, const float* const* pla
 // an encoder that breaks its own buffer limit is reported here (Transcode then redoes it).
 void check_size_targets(rk_export* ex) {
     ex->size_over = 0;
-    if (ex->pass == 1 || (ex->flags & RK_EXPORT_NULL_OUTPUT)) return;
+    if (ex->pass == 1 || (ex->flags & RK_EXPORT_NULL_OUTPUT) || ex->video.total_frames <= 0) return;
     for (auto& t : ex->targets) {
-        if (!t->is_file) continue;
+        if (!t->created_file) continue;
         double limit = 0;
         for (auto& c : ex->chains)
             for (auto& [t2, idx] : c->outs)
                 if (t2 == t.get() && c->video)
                     if (const double m = size_target_mb(*c->chain->encoder); m > 0) limit = limit > 0 ? std::min(limit, m) : m;
         if (limit <= 0) continue;
-        std::error_code ec;
-#ifdef _WIN32
-        const auto bytes = std::filesystem::file_size(std::filesystem::path(long_path(widen(t->url))), ec);
-#else
-        const auto bytes = std::filesystem::file_size(std::filesystem::path(t->url), ec);
-#endif
-        if (ec) continue;
+        const int64_t bytes = t->final_bytes;
         const double ratio = (double)bytes / (limit * 1e6);
         ex->size_over = std::max(ex->size_over, ratio);
         if (ratio > 1)
@@ -1884,7 +2105,7 @@ rk_result export_finish(rk_export* ex) {
     }
     bool ok = !ex->failed && !ex->cancelled;
     close_targets(ex, ok);
-    ok = ok && !ex->failed;
+    ok = ok && !ex->failed && !ex->cancelled;
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - ex->t_start).count();
     int64_t frames = 0;
     for (auto& c : ex->chains)
@@ -1896,8 +2117,28 @@ rk_result export_finish(rk_export* ex) {
         ex->ctx->log.log(ex->cancelled ? RK_LOG_INFO : RK_LOG_ERROR, "export {}", ex->cancelled ? "cancelled" : "failed");
         return ex->cancelled ? RK_E_CANCELLED : RK_E_IO;
     }
-    ex->success = true;
     check_size_targets(ex);
+    if (ex->size_over > 1) {
+        // Discard this attempt now: a retry might fail before opening its files, or
+        // filename tokens might expand differently. Never post-process a failed attempt.
+        delete_partial_files(ex);
+        if (ex->redo_if_oversize) return RK_OK;  // the caller consumes size_over and starts a new pass
+        ex->fail(std::format("The file reached {:.1f} % of its size target. Raise the limit or export a shorter clip.", ex->size_over * 100));
+        return RK_E_IO;
+    }
+    {
+        const std::lock_guard lk(ex->publish_mu);
+        if (ex->cancelled) {
+            delete_partial_files(ex);
+            return RK_E_CANCELLED;
+        }
+        ex->publishing = true;  // a cancel after this point cannot roll back publication
+    }
+    if (!publish_outputs(ex)) {
+        delete_partial_files(ex);
+        return RK_E_IO;
+    }
+    ex->success = true;
     {
         PhaseScope ps(RK_PHASE_CLOSE);
         ex->ctx->log.log(RK_LOG_INFO, "done: {} video frames in {:.2f} s ({:.1f} fps)", frames, secs, fps);
@@ -1916,13 +2157,14 @@ rk_result export_finish(rk_export* ex) {
             if (c->video) cpu += std::format(" + filter {:.1f} s", c->filter_cpu_ms / 1000);
         }
         ex->ctx->log.log(RK_LOG_INFO, "CPU time in Reflekt's threads (encoder + filter thread per chain; the host's own thread not included): {}", cpu);
-        if (ex->redo_if_oversize && ex->size_over > 1) ex->ctx->log.log(RK_LOG_INFO, "over the size target: encoding again before post-processing");
-        else run_postprocessing(ex, frames);
+        run_postprocessing(ex, frames);
     }
     return RK_OK;
 }
 
 void export_cancel(rk_export* ex) {
+    const std::lock_guard lk(ex->publish_mu);
+    if (ex->publishing) return;
     ex->cancelled = true;
     for (auto& c : ex->chains) c->queue.close();
 }
@@ -1938,7 +2180,7 @@ void export_progress(rk_export* ex, rk_progress* p) {
     int64_t bytes = 0;
     for (auto& t : ex->targets) {
         std::lock_guard lk(t->mu);
-        if (t->oc && t->oc->pb) bytes += avio_tell(t->oc->pb);
+        bytes += t->oc && t->oc->pb ? std::max<int64_t>(0, avio_tell(t->oc->pb)) : t->final_bytes;
     }
     p->bytes_written = bytes;
     p->phase = ex->finished ? RK_PHASE_CLOSE : ex->started ? RK_PHASE_ENCODE : RK_PHASE_OPEN;

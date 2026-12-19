@@ -69,6 +69,10 @@ TEST_CASE("migration refuses versions below 1") {
     rk::json d = {{"schemaVersion", 0}};
     std::string err;
     CHECK_FALSE(rk::migrate(d, err));
+    auto huge = scene();
+    huge["schemaVersion"] = 4294967297ULL;  // would wrap to schema 1
+    CHECK_FALSE(rk::migrate(huge, err));
+    CHECK(parse_err(huge.dump()).find("schemaVersion") != std::string::npos);
     rk::json ok = {{"schemaVersion", 1}};
     CHECK(rk::migrate(ok, err));
 }
@@ -101,6 +105,11 @@ TEST_CASE("structural errors are reported per node") {
         auto j = simple_scene("libx264", json::object(), "matroska");
         node(j, "vin2", "input.video", json::object());
         link(j, "vin2", "venc");
+        CHECK(has(rk::resolve_graph(parse_ok(j)).findings, "E_PIN_MULTIPLE"));
+    }
+    SUBCASE("two spellings of the same muxer pin") {
+        auto j = simple_scene("libx264", json::object(), "matroska", "aac");
+        j["links"].back()["to"]["pin"] = "in00";
         CHECK(has(rk::resolve_graph(parse_ok(j)).findings, "E_PIN_MULTIPLE"));
     }
     SUBCASE("filter loop") {
@@ -153,6 +162,7 @@ TEST_CASE("whole numbers: a float that is too big or not whole falls back instea
     // integer (undefined behaviour). Only integers, and floats that are whole and fit, count.
     CHECK(rk::whole_or(json(7), 1) == 7);
     CHECK(rk::whole_or(json(7.0), 1) == 7);
+    CHECK(rk::whole_or(json(std::numeric_limits<uint64_t>::max()), 1) == 1);
     CHECK(rk::whole_or(json(-3.0), 1) == -3);
     CHECK(rk::whole_or(json(7.5), 1) == 1);
     CHECK(rk::whole_or(json(1.88889e102), 1) == 1);

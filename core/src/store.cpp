@@ -194,22 +194,32 @@ bool save_scene_locked(const std::filesystem::path& store, const std::string& ut
     }
     auto path = scene_path(store, s->id);
     long long stored_rev = 0;
-    if (auto old = read_text_file(path)) {
-        try {
-            auto oj = json::parse(*old);
-            stored_rev = whole_or(oj, "revision", 0);
-            auto hist = store / "history" / widen(s->id) / (std::to_wstring(stored_rev) + L".json");
-            std::string herr;
-            write_file_atomic(hist, *old, herr);
-        } catch (...) {
+    const auto old = read_text_file(path);
+    if (old) {
+        const auto oj = json::parse(*old, nullptr, false);
+        if (oj.is_object() && oj.contains("schemaVersion") && oj["schemaVersion"].is_number_integer() &&
+            oj["schemaVersion"] > current_schema_version()) {
+            err = "scene on disk was written by a newer Reflekt; refusing to overwrite it";
+            return false;
         }
+        stored_rev = whole_or(oj, "revision", 0);
     }
     if (expected_revision > 0 && stored_rev != expected_revision) {
         err = std::format("scene changed on disk (revision {} vs expected {})", stored_rev, expected_revision);
         return false;
     }
+    const long long base = std::max(stored_rev, s->revision);
+    if (stored_rev > 0 && base == INT64_MAX) {
+        err = "scene revision is too large to increment";
+        return false;
+    }
+    if (old) {
+        auto hist = store / "history" / widen(s->id) / (std::to_wstring(stored_rev) + L".json");
+        std::string herr;
+        write_file_atomic(hist, *old, herr);
+    }
     json doc = s->doc;
-    out_revision = std::max(stored_rev, s->revision) + (stored_rev > 0 ? 1 : 0);
+    out_revision = base + (stored_rev > 0 ? 1 : 0);
     if (out_revision < 1) out_revision = 1;
     doc["revision"] = out_revision;
     doc["modifiedAt"] = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));

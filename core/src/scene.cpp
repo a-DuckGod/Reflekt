@@ -94,13 +94,13 @@ double option_number(const Node& n, const char* key) {
     if (o == n.data.end() || !o->is_object()) return 0;
     auto v = o->find(key);
     if (v == o->end()) return 0;
-    if (v->is_number()) return v->get<double>();
+    // dict_from sends only string-valued options to FFmpeg.
     if (!v->is_string()) return 0;
     try { return std::stod(v->get<std::string>()); } catch (...) { return 0; }
 }
 bool has_option(const Node& n, const char* key) {
     auto o = n.data.find("options");
-    return o != n.data.end() && o->is_object() && o->contains(key);
+    return o != n.data.end() && o->is_object() && o->contains(key) && (*o)[key].is_string();
 }
 }  // namespace
 
@@ -131,7 +131,7 @@ const std::vector<std::function<bool(json&, std::string&)>> kMigrations = {};
 }  // namespace
 
 bool migrate(json& doc, std::string& err) {
-    int v = doc.value("schemaVersion", 0);
+    int v = int_or(doc, "schemaVersion", 0);
     if (v < 1) {
         err = "schemaVersion missing or < 1";
         return false;
@@ -183,7 +183,11 @@ std::optional<Scene> parse_scene_unchecked(const std::string& utf8, std::string&
     }
 
     Scene s;
-    int v = doc["schemaVersion"].get<int>();
+    const int v = int_or(doc["schemaVersion"], 0);
+    if (v < 1) {
+        err = "schemaVersion must be a positive integer within range.";
+        return std::nullopt;
+    }
     if (v > current_schema_version()) {
         s.readOnly = true;  // newer file: open best-effort, never write back or export
     } else if (!migrate(doc, err)) {
@@ -311,7 +315,9 @@ ResolvedGraph resolve_graph(const Scene& s) {
                 "Cannot connect " + a->label + " (" + l.fromPin + ") to " + b->label + " (" + l.toPin + ").");
             continue;
         }
-        auto key = std::make_pair(l.toNode, l.toPin);
+        // Muxer pins are numbered: in0 and in00 name the same input.
+        const auto pin = b->type == NodeType::Muxer ? "in" + std::to_string(muxer_pin_index(l.toPin)) : l.toPin;
+        auto key = std::make_pair(l.toNode, pin);
         if (incoming.count(key)) {
             add(Severity::Error, b->id, "E_PIN_MULTIPLE", b->label + ": input '" + l.toPin + "' has more than one connection.");
             continue;

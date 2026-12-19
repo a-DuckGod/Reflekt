@@ -255,6 +255,12 @@ TEST_CASE("fallback: rate control carries over (constant quality, bitrate, CBR, 
         CHECK(x["global"]["targetSizeMB"] == 10);
         CHECK(x["options"]["crf"] == "30");
     }
+    SUBCASE("a fixed QP with a size limit still becomes a bitrate encode on the processor") {
+        json data = {{"global", {{"targetSizeMB", 10}}}, {"options", {{"rc", "constqp"}, {"qp", "18"}, {"cq", "23"}}}};
+        auto x = rk::translate_encoder_data(data, "h264_nvenc", "libx264");
+        CHECK(x["global"]["targetSizeMB"] == 10);
+        CHECK_FALSE(x["options"].contains("crf"));
+    }
     SUBCASE("AV1: each encoder's own quality scale") {
         json a = library_scene("youtube-1080p60-av1-gpu.json");
         const json& data = encoder_node(a)["data"];
@@ -276,6 +282,14 @@ TEST_CASE("fallback: rate control carries over (constant quality, bitrate, CBR, 
         auto x = rk::translate_encoder_data(encoder_node(h)["data"], "hevc_nvenc", "libx265");
         CHECK(x["sideData"] == encoder_node(h)["data"]["sideData"]);
     }
+}
+
+TEST_CASE("fallback: a malformed pixel format still gives validation findings") {
+    FakeHardware none;
+    auto sj = simple_scene("h264_nvenc", {{"pixelFormat", 123}}, "mp4");
+    auto f = findings(sj);
+    CHECK(has_finding(f, "I_ENCODER_FALLBACK"));
+    CHECK(has_finding(f, "W_FIELD_TYPE"));
 }
 
 TEST_CASE("fallback: an encoder that can't take the pixel format is passed over") {

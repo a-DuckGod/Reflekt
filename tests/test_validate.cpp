@@ -40,9 +40,13 @@ TEST_CASE("HDR at 8 bits warns") {
 TEST_CASE("size targets: must be above 0, video only; crf stays, a constant QP is replaced") {
     CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 0}}}}, "mp4")), "E_TARGET_SIZE", "error"));
     CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", "10"}}}}, "mp4")), "E_FIELD_TYPE", "error"));
+    FakeHardware nvidia({"hevc_nvenc"});  // check the named encoder even on a CPU-only runner
     auto crf = findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"crf", "20"}}}}, "mp4"));
     CHECK_FALSE(has_finding(crf, "", "warning"));
     CHECK_FALSE(has_finding(crf, "I_TARGET_SIZE_REPLACES_QUALITY"));
+    auto numeric = findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"crf", 18}}}}, "mp4"));
+    CHECK(has_finding(numeric, "W_FIELD_TYPE"));
+    CHECK(has_finding(numeric, "I_TARGET_SIZE_REPLACES_QUALITY"));
     CHECK(has_finding(findings(simple_scene("libx264", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"qp", "20"}}}}, "mp4")),
                       "I_TARGET_SIZE_REPLACES_QUALITY", "info"));
     CHECK(has_finding(findings(simple_scene("hevc_nvenc", {{"global", {{"targetSizeMB", 10}}}, {"options", {{"rc", "constqp"}, {"cq", "20"}}}}, "mp4")),
@@ -78,9 +82,26 @@ TEST_CASE("SVT-AV1: a bitrate with a max rate can't start; capped CRF can") {
     if (!usable_encoder("libsvtav1")) return;
     auto vbr = simple_scene("libsvtav1", {{"global", {{"bitrate", "2M"}, {"maxrate", "3M"}}}}, "mp4");
     CHECK(has_finding(findings(vbr), "E_SVTAV1_MAXRATE", "error"));
+    vbr["nodes"][1]["data"]["global"]["targetSizeMB"] = 10;
+    CHECK_FALSE(has_finding(findings(vbr), "E_SVTAV1_MAXRATE"));  // the size limit replaces both rates
     auto capped = simple_scene("libsvtav1", {{"global", {{"maxrate", "60M"}, {"bitrate", "0"}}}, {"options", {{"crf", "35"}}}}, "mp4");
     CHECK_FALSE(has_finding(findings(capped), "E_SVTAV1_MAXRATE"));
     CHECK_FALSE(has_finding(findings(simple_scene("libsvtav1", {{"global", {{"bitrate", "2M"}}}}, "mp4")), "E_SVTAV1_MAXRATE"));
+}
+
+TEST_CASE("audio settings cannot change channel count by relabelling or silently select the mix") {
+    auto j = simple_scene("libx264", json::object(), "matroska", "pcm_s16le");
+    for (auto& n : j["nodes"]) {
+        if (n["id"] == "ain") {
+            n["data"]["layout51"] = "7.1";
+            n["data"]["tracks"] = json::array({4294967296ULL});
+        }
+        if (n["id"] == "aenc") n["data"]["sampleRate"] = 0;
+    }
+    auto f = findings(j);
+    CHECK(has_finding(f, "E_CHLAYOUT_UNKNOWN", "error"));
+    CHECK(has_finding(f, "E_FIELD_TYPE", "error"));
+    CHECK(has_finding(f, "E_SAMPLERATE_UNSUPPORTED", "error"));
 }
 
 TEST_CASE("missing encoders explain GPL / nonfree / unknown") {
@@ -132,6 +153,20 @@ TEST_CASE("summary and extension") {
     CHECK(std::string(rk_scene_summary(s)) == "libx264 CRF 18 10-bit · aac 192k · matroska");
     CHECK(std::string(rk_scene_primary_extension(s)) == "mkv");
     rk_scene_destroy(s);
+}
+
+TEST_CASE("summary shows the size limit and only the rate controls that survive it") {
+    for (const std::string option : {"qp", "crf"}) {
+        auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 9.5}, {"bitrate", "8M"}}}, {"options", {{option, "18"}}}}, "mp4");
+        rk_scene* s = nullptr;
+        REQUIRE(rk_scene_load_json(ctx(), j.dump().c_str(), &s) == RK_OK);
+        std::string summary = rk_scene_summary(s);
+        rk_scene_destroy(s);
+        CHECK(summary.find("up to 9.5 MB") != std::string::npos);
+        CHECK(summary.find("8M") == std::string::npos);
+        CHECK(summary.find("QP") == std::string::npos);
+        CHECK((summary.find("CRF 18") != std::string::npos) == (option == "crf"));
+    }
 }
 
 TEST_CASE("network output at real-time pace beside a file: the editor says the export takes as long as the video") {

@@ -24,6 +24,7 @@ inline int WSACleanup() { return 0; }
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <thread>
 
@@ -137,6 +138,39 @@ TEST_CASE("a size target is a ceiling: constant quality stays, never above the t
     MESSAGE("with a target of a third: " << tight << " bytes for " << (long long)(tight_mb * 1e6));
     CHECK(tight <= (long long)(tight_mb * 1e6));
     CHECK(tight >= (long long)(tight_mb * 1e6 * 0.75));
+}
+
+TEST_CASE("x264 steering respects the preset's maxrate and buffer even when the size target allows a peak") {
+    // 0.5 MB over ten seconds gives a strict ceiling around 350 kb/s, but
+    // steering starts around 460 kb/s. The preset allows only 360 kb/s.
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.5}, {"maxrate", "360k"}, {"bufsize", "60k"}}},
+                                      {"options", {{"preset", "ultrafast"}, {"crf", "18"}}}}, "matroska");
+    node(j, "grain", "filter", {{"filter", "noise"}, {"media", "video"}, {"options", {{"alls", "40"}, {"allf", "t+u"}}}});
+    j["links"][0]["to"]["node"] = "grain";
+    link(j, "grain", "venc");
+    EncodeOpts o;
+    o.frames = 300;
+    const auto out = out_path("cap-crf-maxrate.mkv");
+    auto r = encode(j, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const auto size = fs::file_size(fs::path(std::u8string(out.begin(), out.end())));
+    CHECK(size <= (360000 * 10 + 60000) / 8 + 8192);  // packets plus MKV overhead
+}
+
+TEST_CASE("size targets reject an unrepresentable rate or a finished file over budget") {
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 1e300}}}}, "matroska");
+    const auto out = out_path("target-impossible.mkv");
+    auto r = encode(j, out);
+    CHECK(r.begin != RK_OK);
+    CHECK(r.error.find("too large") != std::string::npos);
+
+    j["nodes"][1]["data"]["global"]["targetSizeMB"] = 0.25;
+    j["nodes"][2]["data"]["options"] = {{"reserve_index_space", "300000"}};
+    r = encode(j, out);
+    REQUIRE_MESSAGE(r.begin == RK_OK, r.error);
+    CHECK(r.finish == RK_E_IO);
+    CHECK(r.error.find("size target") != std::string::npos);
+    CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
 }
 
 TEST_CASE("a size target without the export's length falls back to the scene's bitrate, or explains") {
@@ -335,6 +369,11 @@ TEST_CASE("two outputs resolving to the same file are refused") {
     node(j, "out2", "output.file", json::object());
     link(j, "mux", "out2");
     auto r = encode(j, out_path("dup.mkv"), {});
+    CHECK(r.begin != RK_OK);
+    CHECK(r.error.find("same file") != std::string::npos);
+    j["nodes"].back()["data"]["filename"] = "{host_dir}/./dup.mkv";
+    approve(j);
+    r = encode(j, out_path("dup.mkv"), {});
     CHECK(r.begin != RK_OK);
     CHECK(r.error.find("same file") != std::string::npos);
 }
@@ -841,3 +880,132 @@ TEST_CASE("NVENC 4K, smallest-file preset: a size target is a ceiling (never ove
         CHECK(tight >= (long long)(mb * 1e6 * 0.6));
     }
 }
+
+
+namespace {
+std::filesystem::path export_test_path(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+constexpr const char* good_export = "previous good export";
+constexpr const char* different_export = "another export created while encoding";
+
+void write_export_sentinel(const std::string& name, const std::string& contents) {
+    std::ofstream f(export_test_path(name), std::ios::binary);
+    f << contents;
+    REQUIRE(f.good());
+}
+
+std::string export_sentinel(const std::string& name) {
+    std::ifstream f(export_test_path(name), std::ios::binary);
+    REQUIRE(f.good());
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+
+void check_no_export_stage() {
+    for (const auto& entry : std::filesystem::directory_iterator(out_dir()))
+        CHECK_FALSE(entry.path().filename().u8string().starts_with(u8".reflekt-"));
+}
+}  // namespace
+
+TEST_CASE("publish guard: cancel preserves the old destination or leaves a new name absent") {
+    auto scene = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    const auto prior = out_path("publish-cancel-prior.mkv"), missing = out_path("publish-cancel-missing.mkv");
+    write_export_sentinel(prior, good_export);
+    for (const auto& path : {prior, missing}) {
+        EncodeOpts o;
+        o.audio_layout = "";
+        o.frames = 60;
+        o.cancel_after = 5;
+        bool saw_frame = false;
+        o.frame = [&](const rk_stream_info&, int64_t, rk_video_frame&) {
+            saw_frame = true;
+            if (path == prior) CHECK(export_sentinel(path) == good_export);
+            else CHECK_FALSE(fs::exists(export_test_path(path)));
+        };
+        auto r = encode(scene, path, o);
+        REQUIRE_MESSAGE(r.finish == RK_E_CANCELLED, r.error);
+        CHECK(saw_frame);
+        if (path == prior) CHECK(export_sentinel(path) == good_export);
+        else CHECK_FALSE(fs::exists(export_test_path(path)));
+        check_no_export_stage();
+    }
+}
+
+TEST_CASE("publish guard: existing destination survives size rejection and invalid mux startup") {
+    auto scene = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.25}}}}, "matroska");
+    scene["nodes"][2]["data"]["options"] = {{"reserve_index_space", "300000"}};
+    const auto out = out_path("publish-oversized-prior.mkv");
+    write_export_sentinel(out, good_export);
+    auto r = encode(scene, out);
+    REQUIRE_MESSAGE(r.begin == RK_OK, r.error);
+    CHECK(r.finish == RK_E_IO);
+    CHECK(r.error.find("size target") != std::string::npos);
+    CHECK(export_sentinel(out) == good_export);
+    check_no_export_stage();
+    scene["nodes"][2]["data"]["options"] = {{"cluster_time_limit", "invalid-time"}};
+    r = encode(scene, out);
+    CHECK(r.begin != RK_OK);
+    CHECK(export_sentinel(out) == good_export);
+    check_no_export_stage();
+}
+
+TEST_CASE("publish guard: do not replace a late newcomer or an edited old export") {
+    const auto scene = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    for (bool exists : {false, true}) {
+        const auto out = out_path(exists ? "publish-late-edit.mkv" : "publish-late-create.mkv");
+        if (exists) write_export_sentinel(out, good_export);
+        EncodeOpts o;
+        o.audio_layout = "";
+        o.frame = [&](const rk_stream_info&, int64_t i, rk_video_frame&) {
+            if (i == 5) write_export_sentinel(out, different_export);
+        };
+        auto r = encode(scene, out, o);
+        REQUIRE_MESSAGE(r.begin == RK_OK, r.error);
+        CHECK(r.finish == RK_E_IO);
+        CHECK(r.error.find("changed during export") != std::string::npos);
+        CHECK(export_sentinel(out) == different_export);
+        check_no_export_stage();
+    }
+}
+
+TEST_CASE("publish guard: success replaces previous output only after mux and fast-start finish") {
+    auto scene = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "mp4");
+    scene["nodes"][2]["data"]["options"] = {{"movflags", "+faststart"}};
+    const auto out = out_path("publish-success.mp4");
+    write_export_sentinel(out, good_export);
+    EncodeOpts o;
+    o.audio_layout = "";
+    o.frame = [&](const rk_stream_info&, int64_t, rk_video_frame&) { CHECK(export_sentinel(out) == good_export); };
+    auto r = encode(scene, out, o);
+    REQUIRE_MESSAGE(r.finish == RK_OK, r.error);
+    const auto bytes = export_sentinel(out);
+    REQUIRE(bytes.find("moov") != std::string::npos);
+    REQUIRE(bytes.find("mdat") != std::string::npos);
+    CHECK(bytes.find("moov") < bytes.find("mdat"));
+    CHECK(ffprobe(out)["streams"][0]["codec_name"] == "h264");
+    check_no_export_stage();
+}
+
+#ifdef _WIN32
+TEST_CASE("publish guard: Windows sharing blocks replacement without touching the old file") {
+    const auto scene = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    const auto out = out_path("publish-share-locked.mkv");
+    write_export_sentinel(out, good_export);
+    const auto path = export_test_path(out);
+    HANDLE locked = INVALID_HANDLE_VALUE;
+    EncodeOpts o;
+    o.audio_layout = "";
+    // Acquire the lock after preflight, while the encoder is writing the staged file.
+    o.frame = [&](const rk_stream_info&, int64_t i, rk_video_frame&) {
+        if (i == 0) locked = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    };
+    auto r = encode(scene, out, o);
+    REQUIRE(locked != INVALID_HANDLE_VALUE);
+    CloseHandle(locked);
+    CHECK(r.begin == RK_OK);
+    CHECK(r.finish == RK_E_IO);
+    CHECK(r.error.find("Cannot publish") != std::string::npos);
+    CHECK(export_sentinel(out) == good_export);
+    check_no_export_stage();
+}
+#endif

@@ -53,6 +53,13 @@ Result transcode(const json& scene_json, const std::string& in, const std::strin
     res.r = rk_transcode_wait(t);
     res.error = rk_transcode_last_error(t);
     rk_transcode_get_status(t, &res.status);
+    // Older clients know the pass counters but not the GPU field.
+    rk_transcode_status old{offsetof(rk_transcode_status, gpu_decode)};
+    old.gpu_decode = -1;
+    rk_transcode_get_status(t, &old);
+    CHECK(old.pass == res.status.pass);
+    CHECK(old.passes == res.status.passes);
+    CHECK(old.gpu_decode == -1);
     rk_transcode_destroy(t);
     return res;
 }
@@ -88,6 +95,7 @@ TEST_CASE("transcode: FFV1 10-bit 4:2:2 + 5.1 PCM -> FFV1 + FLAC is bit-exact, k
     CHECK(r.status.state == RK_TRANSCODE_DONE);
     CHECK(r.status.fraction == doctest::Approx(1.0));
     CHECK(r.status.frames_encoded == 60);
+    CHECK(r.status.bytes_written == (int64_t)fs::file_size(fs::path(std::u8string(out.begin(), out.end()))));
 
     auto o = ffprobe(out);
     CHECK(o["streams"][0]["pix_fmt"] == "yuv422p10le");  // not squeezed to 4:2:0
@@ -97,6 +105,28 @@ TEST_CASE("transcode: FFV1 10-bit 4:2:2 + 5.1 PCM -> FFV1 + FLAC is bit-exact, k
     // Lossless in, lossless out: decoded content identical.
     CHECK(content_md5(out, "0:v") == content_md5(src, "0:v"));
     CHECK(content_md5(out, "0:a", "-c:a pcm_s32le") == content_md5(src, "0:a", "-c:a pcm_s32le"));
+}
+
+TEST_CASE("transcode: an expanded output path cannot overwrite its own input") {
+    auto src = make_source("tc-original.mkv", "-f lavfi -i testsrc2=size=160x90:rate=25 -t 0.5 -c:v ffv1");
+    const auto before = md5_file(src);
+    REQUIRE_FALSE(before.empty());
+    auto j = simple_scene("ffv1", json::object(), "matroska");
+    j["nodes"][3]["data"]["filename"] = "{host_dir}/tc-original.mkv";
+    auto r = transcode(j, src, out_path("tc-different.mkv"));
+    CHECK(r.status.state == RK_TRANSCODE_FAILED);
+    CHECK(r.error.find("input file") != std::string::npos);
+    CHECK(md5_file(src) == before);
+}
+
+TEST_CASE("transcode: 7.1.4 PCM keeps all twelve channels") {
+    auto src = make_source("tc-12ch.wav", "-f lavfi -i \"aevalsrc=0.1|0|0|0|0|0|0|0|0.2|0.3|0.4|0.5:c=7.1.4:s=48000:d=0.25\" -c:a pcm_s16le");
+    auto j = simple_scene("libx264", json::object(), "matroska", "pcm_s16le");
+    auto out = out_path("tc-12ch.mkv");
+    auto r = transcode(j, src, out);
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(ffprobe(out)["streams"][0]["channels"] == 12);
+    CHECK(content_md5(out, "0:a") == content_md5(src, "0:a"));
 }
 
 TEST_CASE("transcode: H.264 source through a libx264 + AAC scene") {
@@ -154,6 +184,25 @@ TEST_CASE("transcode: cancel stops it and removes the partial file") {
     auto j = simple_scene("libx264", {{"options", {{"preset", "veryslow"}}}}, "matroska");
     auto out = out_path("tc-cancelled.mkv");
     auto r = transcode(j, src, out, true);
+    CHECK(r.r == RK_E_CANCELLED);
+    CHECK(r.status.state == RK_TRANSCODE_CANCELLED);
+    CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
+}
+
+TEST_CASE("transcode: cancelling while the network writer drains stops the stream and removes the file") {
+    auto src = make_source("tc-paced.mkv", "-f lavfi -i testsrc2=size=160x90:rate=25 -t 8 -c:v ffv1");
+    auto j = simple_scene("libx264", {{"options", {{"preset", "ultrafast"}}}}, "matroska");
+    node(j, "ts", "muxer", {{"format", "mpegts"}});
+    node(j, "udp", "output.network", {{"url", "udp://127.0.0.1:45999?pkt_size=1316"}});
+    link(j, "venc", "ts", "in0");
+    link(j, "ts", "udp");
+    approve(j);
+    auto out = out_path("tc-paced-out.mkv");
+    // 200 packets fit in the writer queue. The decoder finishes before the
+    // writer has sent the first second, leaving the job waiting for the rest.
+    const auto start = std::chrono::steady_clock::now();
+    auto r = transcode(j, src, out, true);
+    CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < 4.0);
     CHECK(r.r == RK_E_CANCELLED);
     CHECK(r.status.state == RK_TRANSCODE_CANCELLED);
     CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
@@ -237,6 +286,48 @@ TEST_CASE("transcode: capped CRF under a size limit runs one pass; crf beside a 
     MESSAGE("crf + qp: " << file_size_of(out2) << " bytes for a 1000000-byte target");
     CHECK(file_size_of(out2) <= 1000000);
     CHECK(file_size_of(out2) >= 800000);
+}
+
+TEST_CASE("transcode: a disconnected encoder cannot trigger a second pass") {
+    auto src = make_source("tc-unused.mkv", "-f lavfi -i testsrc2=size=160x90:rate=25 -t 0.5 -c:v ffv1");
+    auto j = simple_scene("ffv1", json::object(), "matroska");
+    node(j, "unused", "encoder", {{"media", "video"}, {"encoder", "libx264"}, {"global", {{"targetSizeMB", 1}}}});
+    auto r = transcode(j, src, out_path("tc-unused-out.mkv"));
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(r.status.passes == 1);
+}
+
+TEST_CASE("transcode: two-pass statistics use a local filename regardless of the encoder label or ID") {
+    auto src = make_source("tc-stats.mkv", "-f lavfi -i testsrc2=size=160x90:rate=25 -t 1 -c:v ffv1");
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.25}}}}, "mp4");
+    j["nodes"][1]["id"] = j["links"][0]["to"]["node"] = j["links"][1]["from"]["node"] = "video/main";
+    auto r = transcode(j, src, out_path("tc-stats-out.mp4"));
+    REQUIRE_MESSAGE(r.r == RK_OK, r.error);
+    CHECK(r.status.passes == 2);
+    CHECK(r.status.frames_encoded == 25);
+}
+
+TEST_CASE("transcode: a file over budget after all retries is a failure and leaves no output") {
+    auto src = make_source("tc-redo.mkv", "-f lavfi -i testsrc2=size=160x90:rate=25 -t 1 -c:v ffv1");
+    auto j = simple_scene("libx264", {{"global", {{"targetSizeMB", 0.25}, {"twoPass", false}}}}, "matroska");
+    // Force a repeatable overshoot even if every video packet fits its budget.
+    j["nodes"][2]["data"]["options"] = {{"reserve_index_space", "300000"}};
+    auto out = out_path("tc-redo-out.mkv");
+#ifdef _WIN32
+    const auto marker = out_path("tc-redo-postprocess.txt");
+    const std::string cmd = "cmd.exe /c echo ran > \"" + marker + "\"";
+    node(j, "pp", "postprocess", {{"command", cmd}, {"waitForExit", true}});
+    REQUIRE(rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 1) == RK_OK);
+#endif
+    auto r = transcode(j, src, out);
+#ifdef _WIN32
+    CHECK(rk_store_set_command_trusted(ctx(), cmd.c_str(), "", 0) == RK_OK);
+    CHECK_FALSE(fs::exists(fs::path(std::u8string(marker.begin(), marker.end()))));
+#endif
+    CHECK(r.r == RK_E_IO);
+    CHECK(r.status.state == RK_TRANSCODE_FAILED);
+    CHECK(r.error.find("size target") != std::string::npos);
+    CHECK_FALSE(fs::exists(fs::path(std::u8string(out.begin(), out.end()))));
 }
 
 TEST_CASE("transcode: cancelling the first of two passes leaves no file and no statistics") {

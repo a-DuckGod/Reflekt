@@ -3,6 +3,7 @@
 #include <smmintrin.h>  // SSE4.1
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 extern "C" {
@@ -144,9 +145,19 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
         err = "unsupported host pixel format";
         return nullptr;
     }
-    if (!in.planes[0]) {  // the packed formats below read plane 0 without looking
-        err = "missing plane 0";
-        return nullptr;
+    // Float host formats are packed even though their destination is planar.
+    const bool packed_float = info.pixel_format == RK_PIX_BGRA32F || info.pixel_format == RK_PIX_VUYA32F;
+    const int planes = packed_float ? 1 : av_pix_fmt_count_planes(pf);
+    for (int p = 0; p < planes; ++p) {
+        if (!in.planes[p]) {
+            err = "missing plane " + std::to_string(p);
+            return nullptr;
+        }
+        const int64_t bytes = packed_float ? 16LL * info.width : av_image_get_linesize(pf, info.width, p);
+        if (bytes <= 0 || std::abs((int64_t)in.strides[p]) < bytes) {
+            err = "stride too small for plane " + std::to_string(p);
+            return nullptr;
+        }
     }
     FramePtr f = make_frame();
     if (!f) {
@@ -208,10 +219,6 @@ FramePtr import_video_frame(const rk_stream_info& info, const rk_video_frame& in
             for (int p = 0; p < d->nb_components && p < 4 && f->data[p]; ++p) {
                 int plane_h = p == 0 ? h : AV_CEIL_RSHIFT(h, d->log2_chroma_h);
                 int bytes = av_image_get_linesize(pf, w, p);
-                if (!in.planes[p]) {
-                    err = "missing plane " + std::to_string(p);
-                    return nullptr;
-                }
                 // One thread: the copy is memory-bound (~0.35 ms per 1080p frame), and starting
                 // helper threads per frame made it 1.0-1.8 ms.
                 for (int y = 0; y < plane_h; ++y) memcpy(f->data[p] + (ptrdiff_t)y * f->linesize[p], row(p, y), (size_t)bytes);

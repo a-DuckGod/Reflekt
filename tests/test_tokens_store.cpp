@@ -182,6 +182,12 @@ TEST_CASE("store: atomic save, revision bump, history, optimistic concurrency") 
     // Someone else saved revision 2 meanwhile; a writer that still expects 1 must fail.
     CHECK_FALSE(rk::save_scene(store, j.dump(), 1, rev, err));
     CHECK(err.find("changed on disk") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(store / "history" / "11111111-2222-4333-8444-555555555555" / "2.json"));
+
+    j["revision"] = INT64_MAX;
+    CHECK_FALSE(rk::save_scene(store, j.dump(), 2, rev, err));
+    CHECK(err.find("revision") != std::string::npos);
+    j["revision"] = 2;
 
     auto list = json::parse(rk::list_scenes_json(store));
     REQUIRE(list.size() == 1);
@@ -191,6 +197,13 @@ TEST_CASE("store: atomic save, revision bump, history, optimistic concurrency") 
     // Files from a newer Reflekt are never overwritten.
     j["schemaVersion"] = 5;
     CHECK_FALSE(rk::save_scene(store, j.dump(), 0, rev, err));
+    const auto path = rk::scene_path(store, j["id"].get<std::string>());
+    const auto newer = j.dump();
+    REQUIRE(rk::write_file_atomic(path, newer, err));
+    j["schemaVersion"] = 1;
+    CHECK_FALSE(rk::save_scene(store, j.dump(), 0, rev, err));
+    CHECK(err.find("newer") != std::string::npos);
+    CHECK(rk::read_text_file(path) == newer);
 }
 
 TEST_CASE("store rejects ids that are not UUIDs (they become file names)") {

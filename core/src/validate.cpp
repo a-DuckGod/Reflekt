@@ -122,7 +122,7 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
                     }
     }
 
-    if (name == "libsvtav1" && n.data.contains("global") && n.data["global"].is_object() && n.data["global"].contains("maxrate") &&
+    if (name == "libsvtav1" && size_target_mb(n) == 0 && n.data.contains("global") && n.data["global"].is_object() && n.data["global"].contains("maxrate") &&
         n.data["global"].contains("bitrate")) {
         const json& o = n.data.value("options", json::object());
         if (!o.is_object() || (!o.contains("crf") && !o.contains("qp")))
@@ -169,10 +169,12 @@ void check_encoder(rk_context* ctx, const Node& n, const Node* input, std::vecto
             if (f == AV_SAMPLE_FMT_NONE || (!fmts.empty() && std::find(fmts.begin(), fmts.end(), f) == fmts.end()))
                 add(Severity::Error, "E_SAMPLEFMT_UNSUPPORTED", name + " does not accept sample format '" + sf + "'.");
         }
-        if (n.data.contains("sampleRate") && n.data["sampleRate"].is_number_integer()) {
-            int sr = n.data["sampleRate"].get<int>();
+        if (n.data.contains("sampleRate") && n.data["sampleRate"].is_number()) {
+            const int sr = int_or(n.data["sampleRate"], 0);
             auto rates = supported<int>(c, AV_CODEC_CONFIG_SAMPLE_RATE);
-            if (!rates.empty() && std::find(rates.begin(), rates.end(), sr) == rates.end())
+            if (sr <= 0)
+                add(Severity::Error, "E_SAMPLERATE_UNSUPPORTED", "The sample rate must be a positive whole number of Hz within range.");
+            else if (!rates.empty() && std::find(rates.begin(), rates.end(), sr) == rates.end())
                 add(Severity::Error, "E_SAMPLERATE_UNSUPPORTED", name + " does not support " + std::to_string(sr) + " Hz.");
         }
         std::string cl = n.str("channelLayout");
@@ -347,11 +349,17 @@ void check_field_types(const Node& n, std::vector<Finding>& out) {
                 if (!x.is_string()) report(false, std::string(r.path) + "." + k, "text (in quotes, e.g. \"18\")", x);
         }
     }
+    if (n.type == NodeType::InputAudio) {
+        const auto layout = n.str("layout51");
+        if (!layout.empty() && layout != "5.1" && layout != "5.1(side)")
+            out.push_back({Severity::Error, n.id, "E_CHLAYOUT_UNKNOWN", n.label + ": choose 5.1 or 5.1(side) for the 5.1 channel labels."});
+    }
     if (n.type == NodeType::InputAudio && n.data.contains("tracks")) {
         // "mix" or a list of host track numbers; the export reads the first entry as a number.
         const json& t = n.data["tracks"];
-        const bool ok = t == "mix" || (t.is_array() && !t.empty() && std::all_of(t.begin(), t.end(), [](const json& x) { return x.is_number_integer(); }));
-        if (!ok) report(t.is_array() && !t.empty() && !t[0].is_number(), "tracks", "\"mix\" or a list of track numbers", t);
+        const auto valid_track = [](const json& x) { return int_or(x, -1) >= 0; };
+        const bool ok = t == "mix" || (t.is_array() && !t.empty() && std::all_of(t.begin(), t.end(), valid_track));
+        if (!ok) report(t.is_array() && !t.empty() && !valid_track(t[0]), "tracks", "\"mix\" or a list of non-negative track numbers", t);
     }
     if (n.type == NodeType::Muxer && n.data.contains("attachments")) {
         // Read (and then strictly) only by the MKV muxer.
@@ -594,6 +602,7 @@ std::string scene_summary(const Scene& s, const std::vector<EncoderSubstitution>
         return {};
     };
     for (auto& rm : g.muxers) {
+        double limit = 0;
         for (auto& in : rm.inputs) {
             const Node& e = *g.chains[in.chain].encoder;
             std::string p = e.str("encoder");
@@ -602,19 +611,24 @@ std::string scene_summary(const Scene& s, const std::vector<EncoderSubstitution>
                     if (sub.nodeId == e.id) p += " (instead of " + sub.from + ")";
             const json* brj = find_path(e.data, "global.bitrate");
             std::string br = brj && brj->is_string() ? brj->get<std::string>() : "";
-            if (auto v = opt(e, "crf"); !v.empty()) p += " CRF " + v;
-            else if (auto v2 = opt(e, "cq"); !v2.empty()) p += " CQ " + v2;
-            else if (auto v3 = opt(e, "qp"); !v3.empty()) p += " QP " + v3;
-            else if (auto v5 = opt(e, "global_quality"); !v5.empty()) p += " ICQ " + v5;
-            else if (auto v6 = opt(e, "qp_p"); !v6.empty()) p += " QP " + v6;
-            else if (auto v4 = opt(e, "profile"); !v4.empty() && p.starts_with("prores")) p += " profile " + v4;
-            if (!br.empty()) p += " " + br;
+            const double mb = e.media() == Media::Video ? size_target_mb(e) : 0;
+            if (mb > 0) limit = limit > 0 ? std::min(limit, mb) : mb;
+            if (mb == 0 || size_target_keeps_quality(e)) {
+                if (auto v = opt(e, "crf"); !v.empty()) p += " CRF " + v;
+                else if (auto v2 = opt(e, "cq"); !v2.empty()) p += " CQ " + v2;
+                else if (auto v3 = opt(e, "qp"); !v3.empty()) p += " QP " + v3;
+                else if (auto v5 = opt(e, "global_quality"); !v5.empty()) p += " ICQ " + v5;
+                else if (auto v6 = opt(e, "qp_p"); !v6.empty()) p += " QP " + v6;
+                else if (auto v4 = opt(e, "profile"); !v4.empty() && p.starts_with("prores")) p += " profile " + v4;
+            }
+            if (mb == 0 && !br.empty()) p += " " + br;
             std::string pf = e.str("pixelFormat");
             if (pf.find("10") != std::string::npos) p += " 10-bit";
             else if (pf.find("12") != std::string::npos) p += " 12-bit";
             parts.push_back(p);
         }
         parts.push_back(rm.muxer->str("format"));
+        if (limit > 0) parts.push_back(std::format("up to {} MB", limit));
         break;  // primary muxer only
     }
     std::string out;

@@ -12,7 +12,9 @@
 #include "util.h"
 #include "vuya420.h"
 
+#include <array>
 #include <atomic>
+#include <filesystem>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -90,7 +92,15 @@ struct MuxTarget {
     std::mutex mu;
     bool header_written = false;
     std::atomic<bool> dead{false};  // a non-fatal network output that failed or fell behind
+    struct OutputVersion {
+        bool exists = false;
+        std::array<uint64_t, 8> stamp{};
+        bool operator==(const OutputVersion&) const = default;
+    };
+    std::filesystem::path output_path, staging_dir, staging_path;
+    OutputVersion initial_output;
     bool created_file = false;
+    int64_t final_bytes = 0;  // retained under mu when the output closes
     // Network targets get their own writer thread, so a slow or stalled server
     // can't hold up the encoders (and with them every other output).
     std::unique_ptr<BoundedQueue<PacketPtr>> packets;
@@ -100,7 +110,7 @@ struct MuxTarget {
         if (packets) packets->close();
         if (writer.joinable()) writer.join();
     }
-    ~MuxTarget() { stop_writer(); }
+    ~MuxTarget();
 };
 
 struct ChainRt {
@@ -139,6 +149,8 @@ struct ChainRt {
         double secs = 0;      // the export's length
         int64_t bytes = 0;    // its packets so far
         double out_secs = 0;  // the media time they reach
+        int64_t max_rate = 0;  // preset limits for capped CRF, 0 = unset
+        int max_buf = 0;
     } steer;
     // Video timing totals in ms, logged when the export finishes; each is written by one thread.
     double push_wait_ms = 0;    // host thread: waiting for room in `queue`
@@ -149,6 +161,10 @@ struct ChainRt {
 };
 
 struct AudioIn {
+    AudioIn() = default;
+    AudioIn(const AudioIn&) = delete;
+    AudioIn& operator=(const AudioIn&) = delete;
+    ~AudioIn() { av_channel_layout_uninit(&layout); }
     rk_audio_info info{};
     AVChannelLayout layout{};
     std::string layout_str;
@@ -164,7 +180,7 @@ struct rk_export {
     std::string host_path;
     bool has_video = false;
     rk_stream_info video{};
-    std::vector<rk::AudioIn> audio_in;
+    std::deque<rk::AudioIn> audio_in;  // construct in place: AVChannelLayout may own a custom map
     std::vector<rk_chapter> chapters;
     std::vector<std::string> chapter_titles;
     uint32_t flags = 0;
@@ -179,7 +195,7 @@ struct rk_export {
     // actual / target ratio among the files with a size target (0 = none had one).
     double size_scale = 1.0;
     double size_over = 0;
-    bool redo_if_oversize = false;  // the caller encodes again: skip post-processing for an oversize result
+    bool redo_if_oversize = false;  // Transcode can retry a file-only job before post-processing
     // Transcode's GPU decoding device (not owned; it outlives the export), offered to an
     // encoder on the same kind of device: see share_decode_device in export.cpp.
     AVBufferRef* decode_device = nullptr;
@@ -194,6 +210,8 @@ struct rk_export {
     std::vector<std::unique_ptr<rk::ChainRt>> chains;
     std::vector<std::unique_ptr<rk::MuxTarget>> targets;
 
+    std::mutex publish_mu;  // cancellation stops at the publication commit point
+    bool publishing = false;
     std::atomic<bool> cancelled{false};
     std::atomic<bool> failed{false};
     std::atomic<bool> started{false};
@@ -213,7 +231,8 @@ namespace rk {
 // (Transcode's decoded frames) instead of the host formats in d->video.
 // pass / pass_dir: see rk_export::pass. decode_device: see rk_export::decode_device.
 rk_result export_begin(rk_context* ctx, const rk_export_desc* d, rk_export** out, AVPixelFormat native_fmt = AV_PIX_FMT_NONE, int pass = 0,
-                       const std::string& pass_dir = {}, AVBufferRef* decode_device = nullptr, double size_scale = 1.0);
+                       const std::string& pass_dir = {}, AVBufferRef* decode_device = nullptr, double size_scale = 1.0,
+                       const std::string& input_path = {});
 rk_result export_push_video(rk_export* ex, const rk_video_frame* f);
 rk_result export_push_frame(rk_export* ex, FramePtr f);  // one decoded frame, for every video chain
 rk_result export_push_audio_frame(rk_export* ex, uint32_t idx, FramePtr f);  // one converted fltp frame

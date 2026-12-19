@@ -229,6 +229,23 @@ TEST_CASE("errors: API misuse is refused, not crashed") {
     CHECK(rk_media_probe_json(ctx(), nullptr) == nullptr);
 }
 
+TEST_CASE("errors: short packed and chroma strides are rejected before reading the host buffer") {
+    for (auto format : {RK_PIX_BGRA8, RK_PIX_BGRA32F, RK_PIX_YUV420P8, RK_PIX_P010}) {
+        CAPTURE(format);
+        EncodeOpts o;
+        o.pix = format;
+        o.frames = 1;
+        o.frame = [format](const rk_stream_info&, int64_t, rk_video_frame& f) {
+            const int plane = format == RK_PIX_YUV420P8 || format == RK_PIX_P010 ? 1 : 0;
+            f.strides[plane] = -1;
+        };
+        auto r = encode(x264(), out_path("short-stride.mkv"), o);
+        REQUIRE_MESSAGE(r.begin == RK_OK, r.error);
+        CHECK(r.push == RK_E_INVALID_ARG);
+        CHECK(r.error.find("stride") != std::string::npos);
+    }
+}
+
 TEST_CASE("errors: pushing after cancel, finishing twice, destroying mid-export") {
     rk_scene* s = nullptr;
     REQUIRE(rk_scene_load_json(ctx(), x264().dump().c_str(), &s) == RK_OK);
@@ -244,6 +261,42 @@ TEST_CASE("errors: pushing after cancel, finishing twice, destroying mid-export"
     f.planes[0] = px.data(); f.strides[0] = 320 * 4;
 
     rk_export* ex = nullptr;
+    d.struct_size = offsetof(rk_export_desc, audio);
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_E_INVALID_ARG);
+    d.struct_size = sizeof d;
+    v.struct_size = offsetof(rk_stream_info, fps_num);
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_E_INVALID_ARG);
+    v.struct_size = sizeof v;
+    a.struct_size = offsetof(rk_audio_info, channels);
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_E_INVALID_ARG);
+    a.struct_size = sizeof a;
+    d.audio = nullptr;
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_E_INVALID_ARG);
+    CHECK(std::string(rk_context_last_error(ctx())).find("audio") != std::string::npos);
+    d.audio = &a;
+    d.chapter_count = 1;
+    CHECK(rk_export_begin(ctx(), &d, &ex) == RK_E_INVALID_ARG);
+    CHECK(std::string(rk_context_last_error(ctx())).find("chapter") != std::string::npos);
+    d.chapter_count = 0;
+
+    REQUIRE(rk_export_begin(ctx(), &d, &ex) == RK_OK);
+    rk_progress prefix{offsetof(rk_progress, encode_fps)};
+    prefix.frames_encoded = -1;
+    prefix.encode_fps = -1;
+    prefix.bytes_written = -1;
+    rk_export_get_progress(ex, &prefix);
+    CHECK(prefix.frames_encoded == 0);
+    CHECK(prefix.encode_fps == -1);
+    CHECK(prefix.bytes_written == -1);
+    f.struct_size = offsetof(rk_video_frame, planes);
+    CHECK(rk_export_push_video(ex, &f) == RK_E_INVALID_ARG);
+    f.struct_size = sizeof f;
+    const float sample = 0;
+    const float* missing_channel[] = {&sample, nullptr};
+    CHECK(rk_export_push_audio(ex, 0, missing_channel, 1) == RK_E_INVALID_ARG);
+    CHECK(std::string(rk_export_last_error(ex)).find("plane 1") != std::string::npos);
+    rk_export_destroy(ex);
+
     REQUIRE(rk_export_begin(ctx(), &d, &ex) == RK_OK);
     rk_video_frame no_plane{sizeof no_plane};  // a host bug: refused, not read from address 0
     no_plane.strides[0] = 320 * 4;
