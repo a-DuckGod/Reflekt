@@ -78,6 +78,7 @@ struct Options {
     std::filesystem::path work_dir;     // encodes go here (removed afterwards unless kept)
     std::filesystem::path library_dir;  // built-in presets; empty = none
     bool quick = false;                 // presets at 360 lines, fewer frames, no 4K
+    bool keep = false;                  // keep encoded test files in work_dir
     std::function<void(const json&)> on_event;  // progress: {"event":"plan"|"start"|"result",...}
     const std::atomic<bool>* cancel = nullptr;
 };

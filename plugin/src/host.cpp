@@ -39,8 +39,10 @@ std::string from_u16(const prUTF16Char* s) {
 }
 
 void copy_u16(const std::string& utf8, prUTF16Char* dst, size_t cap) {
+    if (!dst || cap == 0) return;
     std::u16string w = to_u16(utf8);
     size_t n = std::min(w.size(), cap - 1);
+    if (n < w.size() && n > 0 && w[n - 1] >= 0xD800 && w[n - 1] <= 0xDBFF) --n;  // don't split a surrogate pair
     memcpy(dst, w.data(), n * sizeof(char16_t));
     dst[n] = 0;
 }
@@ -224,6 +226,7 @@ std::vector<SceneEntry> scenes() {
     std::vector<SceneEntry> fresh;
     if (list.is_array())
         for (auto& j : list) {
+            if (!j.is_object()) continue;
             SceneEntry e;
             e.id = j.value("id", "");
             e.name = j.value("name", e.id);
@@ -264,9 +267,11 @@ SceneInfo inspect(const std::string& scene_json) {
     }
     json doc = json::parse(scene_json, nullptr, false);
     si.valid = true;
-    si.id = doc.value("id", "");
-    si.name = doc.value("name", "");
-    si.revision = doc.value("revision", 0LL);
+    if (doc.is_object()) {
+        si.id = doc.value("id", "");
+        si.name = doc.value("name", "");
+        si.revision = doc.value("revision", 0LL);
+    }
     si.summary = c.api.rk_scene_summary(sc);
     si.extension = c.api.rk_scene_primary_extension(sc);
     si.hints = json::parse(c.api.rk_scene_host_hints_json(sc), nullptr, false);
@@ -278,9 +283,10 @@ SceneInfo inspect(const std::string& scene_json) {
     json f = json::parse(c.api.rk_scene_validate_json(sc, nullptr, nullptr), nullptr, false);
     if (f.is_array())
         for (auto& x : f) {
-            if (x["severity"] == "error") {
+            if (!x.is_object()) continue;
+            if (x.value("severity", "") == "error") {
                 if (!si.errors++) si.firstError = x.value("message", "");
-            } else if (x["severity"] == "warning") {
+            } else if (x.value("severity", "") == "warning") {
                 si.warnings++;
             }
         }

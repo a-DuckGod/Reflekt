@@ -159,7 +159,8 @@ private:
     int64_t next_index_ = 0;      // next AE frame index expected
     int64_t frames_sent_ = 0;
     int64_t samples_sent_ = 0;    // sample frames pushed (per channel)
-    int64_t audio_origin_ = -1;   // AE's first chunk start: sample 0 of the file
+    bool have_audio_origin_ = false;
+    int64_t audio_origin_ = 0;    // AE's first chunk start: sample 0 of the file
     bool finished_ = false;
     std::string error_;
     mutable std::mutex mu_;

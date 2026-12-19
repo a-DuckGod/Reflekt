@@ -68,6 +68,7 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<std::string> titles;
     HANDLE mapping = nullptr;
     const uint8_t* frame_mem = nullptr;
+    size_t frame_mem_size = 0;
     bool has_video = false, has_audio = false;
     try {
         const json b = json::parse(payload.begin(), payload.end());
@@ -109,7 +110,9 @@ int wmain(int argc, wchar_t** argv) {
                 vi.has_alpha = v.value("alpha", 0);
                 vi.total_frames = v.value("total", (int64_t)-1);
                 mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, (L"Local\\" + base + L"-frame").c_str());
-                frame_mem = mapping ? static_cast<const uint8_t*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0)) : nullptr;
+                frame_mem_size = rkipc::frame_bytes((int)vi.pixel_format, vi.width, vi.height);
+                if (mapping && frame_mem_size)
+                    frame_mem = static_cast<const uint8_t*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, frame_mem_size));
                 if (!frame_mem) {
                     result = RK_E_INTERNAL;
                     error = "the encoder process could not open the shared frame memory";
@@ -153,6 +156,10 @@ int wmain(int argc, wchar_t** argv) {
     }
     rkipc::send_reply(video, result, error);
 
+    auto export_err = [&] {
+        const char* e = ex ? rk_export_last_error(ex) : nullptr;
+        return e ? std::string(e) : std::string();
+    };
     std::atomic<bool> done{false};
     if (result == RK_OK) {
         // Cancel arrives as an event, so it gets through while a push is waiting for queue room.
@@ -174,13 +181,14 @@ int wmain(int argc, wchar_t** argv) {
                 rkipc::AudioMsg m{};
                 memcpy(&m, p.data(), sizeof m);
                 rk_result r = RK_E_INVALID_ARG;
-                if (m.channels > 0 && m.samples > 0 && p.size() == sizeof m + (size_t)m.channels * m.samples * sizeof(float)) {
+                if (has_audio && m.channels == ai.channels && m.channels > 0 && m.samples > 0 &&
+                    p.size() == sizeof m + (size_t)m.channels * m.samples * sizeof(float)) {
                     planes.clear();
                     for (int c = 0; c < m.channels; ++c)
                         planes.push_back(reinterpret_cast<const float*>(p.data() + sizeof m) + (size_t)c * m.samples);
                     r = rk_export_push_audio(ex, 0, planes.data(), m.samples);
                 }
-                if (!rkipc::send_reply(audio, r, r == RK_OK ? std::string() : rk_export_last_error(ex))) break;
+                if (!rkipc::send_reply(audio, r, r == RK_OK ? std::string() : export_err())) break;
             }
             audio_done = true;
         });
@@ -190,18 +198,28 @@ int wmain(int argc, wchar_t** argv) {
             if (type == rkipc::Msg::PushVideo && payload.size() == sizeof(rkipc::VideoMsg)) {
                 rkipc::VideoMsg m{};
                 memcpy(&m, payload.data(), sizeof m);
+                rk_result r = RK_E_INVALID_ARG;
+                const int expected_planes = rkipc::plane_count((int)vi.pixel_format);
+                bool valid = has_video && frame_mem && m.planes == (uint32_t)expected_planes && m.planes <= 4;
                 rk_video_frame f{sizeof f};
                 f.pts = m.pts;
-                for (uint32_t p = 0; p < m.planes && p < 4; ++p) {
+                for (uint32_t p = 0; valid && p < m.planes; ++p) {
+                    const int row_bytes = rkipc::plane_row_bytes((int)vi.pixel_format, vi.width, (int)p);
+                    const int rows = rkipc::plane_rows((int)vi.pixel_format, vi.height, (int)p);
+                    if (m.strides[p] < row_bytes || m.offsets[p] > frame_mem_size ||
+                        (size_t)m.strides[p] * (size_t)rows > frame_mem_size - m.offsets[p]) {
+                        valid = false;
+                        break;
+                    }
                     f.planes[p] = frame_mem + m.offsets[p];
                     f.strides[p] = m.strides[p];
                 }
-                const rk_result r = rk_export_push_video(ex, &f);
-                if (!rkipc::send_reply(video, r, r == RK_OK ? std::string() : rk_export_last_error(ex))) break;
+                if (valid) r = rk_export_push_video(ex, &f);
+                if (!rkipc::send_reply(video, r, r == RK_OK ? std::string() : export_err())) break;
             } else if (type == rkipc::Msg::Finish) {
                 const rk_result r = rk_export_finish(ex);
                 finished = true;
-                rkipc::send_reply(video, r, r == RK_OK ? std::string() : rk_export_last_error(ex));
+                rkipc::send_reply(video, r, r == RK_OK ? std::string() : export_err());
                 break;
             } else {
                 break;

@@ -158,6 +158,7 @@ INT_PTR CALLBACK proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
             fill(dlg, *st);
             return TRUE;
         case WM_COMMAND:
+            if (!st) return FALSE;
             switch (LOWORD(wp)) {
                 case kCombo:
                     if (HIWORD(wp) == CBN_SELCHANGE) {

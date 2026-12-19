@@ -1,5 +1,6 @@
 #include "loudness.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -75,11 +76,11 @@ std::optional<Audio> read_wav(const std::filesystem::path& path, std::string& er
         err = "unsupported WAV layout";
         return std::nullopt;
     }
-    const int bytes = bits / 8;
-    if (!((format == 1 && (bytes == 2 || bytes == 3 || bytes == 4)) || (format == 3 && (bytes == 4 || bytes == 8)))) {
+    if (!((format == 1 && (bits == 16 || bits == 24 || bits == 32)) || (format == 3 && (bits == 32 || bits == 64)))) {
         err = "unsupported WAV sample size";
         return std::nullopt;
     }
+    const int bytes = bits / 8;
     Audio a;
     a.sample_rate = rate;
     const size_t frames = data_size / ((size_t)bytes * channels);
@@ -111,8 +112,9 @@ std::optional<Audio> read_wav(const std::filesystem::path& path, std::string& er
 
 double integrated_lufs(const Audio& a) {
     const int nch = (int)a.channels.size();
-    if (nch == 0 || a.sample_rate <= 0) return -HUGE_VAL;
-    const size_t n = a.channels[0].size();
+    if (nch == 0 || a.sample_rate < 10) return -HUGE_VAL;
+    size_t n = a.channels[0].size();
+    for (int ch = 1; ch < nch; ++ch) n = std::min(n, a.channels[ch].size());
     const size_t step = (size_t)a.sample_rate / 10;  // 100 ms: blocks of 400 ms overlap by 75 %
     if (n < step * 4) return -HUGE_VAL;
     // Mean square of the K-weighted signal per 100 ms step and channel.

@@ -244,6 +244,7 @@ prMALError validate_param_changed(Instance& in, exParamChangedRec* rec) {
 prMALError param_button(Instance& in, exParamButtonRec* rec) {
     const csSDK_uint32 exID = rec->exporterPluginID;
     if (strcmp(rec->buttonParamIdentifier, kRefreshParam) == 0) {
+        if (!in.params) return exportReturn_ErrMemory;
         invalidate_scenes();
         in.invalidate_inspect_cache();
         snapshot_selected(in, exID);
@@ -256,7 +257,7 @@ prMALError param_button(Instance& in, exParamButtonRec* rec) {
         HWND parent = in.window ? in.window->GetMainWindow() : nullptr;
         std::error_code ec;
         if (std::filesystem::exists(studio, ec)) {
-            std::wstring args = L"--scene " + std::filesystem::path(to_u16(si.id)).wstring();
+            std::wstring args = si.id.empty() ? std::wstring() : L"--scene " + std::filesystem::path(to_u16(si.id)).wstring();
             // Premiere is in front: let Studio (a new process, or the running one it hands over to) come forward.
             AllowSetForegroundWindow(ASFW_ANY);
             ShellExecuteW(parent, L"open", studio.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);

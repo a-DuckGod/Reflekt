@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <climits>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -102,9 +103,11 @@ inline int plane_row_bytes(int pix, int width, int plane) {
     return 0;
 }
 inline size_t frame_bytes(int pix, int width, int height) {
-    size_t n = 0;
-    for (int p = 0; p < plane_count(pix); ++p) n += (size_t)plane_row_bytes(pix, width, p) * plane_rows(pix, height, p);
-    return n;
+    // Row strides are signed ints and VideoMsg uses 32-bit offsets.
+    if (width <= 0 || height <= 0 || width > INT_MAX / 16 || height == INT_MAX) return 0;
+    uint64_t n = 0;
+    for (int p = 0; p < plane_count(pix); ++p) n += (uint64_t)plane_row_bytes(pix, width, p) * plane_rows(pix, height, p);
+    return n <= UINT32_MAX ? (size_t)n : 0;
 }
 
 }  // namespace rkipc

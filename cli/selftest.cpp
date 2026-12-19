@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -635,7 +636,10 @@ std::vector<Check> plan(rk_context* ctx, const Options& o) {
                     if (!d["options"].contains(k)) return 0;
                     const json& v = d["options"][k];
                     const std::string t = v.is_string() ? v.get<std::string>() : v.dump();
-                    return t == "-2" ? -2 : !t.empty() && std::all_of(t.begin(), t.end(), ::isdigit) ? std::stoi(t) : 0;
+                    int value = 0;
+                    const auto end = t.data() + t.size();
+                    auto parsed = std::from_chars(t.data(), end, value);
+                    return parsed.ec == std::errc{} && parsed.ptr == end && (value == -2 || value > 0) ? value : 0;
                 };
                 scaled = true;
                 scale_w = num("w");
@@ -890,9 +894,10 @@ Result run_check(rk_context* ctx, const Check& c, const Options& o) {
     const std::string out = u8str(out_path);
     if (c.batch > 0) {
         std::vector<std::string> bad, files;
+        const std::string ext = u8str(out_path.extension());
         for (int i = 1; i <= c.batch && bad.empty(); ++i) {
             const fs::path src = o.work_dir / u8path(c.id + " source " + std::to_string(i) + ".mp4");
-            const fs::path dst = o.work_dir / u8path(c.id + " " + std::to_string(i) + "." + u8str(out_path.extension()).substr(1));
+            const fs::path dst = o.work_dir / u8path(c.id + " " + std::to_string(i) + (ext.empty() ? ".mp4" : ext));
             fs::remove(dst, ec);
             files.push_back(u8str(src));
             files.push_back(u8str(dst));
@@ -918,7 +923,8 @@ Result run_check(rk_context* ctx, const Check& c, const Options& o) {
         } else {
             for (auto& b : bad) r.detail += (r.detail.empty() ? "" : "; ") + b;
         }
-        for (auto& f : files) fs::remove(u8path(f), ec);
+        if (!o.keep)
+            for (auto& f : files) fs::remove(u8path(f), ec);
         r.seconds = std::round(std::chrono::duration<double>(clk::now() - t0).count() * 100) / 100;
         return r;
     }
@@ -967,7 +973,7 @@ Result run_check(rk_context* ctx, const Check& c, const Options& o) {
         r.detail = std::string("the self-test hit an error: ") + ex.what();
     }
     r.seconds = std::round(std::chrono::duration<double>(clk::now() - t0).count() * 100) / 100;
-    fs::remove(out_path, ec);  // a few hundred MB in all otherwise
+    if (!o.keep) fs::remove(out_path, ec);  // a few hundred MB in all otherwise
     return r;
 }
 
@@ -1098,10 +1104,10 @@ json system_info(rk_context* ctx) {
         }
     }
     j["adobe"] = adobe;
-    const fs::path prm = adobe_dir / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "Reflekt" / "Reflekt.prm";
-    j["exporterInstalled"] = fs::exists(prm, ec);
-    const fs::path aex = adobe_dir / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "Reflekt" / "ReflektAE.aex";
-    if (fs::exists(aex, ec)) j["afterEffectsModuleInstalled"] = true;
+    const fs::path media_core = adobe_dir / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "Reflekt";
+    j["exporterInstalled"] = fs::exists(media_core / "Reflekt.prm", ec);
+    if (fs::exists(media_core / "Reflekt.aex", ec) || fs::exists(media_core / "ReflektAE.aex", ec))
+        j["afterEffectsModuleInstalled"] = true;
 #endif
     // Only what describes the PC: the FFmpeg folder is under the install folder, which can
     // hold the user's name, and the configuration line is long and the same for every build.
@@ -1117,8 +1123,14 @@ json report_json(rk_context* ctx, const std::vector<Result>& results, const json
     r["reflekt"] = REFLEKT_VERSION;
     r["selfTestFormat"] = 1;
     std::time_t now = std::time(nullptr);
+    std::tm utc{};
+#ifdef _WIN32
+    gmtime_s(&utc, &now);
+#else
+    gmtime_r(&now, &utc);
+#endif
     char when[32];
-    std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&now));
+    std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &utc);
     r["finishedAt"] = when;
     r["mode"] = quick ? "quick" : "full";
     r["seconds"] = std::round(seconds);
@@ -1308,14 +1320,22 @@ bool write_zip(const fs::path& zip_path, const json& report, const fs::path& log
     std::sort(logs.begin(), logs.end(), [](auto& a, auto& b) { return a.first > b.first; });
     size_t used = 0, skipped = 0;
     for (auto& [when, p] : logs) {
-        std::string text = read_text(p);
         if (used >= max_log_bytes) {
             ++skipped;
             continue;
         }
-        if (used + text.size() > max_log_bytes) text = "[... the start of this log is left out ...]\n" + text.substr(text.size() - (max_log_bytes - used));
+        // Redact before truncating so a cut never splits a profile path and leaves the user name behind.
+        std::string text = redact(read_text(p), dirs);
+        const size_t remaining = max_log_bytes - used;
+        if (text.size() > remaining) {
+            const std::string marker = "[... the start of this log is left out ...]\n";
+            const std::string prefix = remaining > marker.size() ? marker : "";
+            size_t cut = text.size() - (remaining - prefix.size());
+            while (cut < text.size() && ((unsigned char)text[cut] & 0xC0) == 0x80) ++cut;  // don't split UTF-8
+            text = prefix + text.substr(cut);
+        }
         used += text.size();
-        z.add("logs/" + u8str(p.filename()), redact(text, dirs));
+        z.add("logs/" + u8str(p.filename()), text);
     }
     if (skipped) z.add("logs/README.txt", std::to_string(skipped) + " older log file(s) were left out to keep this zip small.\n");
     return z.save(zip_path, err);

@@ -5,6 +5,7 @@
 
 #include "host.h"
 
+#include <atomic>
 #include <mutex>
 #include <string>
 
@@ -44,9 +45,8 @@ private:
     unsigned char* frame_ = nullptr;
     size_t frame_bytes_ = 0;
     int pix_ = 0, width_ = 0, height_ = 0;
-    std::wstring output_;      // the host's output path, removed if the process dies mid-export
-    unsigned long long started_at_ = 0;
-    bool finished_ = false, lost_ = false;
+    bool finished_ = false;
+    std::atomic<bool> lost_{false};
     std::mutex mu_;
     std::string error_;
 };

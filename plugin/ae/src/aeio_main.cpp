@@ -130,7 +130,8 @@ struct Job {
     Export ex;
     SampleFormat sample_format = SampleFormat::F32;
     double sample_rate = 48000;
-    int64_t first_frame = -1;  // AE's first frame index: frame 0 of the file
+    bool have_first_frame = false;
+    int64_t first_frame = 0;   // AE's first frame index: frame 0 of the file
     std::string path;
     bool reported = false;     // an error was shown already: EndAdding doesn't show it again
 };
@@ -185,7 +186,18 @@ void set_depth_for_scene(AEGP_SuiteHandler& s, AEIO_OutSpecH outH, const SceneIn
 
 // ---------------------------------------------------------------- output callbacks
 
-A_Err InitOutputSpec(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_Boolean* user_interacted) {
+// Never let a C++ or AEGP_SuiteHandler exception cross into After Effects.
+A_Err callback_error() noexcept {
+    try {
+        throw;  // called only from a callback's catch block
+    } catch (A_Err e) {
+        return e;
+    } catch (...) {
+        return A_Err_GENERIC;
+    }
+}
+
+A_Err InitOutputSpec(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_Boolean* user_interacted) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     *user_interacted = FALSE;
     // AE hands over the options it saved (project, template), or nothing for a new module.
@@ -208,21 +220,27 @@ A_Err InitOutputSpec(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_Boolean* user_int
     // module keeps the depth the user chose.
     if (fresh_module) set_depth_for_scene(s, outH, inspect(o.scene_json));
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
-A_Err GetFlatOutputOptions(AEIO_BasicData* bd, AEIO_OutSpecH outH, AEIO_Handle* flat) {
+A_Err GetFlatOutputOptions(AEIO_BasicData* bd, AEIO_OutSpecH outH, AEIO_Handle* flat) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     return new_options_handle(s, spec_options(s, outH), flat);
+} catch (...) {
+    return callback_error();
 }
 
-A_Err DisposeOutputOptions(AEIO_BasicData* bd, void* optionsPV) {
+A_Err DisposeOutputOptions(AEIO_BasicData* bd, void* optionsPV) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     if (optionsPV) s.MemorySuite()->AEGP_FreeMemHandle(static_cast<AEIO_Handle>(optionsPV));
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
 A_Err UserOptionsDialog(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto /*const PF_EffectWorld* sample0*/,
-                        A_Boolean* user_interacted) {
+                        A_Boolean* user_interacted) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     *user_interacted = FALSE;
     HWND main = nullptr;
@@ -236,9 +254,11 @@ A_Err UserOptionsDialog(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto /*const PF_
     set_depth_for_scene(s, outH, inspect(o.scene_json));
     *user_interacted = TRUE;
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
-A_Err GetOutputInfo(AEIO_BasicData* bd, AEIO_OutSpecH outH, AEIO_Verbiage* v) {
+A_Err GetOutputInfo(AEIO_BasicData* bd, AEIO_OutSpecH outH, AEIO_Verbiage* v) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     Options o = spec_options(s, outH);
     SceneInfo si = inspect_cached(scene_json(o));
@@ -262,11 +282,13 @@ A_Err GetOutputInfo(AEIO_BasicData* bd, AEIO_OutSpecH outH, AEIO_Verbiage* v) {
             sub += "\n" + advice;
     copy_str(v->sub_type, sizeof v->sub_type, sub);
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
 A_Err OutputInfoChanged(AEIO_BasicData*, AEIO_OutSpecH) { return A_Err_NONE; }
 
-A_Err StartAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) {
+A_Err StartAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     if (!core().ok()) {
         report(s, core().error);
@@ -353,10 +375,12 @@ A_Err StartAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) {
     std::lock_guard lk(g_jobs_mu);
     g_jobs[outH] = job;
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
 A_Err AddFrame(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long frame_index, A_long frames, auto wP, auto /*origin0*/,
-               A_Boolean /*was_compressed*/, auto /*inter0*/) {
+               A_Boolean /*was_compressed*/, auto /*inter0*/) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     auto job = job_for(outH);
     if (!job || !wP) return AEIO_Err_INAPPROPRIATE_ACTION;
@@ -366,7 +390,10 @@ A_Err AddFrame(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long frame_index, A_lon
     AEIO_AlphaLabel label{};
     s.IOOutSuite()->AEGP_GetOutSpecAlphaLabel(outH, &label);
     const AlphaMode mode = label.alpha == AEIO_Alpha_STRAIGHT ? AlphaMode::Straight : AlphaMode::Premultiplied;
-    if (job->first_frame < 0) job->first_frame = frame_index;
+    if (!job->have_first_frame) {
+        job->first_frame = frame_index;
+        job->have_first_frame = true;
+    }
     rk_result r = job->ex.add_frame(frame_index - job->first_frame, frames, wP->data, wP->rowbytes, (int)wP->width,
                                     (int)wP->height, d, mode);
     if (r != RK_OK) {
@@ -375,9 +402,11 @@ A_Err AddFrame(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long frame_index, A_lon
         return r == RK_E_IO ? AEIO_Err_DISK_FULL : AEIO_Err_INAPPROPRIATE_ACTION;
     }
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
-A_Err AddSoundChunk(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto start, A_u_long num_samples, auto data) {
+A_Err AddSoundChunk(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto start, A_u_long num_samples, auto data) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     auto job = job_for(outH);
     if (!job) return AEIO_Err_INAPPROPRIATE_ACTION;
@@ -389,9 +418,11 @@ A_Err AddSoundChunk(AEIO_BasicData* bd, AEIO_OutSpecH outH, auto start, A_u_long
         return AEIO_Err_INAPPROPRIATE_ACTION;
     }
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
-A_Err EndAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) {
+A_Err EndAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) try {
     AEGP_SuiteHandler s(bd->pica_basicP);
     std::shared_ptr<Job> job;
     {
@@ -411,6 +442,8 @@ A_Err EndAdding(AEIO_BasicData* bd, AEIO_OutSpecH outH, A_long /*flags*/) {
     core().log(RK_LOG_INFO, "After Effects render finished: " + std::to_string(job->ex.frames_sent()) + " frame(s) to " +
                                 job->path);
     return A_Err_NONE;
+} catch (...) {
+    return callback_error();
 }
 
 A_Err GetDepths(AEIO_BasicData*, AEIO_OutSpecH, AEIO_SupportedDepthFlags* which) {
@@ -436,7 +469,7 @@ constexpr auto nothing = [](auto...) -> A_Err { return A_Err_NONE; };
 }  // namespace
 
 extern "C" __declspec(dllexport) A_Err EntryPointFunc(struct SPBasicSuite* pica_basicP, A_long /*major*/, A_long /*minor*/,
-                                          AEGP_PluginID plugin_id, AEGP_GlobalRefcon* /*global_refcon*/) {
+                                          AEGP_PluginID plugin_id, AEGP_GlobalRefcon* /*global_refcon*/) try {
     g_plugin_id = plugin_id;
     AEGP_SuiteHandler s(pica_basicP);
 
@@ -530,4 +563,6 @@ extern "C" __declspec(dllexport) A_Err EntryPointFunc(struct SPBasicSuite* pica_
             return A_Err_NONE;  // `left` goes here: each Export cancels and removes its partial file
         }, nullptr);
     return err;
+} catch (...) {
+    return callback_error();
 }

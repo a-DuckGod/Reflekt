@@ -1,5 +1,6 @@
 #include "synth.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -133,7 +134,10 @@ void render(const rk_stream_info& in, int64_t n, VideoBuffer& buf, int x0, int x
 }  // namespace
 
 void make_video_frame(const rk_stream_info& in, int64_t n, VideoBuffer& buf, rk_video_frame& out) {
+    memset(&out, 0, sizeof out);
+    out.struct_size = sizeof out;
     const int w = in.width, h = in.height;
+    if (w <= 0 || h <= 0) return;
     // Background is rendered once per format/size and copied each frame; only
     // the moving bar and the counter strip are redrawn.
     if (buf.w != w || buf.h != h || buf.fmt != in.pixel_format) {
@@ -150,11 +154,12 @@ void make_video_frame(const rk_stream_info& in, int64_t n, VideoBuffer& buf, rk_
     int bar_end = bar + w / 32 + 2;
     if (bar_end > w) bar_end = w;
     render(in, n, buf, bar, bar_end, 0, h);
-    render(in, n, buf, 0, w, 0, ((h / 16) + 1) & ~1);
+    render(in, n, buf, 0, w, 0, std::min(h, ((h / 16) + 1) & ~1));
 
-    memset(&out, 0, sizeof out);
-    out.struct_size = sizeof out;
-    out.pts = n * ((int64_t)in.fps_den * in.timebase_den) / ((int64_t)in.fps_num * in.timebase_num);
+    if (in.fps_num > 0 && in.timebase_num > 0)
+        out.pts = n * ((int64_t)in.fps_den * in.timebase_den) / ((int64_t)in.fps_num * in.timebase_num);
+    else
+        out.pts = n;
     for (int p = 0; p < 3; ++p) {
         out.planes[p] = buf.planes[p].empty() ? nullptr : buf.planes[p].data();
         out.strides[p] = buf.strides[p];
@@ -162,6 +167,10 @@ void make_video_frame(const rk_stream_info& in, int64_t n, VideoBuffer& buf, rk_
 }
 
 void make_audio(int channels, int sample_rate, int64_t first, int count, std::vector<std::vector<float>>& planes) {
+    if (channels <= 0 || count <= 0 || sample_rate <= 0) {
+        planes.clear();
+        return;
+    }
     planes.resize(channels);
     for (int c = 0; c < channels; ++c) {
         planes[c].resize(count);

@@ -278,7 +278,7 @@ TEST_CASE("self-test zip: summary, report, system info and redacted logs") {
     size_t log_bytes = 0;
     for (auto& [name, body] : entries)
         if (name.rfind("logs/", 0) == 0 && name != "logs/README.txt") log_bytes += body.size();
-    CHECK(log_bytes <= 3000 + 64);
+    CHECK(log_bytes <= 3000);
     CHECK(selftest::zip_name("0.3.3").rfind("Reflekt self-test 0.3.3 ", 0) == 0);
 }
 
@@ -306,6 +306,89 @@ TEST_CASE("self-test: a stopped run says so, and names the checks that didn't ru
     CHECK(summary.find("Didn't run (the self-test was stopped)") != std::string::npos);
     CHECK(summary.find(not_run.back()) != std::string::npos);
     CHECK(json::parse(report.dump())["notRun"].size() == planned - 3);
+}
+
+TEST_CASE("self-test: --keep preserves encoded test files and missing zip folders are created") {
+    NoGraphicsCard none;
+    auto o = options();
+    auto plan = selftest::plan(th::ctx(), o);
+    const auto& c = find(plan, "size-small");
+    const fs::path expected_file = o.work_dir / u8p(c.file);
+
+    o.keep = true;
+    auto kept = selftest::run_check(th::ctx(), c, o);
+    REQUIRE_MESSAGE(kept.status == selftest::Status::Pass, kept.detail);
+    CHECK(fs::exists(expected_file));
+
+    o.keep = false;
+    auto cleaned = selftest::run_check(th::ctx(), c, o);
+    REQUIRE_MESSAGE(cleaned.status == selftest::Status::Pass, cleaned.detail);
+    CHECK_FALSE(fs::exists(expected_file));
+
+    // Writer::save creates missing parent folders.
+    zipw::Writer w;
+    w.add("a.txt", "ok");
+    const fs::path nested = th::out_dir() / "selftest-nested" / "sub" / "out.zip";
+    std::error_code ec;
+    fs::remove_all(th::out_dir() / "selftest-nested", ec);
+    std::string err;
+    REQUIRE_MESSAGE(w.save(nested, err), err);
+    CHECK(fs::exists(nested));
+}
+
+TEST_CASE("self-test zip: redacts profile path even when a log is truncated mid-path") {
+    const auto dirs = selftest::profile_dirs();
+    if (dirs.empty()) return;
+    const std::string home = dirs[0];
+    const fs::path logs = th::out_dir() / "selftest-redact-trunc";
+    fs::remove_all(logs);
+    fs::create_directories(logs);
+    // The old truncation order would cut off just the first byte of the profile path.
+    std::string line = std::string(95, 'x') + home + "\\Desktop\\secret.mp4\n" + std::string(60, 'y');
+    std::ofstream(logs / "trunc.log", std::ios::binary) << line;
+    const fs::path zip = u8p(th::out_path("selftest-redact-trunc.zip"));
+    json report = {{"reflekt", "0.0.0"}, {"mode", "quick"}, {"finishedAt", "2026-01-01T00:00:00Z"},
+                   {"seconds", 1}, {"summary", {{"passed", 0}, {"failed", 0}, {"skipped", 0}, {"total", 0}}},
+                   {"system", json::object()}, {"hardwareEncoders", json::array()}, {"checks", json::array()}};
+    std::string err;
+    const size_t budget = line.size() - 96;
+    REQUIRE_MESSAGE(selftest::write_zip(zip, report, logs, err, budget), err);
+    auto entries = unzip(slurp(zip));
+    REQUIRE(entries.count("logs/trunc.log"));
+    CHECK(entries["logs/trunc.log"].size() <= budget);
+    CHECK(entries["logs/trunc.log"].find(std::string(20, 'y')) != std::string::npos);
+    CHECK(entries["logs/trunc.log"].find(home) == std::string::npos);
+    // Also make sure the trailing user-name segment wasn't left unredacted after truncation.
+    const size_t slash = home.find_last_of("\\/");
+    if (slash != std::string::npos && home.size() - slash > 3) {
+        const std::string user = home.substr(slash + 1);
+        CHECK(entries["logs/trunc.log"].find(user + "\\Desktop") == std::string::npos);
+    }
+}
+
+TEST_CASE("self-test loudness meter: rejects bad sample sizes and handles tiny rates or uneven channels") {
+    loudness::Audio bad_rate;
+    bad_rate.sample_rate = 5;  // step = 5 / 10 == 0 previously divided by zero
+    bad_rate.channels = {std::vector<float>(100, 0.5f)};
+    CHECK(std::isinf(loudness::integrated_lufs(bad_rate)));
+
+    loudness::Audio uneven;
+    uneven.sample_rate = 48000;
+    uneven.channels = {std::vector<float>(48000, 0.1f), std::vector<float>(100, 0.1f)};
+    CHECK(std::isinf(loudness::integrated_lufs(uneven)));
+
+    // 20-bit PCM WAV must be rejected rather than misread as 16-bit.
+    const fs::path p = u8p(th::out_path("selftest-20bit.wav"));
+    {
+        std::ofstream f(p, std::ios::binary);
+        auto u32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
+        auto u16 = [&](uint16_t v) { f.write((const char*)&v, 2); };
+        f.write("RIFF", 4); u32(44); f.write("WAVEfmt ", 8);
+        u32(16); u16(1); u16(1); u32(48000); u32(96000); u16(2); u16(20);
+        f.write("data", 4); u32(8); u32(0); u32(0);
+    }
+    std::string err;
+    CHECK_FALSE(loudness::read_wav(p, err).has_value());
 }
 
 // The whole self-test as a tester runs it, printed; minutes long, so only on request:

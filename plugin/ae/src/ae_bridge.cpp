@@ -161,7 +161,7 @@ void shuffle_row8(const uint8_t* s, uint8_t* d, int w, bool opaque) {
     }
 }
 void shuffle_row16(const uint16_t* s, uint16_t* d, int w, bool opaque) {
-    const __m128i max = _mm_set1_epi16((short)32768);
+    const __m128i max = _mm_set1_epi16(INT16_MIN);
     // Lanes 3 and 7 hold the alpha.
     const __m128i amask = _mm_setr_epi16(0, 0, 0, -1, 0, 0, 0, -1);
     int x = 0;
@@ -379,6 +379,10 @@ std::string Export::error() const {
 rk_result Export::begin(const CoreFns& fns, rk_context* ctx, rk_scene* scene, const ExportSpec& spec) {
     std::lock_guard lk(mu_);
     if (ex_ || !fns.begin || !scene) return RK_E_INVALID_ARG;
+    if (spec.video && (spec.width <= 0 || spec.height <= 0 || spec.fps.num <= 0 || spec.fps.den <= 0)) {
+        error_ = "invalid video dimensions or frame rate";
+        return RK_E_INVALID_ARG;
+    }
     f_ = fns;
     spec_ = spec;
     if (spec_.channels < 1 || spec_.channels > 2) spec_.channels = 2;
@@ -429,7 +433,7 @@ rk_result Export::begin(const CoreFns& fns, rk_context* ctx, rk_scene* scene, co
         return r;
     }
     ex_ = ex;
-    frame_.assign((size_t)spec_.width * spec_.height * bytes_per_pixel(spec_.depth), 0);
+    if (spec_.video) frame_.assign((size_t)spec_.width * spec_.height * bytes_per_pixel(spec_.depth), 0);
     return RK_OK;
 }
 
@@ -506,7 +510,10 @@ rk_result Export::add_audio(int64_t start_sample, const void* data, SampleFormat
     std::lock_guard lk(mu_);
     if (!ex_ || finished_) return RK_E_INVALID_ARG;
     if (!spec_.audio || !spec_.audio_from_host || !data || frames == 0) return RK_OK;
-    if (audio_origin_ < 0) audio_origin_ = start_sample;
+    if (!have_audio_origin_) {
+        audio_origin_ = start_sample;
+        have_audio_origin_ = true;
+    }
     const size_t ch = (size_t)spec_.channels;
     const int64_t start = start_sample - audio_origin_;
     const int64_t accepted = samples_sent_ + (int64_t)((queued_.size() - head_) / ch);  // samples taken so far
@@ -561,6 +568,7 @@ rk_result Export::finish() {
         r = push_silence(video_samples() - samples_sent_);
     finished_ = true;
     if (r == RK_OK) r = fail(f_.finish(ex_));
+    else if (f_.cancel) f_.cancel(ex_);
     return r;
 }
 

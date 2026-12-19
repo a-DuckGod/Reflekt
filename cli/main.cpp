@@ -20,7 +20,9 @@
 #include <shellapi.h>
 
 #include <atomic>
+#include <charconv>
 #include <chrono>
+#include <string_view>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -122,6 +124,16 @@ Args parse(int argc, char** argv) {
         exit(2);
     }
     a.cmd = argv[1];
+    auto number = [](const std::string& flag, std::string_view text, auto minimum) {
+        decltype(minimum) value{};
+        const auto end = text.data() + text.size();
+        auto parsed = std::from_chars(text.data(), end, value);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || value < minimum) {
+            fprintf(stderr, "invalid value '%.*s' for %s\n", (int)text.size(), text.data(), flag.c_str());
+            exit(2);
+        }
+        return value;
+    };
     for (int i = 2; i < argc; ++i) {
         std::string s = argv[i];
         auto next = [&]() -> std::string {
@@ -131,9 +143,19 @@ Args parse(int argc, char** argv) {
         if (s == "-o") a.out = next();
         else if (s == "-i") a.input = next();
         else if (s == "--out") a.out_json = next();
-        else if (s == "--frames") a.frames = std::stoi(next());
-        else if (s == "--size") { auto v = next(); sscanf(v.c_str(), "%dx%d", &a.w, &a.h); }
-        else if (s == "--fps") { auto v = next(); if (sscanf(v.c_str(), "%d/%d", &a.fps_n, &a.fps_d) != 2) a.fps_d = 1; }
+        else if (s == "--frames") a.frames = number(s, next(), 0);
+        else if (s == "--size") {
+            const auto v = next();
+            const auto x = v.find('x');
+            if (x == std::string::npos) { fprintf(stderr, "invalid --size '%s' (expected WxH)\n", v.c_str()); exit(2); }
+            a.w = number(s, v.substr(0, x), 1);
+            a.h = number(s, v.substr(x + 1), 1);
+        } else if (s == "--fps") {
+            const auto v = next();
+            const auto slash = v.find('/');
+            a.fps_n = number(s, v.substr(0, slash), 1);
+            a.fps_d = slash == std::string::npos ? 1 : number(s, v.substr(slash + 1), 1);
+        }
         else if (s == "--pix") {
             static const std::map<std::string, rk_pixel_format> m = {{"bgra8", RK_PIX_BGRA8}, {"bgra16", RK_PIX_BGRA16}, {"bgra32f", RK_PIX_BGRA32F},
                 {"vuya8", RK_PIX_VUYA8}, {"vuya32f", RK_PIX_VUYA32F}, {"yuv420p", RK_PIX_YUV420P8}, {"yuv420p10", RK_PIX_YUV420P10}, {"p010", RK_PIX_P010}};
@@ -141,17 +163,22 @@ Args parse(int argc, char** argv) {
             if (!m.count(v)) { fprintf(stderr, "unknown --pix %s\n", v.c_str()); exit(2); }
             a.pix = m.at(v);
         }
-        else if (s == "--field") a.field = next() == "tff" ? RK_FIELD_TFF : RK_FIELD_BFF;
+        else if (s == "--field") {
+            auto v = next();
+            if (v == "tff") a.field = RK_FIELD_TFF;
+            else if (v == "bff") a.field = RK_FIELD_BFF;
+            else { fprintf(stderr, "unknown --field '%s' (expected tff or bff)\n", v.c_str()); exit(2); }
+        }
         else if (s == "--range") a.range = next();
         else if (s == "--matrix") a.matrix = next();
         else if (s == "--primaries") a.primaries = next();
         else if (s == "--trc") a.trc = next();
         else if (s == "--audio") a.audio = next();
-        else if (s == "--audio-tracks") a.tracks = std::stoi(next());
-        else if (s == "--rate") a.rate = std::stoi(next());
-        else if (s == "--chapters") a.chapters = std::stoi(next());
+        else if (s == "--audio-tracks") a.tracks = number(s, next(), 0);
+        else if (s == "--rate") a.rate = number(s, next(), 1);
+        else if (s == "--chapters") a.chapters = number(s, next(), 0);
         else if (s == "--null") a.null_out = true;
-        else if (s == "--cancel-after") a.cancel_after = std::stoll(next());
+        else if (s == "--cancel-after") a.cancel_after = number(s, next(), 0LL);
         else if (s == "--ffmpeg-dir") a.ffmpeg_dir = next();
         else if (s == "--log-file") a.log_file = true;
         else if (s == "--reprobe") a.reprobe = true;
@@ -341,8 +368,10 @@ int self_test() {
     int argc = 0;
     LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::vector<std::string> args;
-    for (int i = 2; i < argc; ++i) args.push_back(utf8(wargv[i]));
-    LocalFree(wargv);
+    if (wargv) {
+        for (int i = 2; i < argc; ++i) args.push_back(utf8(wargv[i]));
+        LocalFree(wargv);
+    }
     bool quick = false, keep = false;
     fs::path out_dir;
     for (size_t i = 0; i < args.size(); ++i) {
@@ -386,6 +415,7 @@ int self_test() {
     if (!keep) fs::remove_all(root, ec);
     selftest::Options o;
     o.quick = quick;
+    o.keep = keep;
     o.cancel = &g_cancel;
     o.work_dir = root / std::to_string(GetCurrentProcessId());
     fs::create_directories(o.work_dir, ec);
@@ -481,26 +511,31 @@ int main(int argc, char** argv) {
     } else if (a.cmd == "caps") {
         const char* j = rk_context_capabilities_json(ctx, a.reprobe);
         if (a.out_json.empty()) printf("%s\n", j);
-        else std::ofstream(a.out_json, std::ios::binary) << j;
+        else {
+            std::ofstream f(u8path(a.out_json), std::ios::binary);
+            f << j;
+            f.close();
+            if (!f) {
+                fprintf(stderr, "cannot write %s\n", a.out_json.c_str());
+                rc = 3;
+            }
+        }
     } else if (a.cmd == "hw") {
         auto t0 = std::chrono::steady_clock::now();
         std::string caps = rk_context_capabilities_json(ctx, 1);
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        // Minimal scan of the JSON without pulling a JSON library into the CLI.
-        size_t pos = 0;
-        while ((pos = caps.find("\"hardware\":true", pos)) != std::string::npos) {
-            size_t start = caps.rfind("{\"name\":\"", pos);
-            size_t name_end = caps.find('"', start + 9);
-            std::string name = caps.substr(start + 9, name_end - start - 9);
-            size_t u = caps.find("\"usable\":", pos);
-            bool usable = caps.compare(u + 9, 4, "true") == 0;
-            std::string reason;
-            if (!usable) {
-                size_t rs = caps.find("\"reason\":\"", u);
-                if (rs != std::string::npos && rs < caps.find("\"options\"", u)) reason = caps.substr(rs + 10, caps.find('"', rs + 10) - rs - 10);
+        const auto catalog = selftest::json::parse(caps, nullptr, false);
+        if (!catalog.contains("encoders") || !catalog["encoders"].is_array()) {
+            fprintf(stderr, "could not read the encoder list\n");
+            rc = 3;
+        } else {
+            for (const auto& encoder : catalog["encoders"]) {
+                if (!encoder.is_object() || !encoder.value("hardware", false)) continue;
+                const auto name = encoder.value("name", "");
+                const bool usable = encoder.value("usable", false);
+                const auto reason = encoder.value("reason", "");
+                printf("%-20s %s %s\n", name.c_str(), usable ? "\x1b[32musable\x1b[0m     " : "\x1b[31munavailable\x1b[0m", reason.c_str());
             }
-            printf("%-20s %s %s\n", name.c_str(), usable ? "\x1b[32musable\x1b[0m     " : "\x1b[31munavailable\x1b[0m", reason.c_str());
-            pos = u;
         }
         printf("(capability scan incl. live HW probes: %.0f ms)\n", ms);
     } else if (a.cmd == "validate") {
@@ -531,7 +566,7 @@ int main(int argc, char** argv) {
         }
     } else if (a.cmd == "transcode") {
         rk_scene* s = nullptr;
-        if (a.scene.empty() || a.input.empty() || a.out.empty()) {
+        if (a.scene.empty() || a.input.empty() || (a.out.empty() && !a.null_out)) {
             fputs(kUsage, stderr);
             rc = 2;
         } else if (rk_scene_load_json(ctx, read_file(a.scene).c_str(), &s) != RK_OK) {
@@ -546,6 +581,7 @@ int main(int argc, char** argv) {
             rk_transcode* t = nullptr;
             auto t0 = std::chrono::steady_clock::now();
             if (rk_transcode_start(ctx, &d, &t) != RK_OK) {
+                fprintf(stderr, "transcode: %s\n", rk_context_last_error(ctx));
                 rc = 3;
             } else {
                 rk_result wr = rk_transcode_wait(t);
@@ -573,7 +609,10 @@ int main(int argc, char** argv) {
     } else if (a.cmd == "store-list") {
         printf("%s\n", rk_store_list_json(ctx));
     } else if (a.cmd == "approve") {
-        if (rk_store_set_destination_trusted(ctx, a.scene.c_str(), a.input.c_str(), 1) != RK_OK) {
+        if (a.scene.empty() || a.input.empty()) {
+            fputs(kUsage, stderr);
+            rc = 2;
+        } else if (rk_store_set_destination_trusted(ctx, a.scene.c_str(), a.input.c_str(), 1) != RK_OK) {
             fprintf(stderr, "approve failed: %s\n", rk_context_last_error(ctx));
             rc = 3;
         } else {

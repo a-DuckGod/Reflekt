@@ -37,19 +37,18 @@ HANDLE make_pipe(const std::wstring& name) {
 // Waits for the encoder process to open its end of `pipe`; false if it exits first or takes
 // longer than 15 s. (A plain ConnectNamedPipe would wait forever for a process that never came up.)
 bool wait_for_client(HANDLE pipe, HANDLE process) {
+    bool connected = false;
     for (int waited = 0; waited < 15000; waited += 10) {
         DWORD avail = 0;
-        if (PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) break;  // fails until a client is there
-        if (GetLastError() == ERROR_BROKEN_PIPE) return false;                 // it came and went
+        if (PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) {  // fails until a client is there
+            connected = true;
+            break;
+        }
+        if (GetLastError() == ERROR_BROKEN_PIPE) return false;  // it came and went
         if (WaitForSingleObject(process, 10) == WAIT_OBJECT_0) return false;
     }
+    if (!connected) return false;
     return ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED;
-}
-
-unsigned long long now_filetime() {
-    FILETIME ft;
-    GetSystemTimeAsFileTime(&ft);
-    return ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
 }
 
 }  // namespace
@@ -90,6 +89,10 @@ rk_result RemoteExport::begin(const std::string& scene_json, const rk_export_des
         width_ = d.video->width;
         height_ = d.video->height;
         frame_bytes_ = rkipc::frame_bytes(pix_, width_, height_);
+        if (!frame_bytes_) {
+            set_error("Invalid dimensions or pixel format for the shared video frame.");
+            return RK_E_INVALID_ARG;
+        }
         mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, (DWORD)((unsigned long long)frame_bytes_ >> 32),
                                       (DWORD)frame_bytes_, (L"Local\\" + base + L"-frame").c_str());
         frame_ = mapping_ ? static_cast<unsigned char*>(MapViewOfFile(mapping_, FILE_MAP_WRITE, 0, 0, 0)) : nullptr;
@@ -142,8 +145,6 @@ rk_result RemoteExport::begin(const std::string& scene_json, const rk_export_des
     b["chapters"] = json::array();
     for (uint32_t i = 0; i < d.chapter_count; ++i)
         b["chapters"].push_back({{"start", d.chapters[i].start_us}, {"end", d.chapters[i].end_us}, {"title", d.chapters[i].title ? d.chapters[i].title : ""}});
-    output_ = widen(d.host_output_path ? d.host_output_path : "");
-    started_at_ = now_filetime();
     started = true;
     const std::string text = b.dump();
     const rk_result r = round_trip(video_, (int)rkipc::Msg::Begin, text.data(), text.size());
@@ -168,19 +169,14 @@ rk_result RemoteExport::lost() {
     if (lost_) return RK_E_INTERNAL;
     lost_ = true;
     DWORD code = 0;
-    const bool exited = WaitForSingleObject(process_, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(process_, &code);
+    const bool exited = process_ && WaitForSingleObject(process_, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(process_, &code);
     char hex[16];
     snprintf(hex, sizeof hex, "0x%08lX", code);
     error_ = exited ? std::string("The encoder process stopped unexpectedly (exit code ") + hex + "). The export was not finished; " REFLEKT_PRODUCT_NAME
                           " and this application are unaffected. See the Reflekt log folder for details."
                     : "The connection to the encoder process was lost. The export was not finished.";
-    // It can't clear up after itself any more: remove what it left at the host's path, if it
-    // was written during this export.
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (!output_.empty() && GetFileAttributesExW(output_.c_str(), GetFileExInfoStandard, &info)) {
-        const unsigned long long written = ((unsigned long long)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
-        if (written + 20000000ull >= started_at_ && DeleteFileW(output_.c_str())) c_.log(RK_LOG_INFO, "removed partial file " + narrow(output_));
-    }
+    // A missing reply does not tell us whether the child published. The child owns its
+    // staging paths; never guess ownership or delete the host destination by timestamp.
     return RK_E_INTERNAL;
 }
 
@@ -192,7 +188,7 @@ rk_result RemoteExport::push_video(const rk_video_frame& f) {
     size_t offset = 0;
     for (uint32_t p = 0; p < m.planes; ++p) {
         const int row_bytes = rkipc::plane_row_bytes(pix_, width_, (int)p), rows = rkipc::plane_rows(pix_, height_, (int)p);
-        if (!f.planes[p] || std::abs(f.strides[p]) < row_bytes) {
+        if (!f.planes[p] || std::abs((int64_t)f.strides[p]) < row_bytes) {
             set_error("Bad video frame from the host: missing plane or stride too small.");
             return RK_E_INVALID_ARG;
         }
@@ -210,7 +206,10 @@ rk_result RemoteExport::push_audio(const float* const* planes, int channels, int
     std::vector<char> buf(sizeof(rkipc::AudioMsg) + (size_t)channels * samples * sizeof(float));
     const rkipc::AudioMsg m{samples, channels};
     memcpy(buf.data(), &m, sizeof m);
-    for (int ch = 0; ch < channels; ++ch) memcpy(buf.data() + sizeof m + (size_t)ch * samples * sizeof(float), planes[ch], (size_t)samples * sizeof(float));
+    for (int ch = 0; ch < channels; ++ch) {
+        if (!planes[ch]) return RK_E_INVALID_ARG;
+        memcpy(buf.data() + sizeof m + (size_t)ch * samples * sizeof(float), planes[ch], (size_t)samples * sizeof(float));
+    }
     return round_trip(audio_, (int)rkipc::Msg::PushAudio, buf.data(), buf.size());
 }
 

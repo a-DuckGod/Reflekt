@@ -39,8 +39,12 @@ prMALError startup(exExporterInfoRec* info) {
 Instance* instance_of(void* private_data) { return static_cast<Instance*>(private_data); }
 
 template <class Rec>
-Instance* inst(void* param1) {
-    return instance_of(reinterpret_cast<Rec*>(param1)->privateData);
+prMALError with_instance(void* data, prMALError (*handle)(Instance&, Rec*)) {
+    auto* rec = static_cast<Rec*>(data);
+    auto* in = rec ? instance_of(rec->privateData) : nullptr;
+    if (!in) return exportReturn_InternalError;
+    if (!in->params) return exportReturn_ErrMemory;
+    return handle(*in, rec);
 }
 
 const char* selector_name(csSDK_int32 s) {
@@ -67,12 +71,16 @@ const char* selector_name(csSDK_int32 s) {
 prMALError dispatch(csSDK_int32 selector, exportStdParms* std, void* param1) {
     switch (selector) {
         case exSelStartup:
+            if (!param1) return exportReturn_InternalError;
             return startup(reinterpret_cast<exExporterInfoRec*>(param1));
 
         case exSelBeginInstance: {
+            if (!std || !std->getSPBasicSuite || !param1) return exportReturn_InternalError;
+            auto* basic = std->getSPBasicSuite();
+            if (!basic) return exportReturn_InternalError;
             auto* rec = reinterpret_cast<exExporterInstanceRec*>(param1);
             auto* in = new Instance();
-            in->acquire(std->getSPBasicSuite());
+            in->acquire(basic);
             if (in->info) {
                 PrParam ch{};
                 if (in->info->GetExportSourceInfo(rec->exporterPluginID, kExportInfo_AudioChannelsType, &ch) == malNoError && ch.mInt32 > 0)
@@ -83,6 +91,7 @@ prMALError dispatch(csSDK_int32 selector, exportStdParms* std, void* param1) {
             return malNoError;
         }
         case exSelEndInstance: {
+            if (!param1) return exportReturn_InternalError;
             auto* rec = reinterpret_cast<exExporterInstanceRec*>(param1);
             if (auto* in = instance_of(rec->privateData)) {
                 in->release();
@@ -92,33 +101,38 @@ prMALError dispatch(csSDK_int32 selector, exportStdParms* std, void* param1) {
             return malNoError;
         }
         case exSelGenerateDefaultParams:
-            return generate_default_params(*inst<exGenerateDefaultParamRec>(param1), reinterpret_cast<exGenerateDefaultParamRec*>(param1));
+            return with_instance(param1, generate_default_params);
         case exSelPostProcessParams:
-            return post_process_params(*inst<exPostProcessParamsRec>(param1), reinterpret_cast<exPostProcessParamsRec*>(param1));
+            return with_instance(param1, post_process_params);
         case exSelValidateParamChanged:
-            return validate_param_changed(*inst<exParamChangedRec>(param1), reinterpret_cast<exParamChangedRec*>(param1));
+            return with_instance(param1, validate_param_changed);
         case exSelParamButton:
-            return param_button(*inst<exParamButtonRec>(param1), reinterpret_cast<exParamButtonRec*>(param1));
+            return with_instance(param1, param_button);
         case exSelGetParamSummary:
-            return param_summary(*inst<exParamSummaryRec>(param1), reinterpret_cast<exParamSummaryRec*>(param1));
+            return with_instance(param1, param_summary);
         case exSelQueryExportFileExtension:
-            return file_extension(*inst<exQueryExportFileExtensionRec>(param1), reinterpret_cast<exQueryExportFileExtensionRec*>(param1));
+            return with_instance(param1, file_extension);
         case exSelQueryOutputSettings:
-            return query_output_settings(*inst<exQueryOutputSettingsRec>(param1), reinterpret_cast<exQueryOutputSettingsRec*>(param1));
+            return with_instance(param1, query_output_settings);
         case exSelValidateOutputSettings:
-            return validate_output_settings(*inst<exValidateOutputSettingsRec>(param1), reinterpret_cast<exValidateOutputSettingsRec*>(param1));
+            return with_instance(param1, validate_output_settings);
         case exSelQueryExportColorSpace:
-            return query_color_space(*inst<exQueryExportColorSpaceRec>(param1), reinterpret_cast<exQueryExportColorSpaceRec*>(param1));
+            return with_instance(param1, query_color_space);
         case exSelExport: {
+            if (!param1) return exportReturn_InternalError;
             // exDoExportRec is the leading part of exDoExportRec2; copy into a full record without a LUT.
             auto* r1 = reinterpret_cast<exDoExportRec*>(param1);
+            auto* in = instance_of(r1->privateData);
+            if (!in) return exportReturn_InternalError;
             exDoExportRec2 r2{};
             memcpy(&r2, r1, sizeof(exDoExportRec));
-            return do_export(*instance_of(r1->privateData), &r2, false);
+            return do_export(*in, &r2, false);
         }
         case exSelExport2: {
+            if (!param1) return exportReturn_InternalError;
             auto* r2 = reinterpret_cast<exDoExportRec2*>(param1);
-            return do_export(*instance_of(r2->privateData), r2, true);
+            auto* in = instance_of(r2->privateData);
+            return in ? do_export(*in, r2, true) : exportReturn_InternalError;
         }
         case exSelShutdown:
             return malNoError;

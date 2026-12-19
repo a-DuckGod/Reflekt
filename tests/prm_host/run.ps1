@@ -270,22 +270,46 @@ $f = run "out of process / scene refused" "x264.json" "remote-nofps.mkv" @('--fr
 expect (-not (Test-Path $f)) "a refused export writes nothing"
 Start-Sleep -Milliseconds 300
 expect ((encoders) -eq 0) "no encoder process left behind"
-# The encoder process is killed two seconds into a long export.
+# Kill only this harness's encoder, after it is writing its stage. Existing output
+# bytes are recent enough to catch the old timestamp-based deletion heuristic.
 $f = "$out\remote-killed.mkv"
+$prior = [byte[]](0x4f, 0x4c, 0x44, 0x21)
+[IO.File]::WriteAllBytes($f, $prior)
+$crashStore = "$out\crash-store"
+New-Item -ItemType Directory "$crashStore\scenes" | Out-Null
+Copy-Item "$out\store\scenes\*.json" "$crashStore\scenes\"
+$env:REFLEKT_STORE_DIR = $crashStore
 Write-Host "== out of process / encoder process killed mid-export"
-$h = Start-Process -PassThru -NoNewWindow -FilePath "$bin\reflekt-prm-harness.exe" -RedirectStandardOutput "$out\killed.out" -RedirectStandardError "$out\killed.err" `
+$h = Start-Process -PassThru -WindowStyle Hidden -FilePath "$bin\reflekt-prm-harness.exe" -RedirectStandardOutput "$out\killed.out" -RedirectStandardError "$out\killed.err" `
     -ArgumentList "`"$bin\Reflekt.prm`"", "`"$PSScriptRoot\scenes\x264.json`"", "`"$f`"", '--frames', '100000', '--size', '1280x720', '--expect-error', '"encoder process stopped"'
 $deadline = (Get-Date).AddSeconds(15)
-while ((encoders) -eq 0 -and (Get-Date) -lt $deadline -and -not $h.HasExited) { Start-Sleep -Milliseconds 50 }
-Start-Sleep -Seconds 2
-$wasEncoding = (Test-Path $f) -and -not $h.HasExited
-Get-Process reflekt-encoder -ErrorAction SilentlyContinue | Stop-Process -Force
+$child = $null
+$stage = $null
+while (!$h.HasExited -and (Get-Date) -lt $deadline) {
+    $stage = Get-ChildItem -LiteralPath $out -Directory -Filter '.reflekt-*.partial' |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'remote-killed.mkv') } | Select-Object -First 1
+    if ($stage) {
+        $logs = Get-ChildItem -LiteralPath "$crashStore\logs" -Filter 'reflekt_prm_harness-*.log' -ErrorAction SilentlyContinue
+        $worker = $logs | Select-String -Pattern 'encoding in a separate process \(reflekt-encoder.exe, pid ([0-9]+)\)' | Select-Object -First 1
+        if ($worker) {
+            $child = Get-Process -Id ([int]$worker.Matches[0].Groups[1].Value) -ErrorAction SilentlyContinue
+            if ($child -and $child.Path -eq "$bin\reflekt-encoder.exe" -and $child.StartTime -ge $h.StartTime) { break }
+            $child = $null
+        }
+    }
+    Start-Sleep -Milliseconds 50
+}
+$wasEncoding = $null -ne $stage -and $null -ne $child -and -not $h.HasExited
+if ($wasEncoding) { $child.Kill() }
 $exited = $h.WaitForExit(30000)
 if (-not $exited) { $h.Kill() }
 $text = (Get-Content "$out\killed.out", "$out\killed.err" -ErrorAction SilentlyContinue) -join "`n"
-expect $wasEncoding "the export was under way when the encoder process was killed"
+expect $wasEncoding "the owned encoder was staging a private file when it was killed"
 expect ($exited -and $h.ExitCode -eq 0 -and $text -match 'encoder process stopped unexpectedly') "the host survived and was told why (harness exit $($h.ExitCode))"
-expect (-not (Test-Path $f)) "the partial file was removed"
+expect ((Test-Path -LiteralPath $f) -and (([IO.File]::ReadAllBytes($f) -join ',') -eq ($prior -join ','))) "the previous output survived unchanged"
+# The interrupted process cannot clean its own stage on a hard kill. Preserve it in this
+# scratch fixture; the host must not search for and remove stages it does not own.
+$env:REFLEKT_STORE_DIR = "$out\store"
 Remove-Item Env:REFLEKT_PR_OUT_OF_PROCESS
 
 Write-Host ""

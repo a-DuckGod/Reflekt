@@ -1,5 +1,6 @@
 #include "zipwriter.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <ctime>
@@ -40,7 +41,8 @@ void dos_now(uint16_t& date, uint16_t& time) {
 #else
     localtime_r(&t, &tm);
 #endif
-    date = (uint16_t)(((tm.tm_year - 80) << 9) | ((tm.tm_mon + 1) << 5) | tm.tm_mday);
+    const int year = std::max(0, tm.tm_year - 80);
+    date = (uint16_t)((year << 9) | ((tm.tm_mon + 1) << 5) | tm.tm_mday);
     time = (uint16_t)((tm.tm_hour << 11) | (tm.tm_min << 5) | (tm.tm_sec / 2));
 }
 }  // namespace
@@ -113,6 +115,7 @@ std::string Writer::bytes() const {
 
 bool Writer::save(const std::filesystem::path& path, std::string& err) const {
     std::error_code ec;
+    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), ec);
     auto tmp = path;
     tmp += ".part";
     {

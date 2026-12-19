@@ -438,11 +438,14 @@ TEST_CASE("AE export: sound chunks with gaps and overlaps, paced to the video, p
         CHECK(rec.ai.channels == 1);
         CHECK(rec.ai.planar_float == 0);
         CHECK(rec.ai.track_index == -1);
-        // AE renders 3 s of sound (at 1000 Hz) before any frame, starting at its time 5000.
+        // AE may start at a negative composition time. Only the first chunk sets our origin.
+        int64_t origin = 5000;
+        SUBCASE("positive start time") {}
+        SUBCASE("negative start time") { origin = -5000; }
         std::vector<int16_t> s(1000, 16384);
-        REQUIRE(ex.add_audio(5000, s.data(), SampleFormat::S16, 1000) == RK_OK);  // 0..999
-        REQUIRE(ex.add_audio(6500, s.data(), SampleFormat::S16, 500) == RK_OK);   // gap 1000..1499, 1500..1999
-        REQUIRE(ex.add_audio(6900, s.data(), SampleFormat::S16, 200) == RK_OK);   // 1900..2099: 2000..2099 new
+        REQUIRE(ex.add_audio(origin, s.data(), SampleFormat::S16, 1000) == RK_OK);  // 0..999
+        REQUIRE(ex.add_audio(origin + 1500, s.data(), SampleFormat::S16, 500) == RK_OK);   // gap 1000..1499, 1500..1999
+        REQUIRE(ex.add_audio(origin + 1900, s.data(), SampleFormat::S16, 200) == RK_OK);   // 1900..2099: 2000..2099 new
         CHECK(ex.samples_sent() == 1000);  // one second ahead of no video
         auto f = argb_frame(1);
         for (int i = 0; i < 10; ++i)

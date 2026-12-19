@@ -135,20 +135,31 @@ struct ExportJob {
         }
         return c.api.rk_export_begin(c.ctx, &d, &ex);
     }
-    std::string begin_error() { return remote ? remote->last_error() : ex ? c.api.rk_export_last_error(ex) : c.api.rk_context_last_error(c.ctx); }
-    rk_result push_video(const rk_video_frame& f) { return remote ? remote->push_video(f) : c.api.rk_export_push_video(ex, &f); }
-    rk_result push_audio(uint32_t index, const float* const* planes, int planes_count, int n) {
-        return remote ? remote->push_audio(planes, planes_count, n) : c.api.rk_export_push_audio(ex, index, planes, n);
+    std::string begin_error() {
+        if (remote) return remote->last_error();
+        const char* e = ex ? c.api.rk_export_last_error(ex) : c.api.rk_context_last_error(c.ctx);
+        return e ? std::string(e) : std::string();
     }
-    std::string last_error() { return remote ? remote->last_error() : std::string(c.api.rk_export_last_error(ex)); }
+    rk_result push_video(const rk_video_frame& f) { return remote ? remote->push_video(f) : ex ? c.api.rk_export_push_video(ex, &f) : RK_E_INTERNAL; }
+    rk_result push_audio(uint32_t index, const float* const* planes, int planes_count, int n) {
+        return remote ? remote->push_audio(planes, planes_count, n) : ex ? c.api.rk_export_push_audio(ex, index, planes, n) : RK_E_INTERNAL;
+    }
+    std::string last_error() {
+        if (remote) return remote->last_error();
+        const char* e = ex ? c.api.rk_export_last_error(ex) : nullptr;
+        return e ? std::string(e) : std::string();
+    }
     void cancel() {
         if (remote) remote->cancel();
-        else c.api.rk_export_cancel(ex);
+        else if (ex) c.api.rk_export_cancel(ex);
     }
-    rk_result finish() { return remote ? remote->finish() : c.api.rk_export_finish(ex); }
+    rk_result finish() {
+        if (remote) return remote->finish();
+        return ex ? c.api.rk_export_finish(ex) : RK_E_INTERNAL;
+    }
     void destroy() {
         remote.reset();
-        c.api.rk_export_destroy(ex);
+        if (ex) c.api.rk_export_destroy(ex);
         ex = nullptr;
     }
 
@@ -311,6 +322,7 @@ struct ExportJob {
         if (stopping) cancel();
         audio_thread.join();
         audio_thread = std::thread();
+        audio_tid = std::thread::id{};
         if (!audio_error.empty() && !stopping && !aborted) {
             log(RK_LOG_WARN, "fetching audio alongside the video failed (" + audio_error + "); fetching the rest after the video");
             audio_error.clear();
@@ -508,6 +520,11 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
     const double process_cpu0 = ExportJob::Timing::process_cpu_ms();
     ExportJob job(in, rec, has_lut);
 
+    if (!in.params || !in.time) {
+        in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, "Premiere did not provide the required exporter suites.");
+        return exportReturn_ErrLastErrorSet;
+    }
+
     // ---- scene ----
     std::string scene_json = effective_scene_json(in, exID);
     job.scene_json = scene_json;
@@ -560,6 +577,11 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         vi.struct_size = sizeof vi;
         vi.width = w.value.intValue;
         vi.height = h.value.intValue;
+        if (vi.width <= 0 || vi.height <= 0) {
+            c.api.rk_scene_destroy(scene);
+            in.report(exID, PrSDKErrorSuite3::kEventTypeError, REFLEKT_PRODUCT_NAME, "Premiere gave no frame size for this export. Check the Video settings.");
+            return exportReturn_ErrLastErrorSet;
+        }
         vi.par_num = par.value.ratioValue.numerator > 0 ? par.value.ratioValue.numerator : 1;
         vi.par_den = par.value.ratioValue.denominator > 0 ? par.value.ratioValue.denominator : 1;
         frame_rate(job.ticks_per_second, job.ticks_per_frame, vi.fps_num, vi.fps_den);
@@ -816,7 +838,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         while (pull && !job.aborted && job.error.empty()) {
             mode = (job.audio_open && job.want_audio_thread) ? "pull (colour-managed), audio on its own thread" : "pull (colour-managed)";
             csSDK_uint32 renderer = 0;
-            if (in.render->MakeVideoRenderer(exID, &renderer, job.ticks_per_frame) != malNoError) {
+            if (!in.render || !in.ppix || in.render->MakeVideoRenderer(exID, &renderer, job.ticks_per_frame) != malNoError) {
                 job.fail("Premiere could not create a video renderer.");
             } else {
                 SequenceRender_ParamsRecExt2 p{};
@@ -836,7 +858,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
                 auto last_progress = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
                 for (int64_t n = job.frames_sent; n < job.total_frames && job.error.empty(); ++n) {
                     const auto now = std::chrono::steady_clock::now();
-                    if (n == 0 || n + 1 == job.total_frames || (n & 7) == 0 || now - last_progress >= std::chrono::milliseconds(50)) {
+                    if (in.progress && (n == 0 || n + 1 == job.total_frames || (n & 7) == 0 || now - last_progress >= std::chrono::milliseconds(50))) {
                         last_progress = now;
                         float pct = (float)n / (float)std::max<int64_t>(1, job.total_frames);
                         prSuiteError pe = in.progress->UpdateProgressPercent(exID, pct);
@@ -867,6 +889,9 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
             job.format_refused = false;
             job.set_depth(32);
             job.join_audio_thread(true);
+            job.audio_error.clear();
+            job.video_done = false;
+            job.video_frames = 0;
             job.cancel();
             job.destroy();
             job.ex = nullptr;
@@ -887,7 +912,7 @@ prMALError do_export(Instance& in, exDoExportRec2* rec, bool has_lut) {
         // A Cancel seen by GetAudio sets aborted, not error: stop on either, or this loop
         // would ask for the same audio forever and the export would never return.
         while (job.samples_sent < job.total_samples && job.error.empty() && !job.aborted) {
-            if (!job.video) {
+            if (!job.video && in.progress) {
                 float pct = (float)job.samples_sent / (float)std::max<int64_t>(1, job.total_samples);
                 prSuiteError pe = in.progress->UpdateProgressPercent(exID, pct);
                 if (pe == suiteError_ExporterSuspended) pe = in.progress->WaitForResume(exID);
