@@ -220,6 +220,7 @@ Item {
                         visible: page.moreShown
                         Layout.fillWidth: true
                         s: page.settings()
+                        owner: page.doc
                         onEdit: (key, value) => page.setOption(key, value)
                     }
                 }

@@ -355,6 +355,7 @@ Rectangle {
                 Layout.fillWidth: true
                 labelWidth: draftCol.labelWidth
                 s: box.draft
+                owner: box.st  // a new answer (thinking, then done) closes Custom
                 onEdit: (key, value) => box.setDraft(key, value)
             }
 

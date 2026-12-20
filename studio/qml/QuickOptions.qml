@@ -22,7 +22,10 @@ ColumnLayout {
     // The File size row's ready-made sizes; any other size shows as Custom, with a box to type it.
     readonly property var sizeChoices: [0, 10, 25, 50, 100, 500]
     property bool customSize: false  // Custom picked: keep the box open even on a ready-made size
-    readonly property bool sizeIsCustom: customSize || sizeChoices.indexOf(targetMB) < 0
+    readonly property bool sizeIsCustom: (customSize && targetMB > 0) || sizeChoices.indexOf(targetMB) < 0
+    // Which scene or draft these options belong to: Custom closes again for another one.
+    property var owner
+    onOwnerChanged: customSize = false
     // The box keeps its own value once typed in: follow changes made elsewhere (a chip, undo).
     onTargetMBChanged: customMB.value = Math.max(1, targetMB)
     readonly property string audio: s.audio || "auto"
@@ -89,7 +92,8 @@ ColumnLayout {
     OptionRow {
         visible: opts.tuning && opts.codec !== "prores"
         label: qsTr("File size")
-        hint: opts.targetMB > 0 ? qsTr("A ceiling: the file stays under this size, audio included.")
+        // With the Custom box open the row is full: the box's tooltip says it instead.
+        hint: opts.sizeIsCustom ? "" : opts.targetMB > 0 ? qsTr("A ceiling: the file stays under this size, audio included.")
             : s.platform === "discord" ? qsTr("Discord's free upload limit is 10 MB.") : qsTr("No limit; size follows the settings above.")
         SegmentedControl {
             compact: true
@@ -116,6 +120,9 @@ ColumnLayout {
             valueFromText: (text, locale) => { const n = parseInt(String(text).replace(/[^0-9]/g, "")); return n > 0 ? Math.min(n, 4000) : customMB.value }
             validator: RegularExpressionValidator { regularExpression: /\s*\d{1,4}\s*(MB)?\s*/i }
             onValueModified: opts.edit("targetSizeMB", value)
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("A ceiling: the file stays under this size, audio included.")
             Accessible.name: qsTr("Largest file size in megabytes")
         }
     }
