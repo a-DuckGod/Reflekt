@@ -2195,6 +2195,16 @@
         <translation>En büyük dosya boyutu</translation>
     </message>
     <message>
+        <location filename="../qml/QuickOptions.qml" line="96"/>
+        <source>Custom</source>
+        <translation>Özel</translation>
+    </message>
+    <message>
+        <location filename="../qml/QuickOptions.qml" line="115"/>
+        <source>Largest file size in megabytes</source>
+        <translation>Megabayt cinsinden en büyük dosya boyutu</translation>
+    </message>
+    <message>
         <location filename="../qml/QuickOptions.qml" line="99"/>
         <location filename="../qml/QuickOptions.qml" line="107"/>
         <source>Bitrate</source>

@@ -19,6 +19,12 @@ ColumnLayout {
     // The size limit in effect: unset (-1, null) means the platform's default, 10 MB for Discord.
     readonly property int targetMB: s.targetSizeMB === undefined || s.targetSizeMB === null || s.targetSizeMB < 0
                                     ? (s.platform === "discord" ? 10 : 0) : s.targetSizeMB
+    // The File size row's ready-made sizes; any other size shows as Custom, with a box to type it.
+    readonly property var sizeChoices: [0, 10, 25, 50, 100, 500]
+    property bool customSize: false  // Custom picked: keep the box open even on a ready-made size
+    readonly property bool sizeIsCustom: customSize || sizeChoices.indexOf(targetMB) < 0
+    // The box keeps its own value once typed in: follow changes made elsewhere (a chip, undo).
+    onTargetMBChanged: customMB.value = Math.max(1, targetMB)
     readonly property string audio: s.audio || "auto"
     readonly property string loudness: s.loudness || "off"
     spacing: Theme.s3
@@ -88,10 +94,29 @@ ColumnLayout {
         SegmentedControl {
             compact: true
             options: [{ value: "0", text: qsTr("No limit") }, { value: "10", text: qsTr("%1 MB").arg(10) }, { value: "25", text: qsTr("%1 MB").arg(25) },
-                      { value: "50", text: qsTr("%1 MB").arg(50) }, { value: "100", text: qsTr("%1 MB").arg(100) }, { value: "500", text: qsTr("%1 MB").arg(500) }]
-            current: String(opts.targetMB)
-            onPicked: value => opts.edit("targetSizeMB", parseInt(value))
+                      { value: "50", text: qsTr("%1 MB").arg(50) }, { value: "100", text: qsTr("%1 MB").arg(100) }, { value: "500", text: qsTr("%1 MB").arg(500) },
+                      { value: "custom", text: qsTr("Custom") }]
+            current: opts.sizeIsCustom ? "custom" : String(opts.targetMB)
+            onPicked: value => {
+                opts.customSize = value === "custom"
+                // Custom starts from the size in effect, or 200 MB when there was no limit.
+                if (value === "custom") { if (opts.targetMB <= 0) opts.edit("targetSizeMB", 200) }
+                else opts.edit("targetSizeMB", parseInt(value))
+            }
             Accessible.name: qsTr("Largest file size")
+        }
+        SpinBox {
+            id: customMB
+            visible: opts.sizeIsCustom
+            from: 1; to: 4000  // Quick presets stop at 4,000 MB (QuickGen)
+            value: Math.max(1, opts.targetMB)
+            editable: true
+            implicitWidth: 130
+            textFromValue: (v, locale) => qsTr("%1 MB").arg(v)
+            valueFromText: (text, locale) => { const n = parseInt(String(text).replace(/[^0-9]/g, "")); return n > 0 ? Math.min(n, 4000) : customMB.value }
+            validator: RegularExpressionValidator { regularExpression: /\s*\d{1,4}\s*(MB)?\s*/i }
+            onValueModified: opts.edit("targetSizeMB", value)
+            Accessible.name: qsTr("Largest file size in megabytes")
         }
     }
     OptionRow {
