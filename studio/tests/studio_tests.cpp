@@ -14,6 +14,7 @@
 #include "UpdateCheck.h"
 #include "Updater.h"
 
+#include <QElapsedTimer>
 #include <QSet>
 #include <QSettings>
 #include <QUuid>
@@ -99,6 +100,8 @@ public:
 class AiServer : public QTcpServer {
 public:
     QHash<QString, QPair<int, QByteArray>> replies;
+    QHash<QString, QPair<int, QByteArray>> byModel;  // takes precedence over the path's reply
+    QSet<QString> silent;                            // paths that never answer
     QHash<QString, int> hits;
     QList<QByteArray> requests;
     AiServer() {
@@ -117,7 +120,9 @@ public:
                     requests << *buf;
                     const QString path = QString::fromLatin1(buf->split(' ').value(1));
                     ++hits[path];
-                    const auto r = replies.value(path, {404, QByteArray()});
+                    if (silent.contains(path)) return;
+                    const QString model = QJsonDocument::fromJson(buf->mid(end + 4)).object()["model"].toString();
+                    const auto r = byModel.value(model, replies.value(path, {404, QByteArray()}));
                     s->write("HTTP/1.0 " + QByteArray::number(r.first) + " X\r\nContent-Type: application/json\r\nContent-Length: " +
                              QByteArray::number(r.second.size()) + "\r\n\r\n" + r.second);
                     s->disconnectFromHost();
@@ -1053,27 +1058,33 @@ private slots:
         QVERIFY(prompt.size() < 8000);
     }
 
-    // Talks to the real free services; opt in with REFLEKT_AI_LIVE=1 (needs the internet).
+    // Talks to the real free services; opt in with REFLEKT_AI_LIVE=1 (needs the internet). Every
+    // link of the chain is asked alone and must answer, or refuse because its free limit is used up
+    // (OVHcloud shares its anonymous capacity); at least one must answer correctly.
     void aiLiveProviders() {
         if (qEnvironmentVariable("REFLEKT_AI_LIVE") != "1") QSKIP("set REFLEKT_AI_LIVE=1 to call the real AI services");
-        QCoreApplication::setOrganizationName("Reflekt Tests");
         AiAssistant ai({}, allEncoders_, false);
-        ai.setOnlineEnabled(true);
         const QString text = "I want it to be the smallest file size possible with the best compression without losing quality so it looks as good as it does raw on YouTube";
-        for (const QString expected : {"Pollinations", "Kilo"}) {  // the second request falls within the 45 s spacing
-            ai.ask(text);
-            QTRY_VERIFY_WITH_TIMEOUT(ai.state() == "done" || ai.state() == "question", 120000);
-            qInfo().noquote() << expected << "->" << ai.provider() << ai.state() << ai.question() << ai.options()
-                              << QJsonDocument(QJsonObject::fromVariantMap(ai.result())).toJson(QJsonDocument::Compact);
-            QCOMPARE(ai.provider(), expected);
-            if (ai.state() == "question") {
-                ai.answer("High quality");
-                QTRY_VERIFY_WITH_TIMEOUT(ai.state() == "done" || ai.state() == "question", 120000);
-                qInfo().noquote() << "  after answer ->" << ai.provider() << ai.state()
-                                  << QJsonDocument(QJsonObject::fromVariantMap(ai.result())).toJson(QJsonDocument::Compact);
+        const auto chain = AiAssistant::chain();
+        int answered = 0;
+        for (int i = 0; i < chain.size(); ++i) {
+            QElapsedTimer clock;
+            clock.start();
+            const AiAssistant::Round r = ai.askService(i, text, chain[i].timeoutMs);
+            const QVariantMap settings = replyToMap(r.reply)["settings"].toMap();
+            qInfo().noquote() << chain[i].provider << chain[i].model << QString("%1 s").arg(clock.elapsed() / 1000.0, 0, 'f', 1)
+                              << (r.provider.isEmpty() ? r.errors.join("; ") : QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(settings)).toJson(QJsonDocument::Compact)));
+            if (r.provider.isEmpty()) {
+                QVERIFY2(r.errors.join(' ').contains("HTTP 429"), qPrintable(r.errors.join("; ")));
+                continue;
             }
+            if (r.reply.kind == AiReply::Ask) continue;  // a fair question for this request
+            QCOMPARE(settings["platform"].toString(), QString("youtube"));
+            QVERIFY2(settings["quality"].toInt() >= 85, qPrintable(settings["quality"].toString()));
+            QVERIFY2(settings["speedVsSize"].toInt() >= 75, qPrintable(settings["speedVsSize"].toString()));
+            ++answered;
         }
-        QSettings().remove("ai");
+        QVERIFY(answered > 0);
     }
 
     void aiAssistantOnlineAndFallbacks() {
@@ -1082,42 +1093,66 @@ private slots:
         const QJsonObject apply{{"action", "apply"}, {"settings", QJsonObject{{"platform", "discord"}, {"quality", 60}, {"speedVsSize", 50}}},
                                 {"name", "Clip"}, {"description", "Small clip."}, {"explanation", "Small for Discord."}};
         const QJsonObject ask{{"action", "ask"}, {"question", "Music or speech?"}, {"options", QJsonArray{"Music", "Speech"}}};
-        server.replies["/p"] = {200, AiServer::chat(apply)};
-        server.replies["/f"] = {200, AiServer::chat(ask)};
+        server.replies["/o"] = {200, AiServer::chat(apply)};
+        server.replies["/k"] = {200, AiServer::chat(ask)};
+        const auto modelOf = [&](int request) {
+            const QByteArray& raw = server.requests.at(request);
+            return QJsonDocument::fromJson(raw.mid(raw.indexOf("\r\n\r\n") + 4)).object()["model"].toString();
+        };
 
         AiAssistant ai({}, allEncoders_, false);
-        ai.setEndpoints(server.url("/p"), server.url("/f"));
+        ai.setEndpoints(server.url("/o"), server.url("/k"));
         ai.setOnlineEnabled(true);
 
-        // The primary service answers.
+        // The first service, OVHcloud's smartest model, answers.
         ai.ask("a small clip for my friends");
         QCOMPARE(ai.state(), QString("thinking"));
         QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
-        QCOMPARE(ai.provider(), QString("Pollinations"));
+        QCOMPARE(ai.provider(), QString("OVHcloud"));
+        QCOMPARE(modelOf(0), QString("Qwen3.8-27B"));
         QCOMPARE(ai.result()["settings"].toMap()["platform"].toString(), QString("discord"));
         QVERIFY(!server.requests.last().toLower().contains("authorization"));
 
-        // Within 45 s of the last primary request: straight to the fallback, which asks a question.
+        // OVHcloud refuses (its free limit): Kilo's smartest free model asks a question.
+        server.replies["/o"] = {429, R"({"message":"API rate limit exceeded"})"};
         ai.ask("something for later");
         QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("question"), 10000);
         QCOMPARE(ai.provider(), QString("Kilo"));
-        QCOMPARE(server.hits["/p"], 1);
+        QCOMPARE(modelOf(int(server.requests.size()) - 1), QString("nvidia/nemotron-3.5-super-vl:free"));
+        QVERIFY(server.requests.last().contains(R"("reasoning":{"effort":"low"})"));
         QCOMPARE(ai.options(), QStringList({"Music", "Speech"}));
 
-        // Primary refuses (free limit), fallback answers.
-        ai.setPrimarySpacingMs(0);
-        server.replies["/p"] = {402, R"({"error":{"code":"FREE_LIMIT"}})"};
-        server.replies["/f"] = {200, AiServer::chat(apply)};
+        // Everything before the last link fails: the whole chain is tried in order.
+        server.replies["/k"] = {200, R"({"choices":[{"message":{"content":null}}]})"};
+        server.byModel["Mistral-Small-3.2-24B-Instruct-2506"] = {200, AiServer::chat(apply)};
+        const int first = int(server.requests.size());
         ai.ask("again");
         QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
-        QCOMPARE(ai.provider(), QString("Kilo"));
+        QCOMPARE(ai.provider(), QString("OVHcloud"));
+        QStringList tried;
+        for (int i = first; i < server.requests.size(); ++i) tried << modelOf(i);
+        QCOMPARE(tried, QStringList({"Qwen3.8-27B", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free", "Qwen3.6-27B",
+                                     "Mistral-Small-3.2-24B-Instruct-2506"}));
 
-        // Both fail: the offline rules answer.
-        server.replies["/f"] = {200, R"({"choices":[{"message":{"content":null}}]})"};
+        // All fail: the offline rules answer.
+        server.byModel.clear();
         ai.ask("YouTube, best quality");
         QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
         QCOMPARE(ai.provider(), QString("offline"));
         QCOMPARE(ai.result()["settings"].toMap()["platform"].toString(), QString("youtube"));
+
+        // A service that never answers uses up the time budget: the rest are skipped, and the
+        // offline rules answer when the budget ends, not after every service's own wait.
+        server.silent << "/o";
+        ai.setTimeBudgetMs(2500);
+        const int beforeSilent = int(server.requests.size());
+        QElapsedTimer clock;
+        clock.start();
+        ai.ask("YouTube again");
+        QTRY_COMPARE_WITH_TIMEOUT(ai.state(), QString("done"), 10000);
+        QCOMPARE(ai.provider(), QString("offline"));
+        QCOMPARE(int(server.requests.size()) - beforeSilent, 1);
+        QVERIFY2(clock.elapsed() < 6000, qPrintable(QString::number(clock.elapsed())));
 
         // Online AI off: offline right away, no request.
         const int before = int(server.requests.size());

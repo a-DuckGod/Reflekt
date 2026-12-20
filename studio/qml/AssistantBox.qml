@@ -201,7 +201,7 @@ Rectangle {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.text
-                text: qsTr("Reflekt can use a free online AI to understand your description. Only what you type and your graphics card model are sent (to Pollinations, or Kilo when that is busy), never your files or names. These free services may keep what they receive.")
+                text: qsTr("Reflekt can use a free online AI to understand your description. Only what you type and your graphics card model are sent (to OVHcloud, or Kilo when that is busy), never your files or names. These free services may keep what they receive.")
             }
             RowLayout {
                 spacing: Theme.s2

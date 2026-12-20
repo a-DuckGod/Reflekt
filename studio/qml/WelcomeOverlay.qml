@@ -194,7 +194,7 @@ Popup {
                         spacing: 2
                         Text { text: qsTr("Free online AI for the assistant"); color: Theme.text; font.weight: Font.DemiBold }
                         Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.text2; font.pixelSize: Theme.caption
-                               text: qsTr("Understands any description. Only what you type and your graphics card model are sent to a free service (Pollinations or Kilo), never your files. Off: built-in rules that work offline.") }
+                               text: qsTr("Understands any description. Only what you type and your graphics card model are sent to a free service (OVHcloud or Kilo), never your files. Off: built-in rules that work offline.") }
                     }
                     ToggleSwitch {
                         checked: assistant.onlineEnabled

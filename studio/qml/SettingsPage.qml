@@ -80,7 +80,7 @@ Item {
                 wrapMode: Text.Wrap
                 color: Theme.text3
                 font.pixelSize: Theme.caption
-                text: qsTr("On: your description and your graphics card model go to Pollinations (text.pollinations.ai), or to Kilo's free models (ai-gateway.kilo.ai) when Pollinations is busy. No account or key is needed, and no files, paths or names are sent, but these free services may keep or learn from what they receive. Off: the assistant uses Reflekt's built-in rules, which work offline and understand common requests.")
+                text: qsTr("On: your description and your graphics card model go to OVHcloud's free AI models (oai.endpoints.kepler.ai.cloud.ovh.net), or to Kilo's free models (ai-gateway.kilo.ai) when OVHcloud is busy. No account or key is needed, and no files, paths or names are sent, but these free services may keep or learn from what they receive. Off: the assistant uses Reflekt's built-in rules, which work offline and understand common requests.")
             }
 
             SectionHeader { text: qsTr("Logging") }

@@ -297,8 +297,8 @@
     </message>
     <message>
         <location filename="../qml/AssistantBox.qml" line="204"/>
-        <source>Reflekt can use a free online AI to understand your description. Only what you type and your graphics card model are sent (to Pollinations, or Kilo when that is busy), never your files or names. These free services may keep what they receive.</source>
-        <translation>Reflekt, anlattığınızı anlamak için ücretsiz bir çevrim içi yapay zekâ kullanabilir. Yalnızca yazdığınız metin ve ekran kartı modeliniz gönderilir (Pollinations&apos;a, o meşgulse Kilo&apos;ya); dosyalarınız veya adlarınız asla gönderilmez. Bu ücretsiz hizmetler aldıklarını saklayabilir.</translation>
+        <source>Reflekt can use a free online AI to understand your description. Only what you type and your graphics card model are sent (to OVHcloud, or Kilo when that is busy), never your files or names. These free services may keep what they receive.</source>
+        <translation>Reflekt, anlattığınızı anlamak için ücretsiz bir çevrim içi yapay zekâ kullanabilir. Yalnızca yazdığınız metin ve ekran kartı modeliniz gönderilir (OVHcloud&apos;a, o meşgulse Kilo&apos;ya); dosyalarınız veya adlarınız asla gönderilmez. Bu ücretsiz hizmetler aldıklarını saklayabilir.</translation>
     </message>
     <message>
         <location filename="../qml/AssistantBox.qml" line="208"/>
@@ -3127,8 +3127,8 @@
     </message>
     <message>
         <location filename="../qml/SettingsPage.qml" line="83"/>
-        <source>On: your description and your graphics card model go to Pollinations (text.pollinations.ai), or to Kilo&apos;s free models (ai-gateway.kilo.ai) when Pollinations is busy. No account or key is needed, and no files, paths or names are sent, but these free services may keep or learn from what they receive. Off: the assistant uses Reflekt&apos;s built-in rules, which work offline and understand common requests.</source>
-        <translation>Açık: açıklamanız ve ekran kartı modeliniz Pollinations&apos;a (text.pollinations.ai), Pollinations meşgulse Kilo&apos;nun ücretsiz modellerine (ai-gateway.kilo.ai) gider. Hesap veya anahtar gerekmez; dosya, yol veya ad gönderilmez, ancak bu ücretsiz hizmetler aldıklarını saklayabilir veya onlardan öğrenebilir. Kapalı: asistan, çevrim dışı çalışan ve yaygın istekleri anlayan Reflekt&apos;in yerleşik kurallarını kullanır.</translation>
+        <source>On: your description and your graphics card model go to OVHcloud&apos;s free AI models (oai.endpoints.kepler.ai.cloud.ovh.net), or to Kilo&apos;s free models (ai-gateway.kilo.ai) when OVHcloud is busy. No account or key is needed, and no files, paths or names are sent, but these free services may keep or learn from what they receive. Off: the assistant uses Reflekt&apos;s built-in rules, which work offline and understand common requests.</source>
+        <translation>Açık: açıklamanız ve ekran kartı modeliniz OVHcloud&apos;un ücretsiz yapay zekâ modellerine (oai.endpoints.kepler.ai.cloud.ovh.net), OVHcloud meşgulse Kilo&apos;nun ücretsiz modellerine (ai-gateway.kilo.ai) gider. Hesap veya anahtar gerekmez; dosya, yol veya ad gönderilmez, ancak bu ücretsiz hizmetler aldıklarını saklayabilir veya onlardan öğrenebilir. Kapalı: asistan, çevrim dışı çalışan ve yaygın istekleri anlayan Reflekt&apos;in yerleşik kurallarını kullanır.</translation>
     </message>
     <message>
         <location filename="../qml/SettingsPage.qml" line="86"/>
@@ -3803,8 +3803,8 @@
     </message>
     <message>
         <location filename="../qml/WelcomeOverlay.qml" line="197"/>
-        <source>Understands any description. Only what you type and your graphics card model are sent to a free service (Pollinations or Kilo), never your files. Off: built-in rules that work offline.</source>
-        <translation>Her türlü açıklamayı anlar. Ücretsiz bir hizmete (Pollinations veya Kilo) yalnızca yazdığınız metin ve ekran kartı modeliniz gönderilir, dosyalarınız asla gönderilmez. Kapalı: çevrim dışı çalışan yerleşik kurallar.</translation>
+        <source>Understands any description. Only what you type and your graphics card model are sent to a free service (OVHcloud or Kilo), never your files. Off: built-in rules that work offline.</source>
+        <translation>Her türlü açıklamayı anlar. Ücretsiz bir hizmete (OVHcloud veya Kilo) yalnızca yazdığınız metin ve ekran kartı modeliniz gönderilir, dosyalarınız asla gönderilmez. Kapalı: çevrim dışı çalışan yerleşik kurallar.</translation>
     </message>
     <message>
         <location filename="../qml/WelcomeOverlay.qml" line="211"/>

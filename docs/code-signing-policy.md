@@ -50,8 +50,9 @@ Reflekt has no accounts, no telemetry and no crash reporting. Logs stay on your 
   from GitHub involves, and GitHub's privacy statement applies to those downloads. To stop the automatic checks, turn off **Settings → Updates → Check for updates
   automatically**; Reflekt then checks only when you click **Check now**. See [docs/updates.md](updates.md).
 - **The assistant's online AI (off by default).** If you turn on **Settings → Assistant → Use free online AI**, the
-  description you type and your graphics card model are sent to Pollinations (`text.pollinations.ai`), or to Kilo's
-  free models (`ai-gateway.kilo.ai`) when Pollinations is busy. No files, paths or names are sent. Those services
+  description you type and your graphics card model are sent to OVHcloud's free AI models
+  (`oai.endpoints.kepler.ai.cloud.ovh.net`), or to Kilo's free models (`ai-gateway.kilo.ai`) when OVHcloud is busy. No
+  files, paths or names are sent. Those services
   handle the text under their own terms and may keep or learn from it. With the setting off, the assistant works
   offline.
 - **Streaming outputs you set up.** A preset can send video to an RTMP, SRT or UDP address. Reflekt connects only
